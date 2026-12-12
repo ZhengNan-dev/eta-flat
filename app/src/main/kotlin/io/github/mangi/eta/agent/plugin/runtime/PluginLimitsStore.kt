@@ -5,11 +5,12 @@ import android.content.SharedPreferences
 import io.github.mangi.eta.data.model.PluginRuntimeLimits
 
 /**
- * 插件运行时限制的持久化。
+ * 插件运行时限制的持久化与进程内快照。
  *
  * 用独立的 SharedPreferences 文件而不是 DataStore：`PluginHostBridge` 的所有调用都是
- * 同步阻塞的，读 SharedPreferences 拿到的就是内存快照，不需要在桥接层引入协程或缓存对象。
- * 独立文件也避免污染 `Prefs` 的 agent 配置空间。
+ * 同步阻塞的，读内存快照即可，不需要在桥接层引入协程。
+ *
+ * 快照由 [EtaApp.onCreate] 调 [init] 预热；设置页写入时同步更新，因此运行期修改立即生效。
  */
 internal object PluginLimitsStore {
     private const val PREFS_NAME = "plugin_runtime_limits"
@@ -17,6 +18,18 @@ internal object PluginLimitsStore {
     private const val KEY_HTTP_TIMEOUT = "http_timeout_ms_v1"
     private const val KEY_RESPONSE_MIB = "http_response_mib_v1"
     private const val KEY_DOWNLOAD_MIB = "http_download_mib_v1"
+
+    @Volatile
+    private var snapshot: PluginRuntimeLimits = PluginRuntimeLimits.DEFAULTS
+
+    /** 当前生效的限制（进程内快照，读取无 IO）。 */
+    val current: PluginRuntimeLimits
+        get() = snapshot
+
+    /** 从磁盘重新载入并覆盖快照；进程启动时调用一次即可。 */
+    fun init(context: Context) {
+        snapshot = read(context)
+    }
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -42,6 +55,7 @@ internal object PluginLimitsStore {
             .putInt(KEY_RESPONSE_MIB, safe.maxHttpResponseMiB)
             .putInt(KEY_DOWNLOAD_MIB, safe.maxHttpDownloadMiB)
             .apply()
+        snapshot = safe
         return safe
     }
 
@@ -54,6 +68,7 @@ internal object PluginLimitsStore {
             .putInt(KEY_RESPONSE_MIB, safe.maxHttpResponseMiB)
             .putInt(KEY_DOWNLOAD_MIB, safe.maxHttpDownloadMiB)
             .apply()
+        snapshot = safe
         return safe
     }
 }
