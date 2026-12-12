@@ -1241,6 +1241,9 @@ fun AgentAppRoot(
         },
         onDismissFinished = { if (unreadCrash == null) retainedCrash = null },
     ) {
+        val crashCopiedToast = stringResource(R.string.crash_copied_toast)
+        val crashShareTitle = stringResource(R.string.crash_action_share)
+        val crashShareFailed = stringResource(R.string.crash_share_failed)
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
