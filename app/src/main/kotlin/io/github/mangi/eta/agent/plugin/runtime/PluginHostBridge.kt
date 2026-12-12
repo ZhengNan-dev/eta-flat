@@ -306,8 +306,8 @@ internal class PluginHostBridge(
     private fun handleFsRead(relPath: String): String? {
         val file = resolveSafePluginFile(relPath)
         if (!file.isFile) return null
-        if (file.length() > MAX_FS_FILE_BYTES) {
-            throw IllegalStateException("文件超过 512 KiB 读取上限")
+        if (file.length() > activeLimits.fsFileBytes) {
+            throw IllegalStateException("文件超过 ${activeLimits.maxFsFileKiB} KiB 读取上限")
         }
         return file.readText(Charsets.UTF_8)
     }
