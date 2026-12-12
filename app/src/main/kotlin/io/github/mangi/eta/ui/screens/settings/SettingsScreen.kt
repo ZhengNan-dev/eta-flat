@@ -1374,6 +1374,8 @@ private fun SettingsPageContent(
                     },
                 ),
             ),
+        )
+        add(
             SettingsSectionSpec(
                 key = "plugin_limits",
                 title = "插件运行时限制",
