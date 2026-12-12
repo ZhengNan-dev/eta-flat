@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
  * QuickJS 沙箱宿主桥接实现：负责权限门控、存储上限、私有目录隔离与同步网络请求。
  *
  * 工具数上限、HTTP 超时与响应/下载体量限制来自 [limits]（默认取
- * [PluginRuntimeLimits.DEFAULTS]，由 `PluginLimitsStore` 从设置页读取后传入）。
+ * [PluginLimitsStore.current]，进程内快照，设置页写入后即刻更新）。
  */
 internal class PluginHostBridge(
     private val manifest: PluginManifest,
@@ -36,7 +36,7 @@ internal class PluginHostBridge(
     private val onUiRender: (JSONObject) -> Unit = {},
     private val onIncludeEval: ((code: String, filename: String) -> Unit)? = null,
     private val authStore: PluginAuthStore? = null,
-    private val limits: PluginRuntimeLimits = PluginRuntimeLimits.DEFAULTS,
+    private val limits: PluginRuntimeLimits = PluginLimitsStore.current,
 ) : QuickJsNativeBridge.HostBridge {
 
     companion object {
