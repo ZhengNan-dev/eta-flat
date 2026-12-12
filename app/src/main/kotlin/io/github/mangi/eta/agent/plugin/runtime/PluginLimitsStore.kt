@@ -10,14 +10,18 @@ import io.github.mangi.eta.data.model.PluginRuntimeLimits
  * 用独立的 SharedPreferences 文件而不是 DataStore：`PluginHostBridge` 的所有调用都是
  * 同步阻塞的，读内存快照即可，不需要在桥接层引入协程。
  *
- * 快照由 [EtaApp.onCreate] 调 [init] 预热；设置页写入时同步更新，因此运行期修改立即生效。
+ * 快照由 [io.github.mangi.eta.EtaApp.onCreate] 调 [init] 预热；设置页写入时同步更新，
+ * 因此运行期修改立即生效于下一次插件工具调用。
  */
 internal object PluginLimitsStore {
     private const val PREFS_NAME = "plugin_runtime_limits"
     private const val KEY_TOOL_CAP = "tool_cap_v1"
+    private const val KEY_TOTAL_TOOL_CAP = "total_tool_cap_v1"
     private const val KEY_HTTP_TIMEOUT = "http_timeout_ms_v1"
     private const val KEY_RESPONSE_MIB = "http_response_mib_v1"
     private const val KEY_DOWNLOAD_MIB = "http_download_mib_v1"
+    private const val KEY_STORAGE_KIB = "storage_kib_v1"
+    private const val KEY_FS_FILE_KIB = "fs_file_kib_v1"
 
     @Volatile
     private var snapshot: PluginRuntimeLimits = PluginRuntimeLimits.DEFAULTS
@@ -40,9 +44,12 @@ internal object PluginLimitsStore {
         val store = prefs(context)
         return PluginRuntimeLimits(
             maxRegisteredTools = store.getInt(KEY_TOOL_CAP, fallback.maxRegisteredTools),
+            maxTotalPluginTools = store.getInt(KEY_TOTAL_TOOL_CAP, fallback.maxTotalPluginTools),
             maxHttpTimeoutMs = store.getLong(KEY_HTTP_TIMEOUT, fallback.maxHttpTimeoutMs),
             maxHttpResponseMiB = store.getInt(KEY_RESPONSE_MIB, fallback.maxHttpResponseMiB),
             maxHttpDownloadMiB = store.getInt(KEY_DOWNLOAD_MIB, fallback.maxHttpDownloadMiB),
+            maxStorageKiB = store.getInt(KEY_STORAGE_KIB, fallback.maxStorageKiB),
+            maxFsFileKiB = store.getInt(KEY_FS_FILE_KIB, fallback.maxFsFileKiB),
         ).sanitized()
     }
 
@@ -51,9 +58,12 @@ internal object PluginLimitsStore {
         val safe = limits.sanitized()
         prefs(context).edit()
             .putInt(KEY_TOOL_CAP, safe.maxRegisteredTools)
+            .putInt(KEY_TOTAL_TOOL_CAP, safe.maxTotalPluginTools)
             .putLong(KEY_HTTP_TIMEOUT, safe.maxHttpTimeoutMs)
             .putInt(KEY_RESPONSE_MIB, safe.maxHttpResponseMiB)
             .putInt(KEY_DOWNLOAD_MIB, safe.maxHttpDownloadMiB)
+            .putInt(KEY_STORAGE_KIB, safe.maxStorageKiB)
+            .putInt(KEY_FS_FILE_KIB, safe.maxFsFileKiB)
             .apply()
         snapshot = safe
         return safe
@@ -64,9 +74,12 @@ internal object PluginLimitsStore {
         val safe = PluginRuntimeLimits.DEFAULTS.sanitized()
         prefs(context).edit()
             .putInt(KEY_TOOL_CAP, safe.maxRegisteredTools)
+            .putInt(KEY_TOTAL_TOOL_CAP, safe.maxTotalPluginTools)
             .putLong(KEY_HTTP_TIMEOUT, safe.maxHttpTimeoutMs)
             .putInt(KEY_RESPONSE_MIB, safe.maxHttpResponseMiB)
             .putInt(KEY_DOWNLOAD_MIB, safe.maxHttpDownloadMiB)
+            .putInt(KEY_STORAGE_KIB, safe.maxStorageKiB)
+            .putInt(KEY_FS_FILE_KIB, safe.maxFsFileKiB)
             .apply()
         snapshot = safe
         return safe
