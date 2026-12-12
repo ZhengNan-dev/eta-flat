@@ -45,8 +45,6 @@ internal fun PluginLimitsSettingsSection(context: Context) {
         limits = PluginLimitsStore.write(context, next)
     }
 
-    FlatSettingsSectionHeader(title = "插件运行时限制")
-
     FlatSettingsGroupCard(modifier = Modifier.padding(bottom = 6.dp)) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             LimitStepRow(
