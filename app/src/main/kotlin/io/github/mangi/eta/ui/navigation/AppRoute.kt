@@ -88,6 +88,15 @@ sealed interface AppRoute : NavKey {
     data object AppearanceSettings : AppRoute
 
     @Serializable
+    data object AppIconSettings : AppRoute
+
+    @Serializable
+    data object TokenUsage : AppRoute
+
+    @Serializable
+    data object SelfHelpDoctor : AppRoute
+
+    @Serializable
     data object SpeechSettings : AppRoute
 
     @Serializable

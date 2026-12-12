@@ -80,6 +80,7 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Computer
+import top.yukonga.miuix.kmp.icon.glass.Edit
 import top.yukonga.miuix.kmp.icon.glass.GlobalVpn
 import top.yukonga.miuix.kmp.icon.glass.More
 import top.yukonga.miuix.kmp.icon.glass.NewMessage
@@ -118,6 +119,14 @@ internal fun AgentAppShell(
     onConversationRename: (ConversationSummaryUi) -> Unit,
     onConversationExport: (ConversationSummaryUi) -> Unit,
     onConversationDelete: (ConversationSummaryUi) -> Unit,
+    onConversationsBatchDelete: (List<String>) -> Unit = {},
+    onCreateProject: () -> Unit = {},
+    onProjectNewConversation: (String) -> Unit = {},
+    onProjectEdit: (String) -> Unit = {},
+    onProjectDelete: (String) -> Unit = {},
+    onConversationMoveToProject: (ConversationSummaryUi) -> Unit = {},
+    onConversationRemoveFromProject: (ConversationSummaryUi) -> Unit = {},
+    onConversationsMoveToProject: (List<ConversationSummaryUi>, () -> Unit) -> Unit = { _, _ -> },
     onOpenTools: () -> Unit,
     onOpenSkills: () -> Unit,
     onOpenScheduledTasks: () -> Unit = {},
@@ -137,6 +146,8 @@ internal fun AgentAppShell(
     hasUpdateAttention: Boolean = false,
     onHomeModelSelected: (String) -> Unit = {},
     onOpenCharacter: () -> Unit = {},
+    onHomeNewConversationInContext: (() -> Unit)? = null,
+    onEditCurrentProject: (() -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val pageContent: @Composable () -> Unit = {
@@ -191,7 +202,7 @@ internal fun AgentAppShell(
                         hasCustomHomeBackground = hasCustomHomeBg,
                         onBack = onBack,
                         onOpenConversationPane = onOpenConversationPane,
-                        onNewConversation = onNewConversation,
+                        onNewConversation = onHomeNewConversationInContext ?: onNewConversation,
                         onOpenTerminal = onOpenTerminal,
                         onOpenBrowser = onOpenBrowser,
                         homeTitle = homeTitle,
@@ -203,6 +214,7 @@ internal fun AgentAppShell(
                         isHomeStreaming = isHomeStreaming,
                         onHomeModelSelected = onHomeModelSelected,
                         onOpenCharacter = onOpenCharacter,
+                        onEditCurrentProject = onEditCurrentProject,
                     )
                 }
             },
@@ -250,6 +262,14 @@ internal fun AgentAppShell(
                 onConversationRename = onConversationRename,
                 onConversationExport = onConversationExport,
                 onConversationDelete = onConversationDelete,
+                onConversationsBatchDelete = onConversationsBatchDelete,
+                onCreateProject = onCreateProject,
+                onProjectNewConversation = onProjectNewConversation,
+                onProjectEdit = onProjectEdit,
+                onProjectDelete = onProjectDelete,
+                onConversationMoveToProject = onConversationMoveToProject,
+                onConversationRemoveFromProject = onConversationRemoveFromProject,
+                onConversationsMoveToProject = onConversationsMoveToProject,
                 onOpenSettings = onOpenSettings,
                 onOpenModelProviders = onOpenModelProviders,
                 onOpenTools = onOpenTools,
@@ -301,6 +321,7 @@ private fun AgentTopBar(
     isHomeStreaming: Boolean,
     onHomeModelSelected: (String) -> Unit,
     onOpenCharacter: () -> Unit,
+    onEditCurrentProject: (() -> Unit)? = null,
 ) {
     val isHome = route is AppRoute.Home
     if (isHome && homeModelPickerState != null) {
@@ -311,6 +332,7 @@ private fun AgentTopBar(
                 onNewConversation = onNewConversation,
                 onOpenTerminal = onOpenTerminal,
                 onOpenBrowser = onOpenBrowser,
+                onEditCurrentProject = onEditCurrentProject,
             ) {
                 AgentTopBarChatHeader(
                     conversationTitle = homeTitle,
@@ -334,6 +356,7 @@ private fun AgentTopBar(
             onNewConversation = onNewConversation,
             onOpenTerminal = onOpenTerminal,
             onOpenBrowser = onOpenBrowser,
+            onEditCurrentProject = onEditCurrentProject,
         ) {
             AgentTopBarChatHeader(
                 conversationTitle = homeTitle,
@@ -367,6 +390,7 @@ private fun FlatHomeTopBar(
     onNewConversation: () -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
+    onEditCurrentProject: (() -> Unit)? = null,
     centerContent: @Composable () -> Unit,
 ) {
     val palette = rememberFlatChatPalette()
@@ -411,6 +435,7 @@ private fun FlatHomeTopBar(
                 onNewConversation = onNewConversation,
                 onOpenTerminal = onOpenTerminal,
                 onOpenBrowser = onOpenBrowser,
+                onEditCurrentProject = onEditCurrentProject,
                 useFlatTrigger = true,
             )
         }
@@ -426,6 +451,7 @@ private fun HomeTopBar(
     onNewConversation: () -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
+    onEditCurrentProject: (() -> Unit)? = null,
     centerContent: @Composable () -> Unit,
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
@@ -506,6 +532,7 @@ private fun HomeTopBar(
                 onNewConversation = onNewConversation,
                 onOpenTerminal = onOpenTerminal,
                 onOpenBrowser = onOpenBrowser,
+                onEditCurrentProject = onEditCurrentProject,
             )
         }
     }
@@ -518,6 +545,7 @@ private fun TopBarOverflowMenu(
     onNewConversation: () -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
+    onEditCurrentProject: (() -> Unit)? = null,
     useFlatTrigger: Boolean = false,
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -604,6 +632,16 @@ private fun TopBarOverflowMenu(
                         onNewConversation()
                     },
                 )
+                if (onEditCurrentProject != null) {
+                    GlassPopupItem(
+                        text = stringResource(R.string.project_edit),
+                        icon = MiuixIcons.Glass.Edit,
+                        onClick = {
+                            showMenu = false
+                            onEditCurrentProject()
+                        },
+                    )
+                }
                 GlassPopupItem(
                     text = openTerminalText,
                     icon = MiuixIcons.Glass.Computer,
@@ -672,6 +710,9 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.SpeechSynthesis -> stringResource(R.string.speech_synthesis_title)
     is AppRoute.SpeechOss -> stringResource(R.string.speech_oss_title)
     is AppRoute.AppearanceSettings -> stringResource(R.string.appearance_title)
+    is AppRoute.AppIconSettings -> stringResource(R.string.app_icon_settings_title)
+    is AppRoute.TokenUsage -> stringResource(R.string.token_usage_title)
+    is AppRoute.SelfHelpDoctor -> stringResource(R.string.self_help_doctor_title)
     is AppRoute.DataBackup -> stringResource(R.string.data_backup_title)
     is AppRoute.Memory -> stringResource(R.string.route_memory)
     is AppRoute.LinuxEnvironment -> stringResource(R.string.route_linux_environment)

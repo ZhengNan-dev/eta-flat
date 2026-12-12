@@ -48,8 +48,10 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Code
@@ -847,6 +849,8 @@ private fun SettingsPageContent(
     }
 
     val modelProviderTitle = stringResource(R.string.ui_model_provider_e8c7f5)
+    val tokenUsageTitle = stringResource(R.string.token_usage_title)
+    val tokenUsageSummary = stringResource(R.string.token_usage_settings_summary)
     val thinkingTitle = stringResource(R.string.ui_deep_thinking_enabled_by_default_c032d6)
     val autoCompactionTitle = stringResource(R.string.settings_auto_compaction)
     val conversationTitleSettingsTitle = stringResource(R.string.conversation_title_settings_title)
@@ -898,6 +902,8 @@ private fun SettingsPageContent(
     val aboutCommunitySummary = stringResource(R.string.about_community_summary)
     val aboutDonateTitle = stringResource(R.string.about_donate_title)
     val aboutDonateSummary = stringResource(R.string.about_donate_summary)
+    val selfHelpDoctorTitle = stringResource(R.string.self_help_doctor_title)
+    val selfHelpDoctorSummary = stringResource(R.string.self_help_doctor_summary)
 
     val allSections = buildList {
         add(
@@ -911,6 +917,14 @@ private fun SettingsPageContent(
                             summary = providerSummary,
                             startAction = { SettingsIcon(Icons.Rounded.Cloud) },
                             onClick = { onNavigate(AppRoute.ModelProviders) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(tokenUsageTitle, tokenUsageSummary, "token", "统计", "用量", "监控", "cache", "tps")) {
+                        ArrowPreference(
+                            title = tokenUsageTitle,
+                            summary = tokenUsageSummary,
+                            startAction = { SettingsIcon(Icons.Rounded.BarChart) },
+                            onClick = { onNavigate(AppRoute.TokenUsage) },
                         )
                     },
                     SettingsRowSpec(listOf(thinkingTitle)) {
@@ -1089,11 +1103,18 @@ private fun SettingsPageContent(
                 key = "section_general",
                 title = stringResource(R.string.settings_general),
                 rows = listOf(
-                    SettingsRowSpec(listOf(appearanceTitle)) {
+                    SettingsRowSpec(listOf(appearanceTitle, "主题", "壁纸", "液态玻璃", "缩放", "启动", "新会话", "开屏建议", "快捷指令")) {
                         ArrowPreference(
                             title = appearanceTitle,
                             startAction = { SettingsIcon(Icons.Rounded.Palette) },
                             onClick = { onNavigate(AppRoute.AppearanceSettings) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(stringResource(R.string.app_icon_settings_title), "图标", "桌面", "快捷方式", "icon")) {
+                        ArrowPreference(
+                            title = stringResource(R.string.app_icon_settings_title),
+                            startAction = { SettingsIcon(Icons.Rounded.Dashboard) },
+                            onClick = { onNavigate(AppRoute.AppIconSettings) },
                         )
                     },
                     SettingsRowSpec(listOf(speechTitle)) {
@@ -1306,6 +1327,20 @@ private fun SettingsPageContent(
                 key = "section_about",
                 title = stringResource(R.string.ui_about_bed172),
                 rows = listOf(
+                    SettingsRowSpec(
+                        listOf(
+                            selfHelpDoctorTitle,
+                            selfHelpDoctorSummary,
+                            "排障", "自检", "急救", "故障", "修复", "doctor", "bug", "崩溃", "purge",
+                        ),
+                    ) {
+                        ArrowPreference(
+                            title = selfHelpDoctorTitle,
+                            summary = selfHelpDoctorSummary,
+                            startAction = { SettingsIcon(Icons.Rounded.Build) },
+                            onClick = { onNavigate(AppRoute.SelfHelpDoctor) },
+                        )
+                    },
                     SettingsRowSpec(listOf(aboutVersionTitle, appVersionSummary)) {
                         BasicComponent(
                             title = aboutVersionTitle,

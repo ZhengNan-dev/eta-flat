@@ -27,6 +27,8 @@ internal object EtaFlatLinks {
         "https://raw.githubusercontent.com/ZhengNan-dev/eta-flat/$UPDATE_MANIFEST_BRANCH/update.json"
     const val CHANGELOG_WEB_URL =
         "https://github.com/ZhengNan-dev/eta-flat/blob/$UPDATE_MANIFEST_BRANCH/CHANGELOG.md"
+    const val KNOWN_ISSUES_RAW_URL =
+        "https://raw.githubusercontent.com/ZhengNan-dev/eta-flat/$UPDATE_MANIFEST_BRANCH/docs/known-issues.md"
 
     /** 无缓存实时反代优先，避开 cdn.jsdelivr.net 的 12h 缓存与 301 回源问题，末位直连 raw 兜底。 */
     val UPDATE_MANIFEST_URLS: List<String> = listOf(
@@ -34,5 +36,12 @@ internal object EtaFlatLinks {
         "https://ghfast.top/$UPDATE_MANIFEST_RAW_URL",
         "https://ghproxy.net/$UPDATE_MANIFEST_RAW_URL",
         UPDATE_MANIFEST_RAW_URL,
+    )
+
+    val KNOWN_ISSUES_URLS: List<String> = listOf(
+        "https://gh-proxy.com/$KNOWN_ISSUES_RAW_URL",
+        "https://ghfast.top/$KNOWN_ISSUES_RAW_URL",
+        "https://ghproxy.net/$KNOWN_ISSUES_RAW_URL",
+        KNOWN_ISSUES_RAW_URL,
     )
 }
