@@ -112,6 +112,7 @@ import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AccessibilityProtectionClient
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
+import io.github.mangi.eta.agent.plugin.runtime.PluginLimitsStore
 import io.github.mangi.eta.agent.voice.AssistantRoleHelper
 import io.github.mangi.eta.config.PowerAssistantTarget
 import io.github.mangi.eta.config.Prefs
@@ -899,6 +900,12 @@ private fun SettingsPageContent(
     val aboutDonateTitle = stringResource(R.string.about_donate_title)
     val aboutDonateSummary = stringResource(R.string.about_donate_summary)
 
+    val pluginLimitsSummary = remember {
+        val current = PluginLimitsStore.current
+        "工具 ${current.maxRegisteredTools} · 超时 ${current.maxHttpTimeoutMs / 1000}s · " +
+            "下载 ${current.maxHttpDownloadMiB}MiB"
+    }
+
     val allSections = buildList {
         add(
             SettingsSectionSpec(
@@ -1370,6 +1377,32 @@ private fun SettingsPageContent(
                             summary = aboutDonateSummary,
                             startAction = { SettingsIcon(Icons.Rounded.Favorite) },
                             onClick = { showDonateDialog = true },
+                        )
+                    },
+                ),
+            ),
+        )
+        add(
+            SettingsSectionSpec(
+                key = "plugin_limits",
+                title = "插件与沙箱",
+                rows = listOf(
+                    SettingsRowSpec(
+                        listOf(
+                            "插件运行时限制",
+                            "限制",
+                            "工具数",
+                            "超时",
+                            "下载",
+                            "存储",
+                            "沙箱",
+                        ),
+                    ) {
+                        ArrowPreference(
+                            title = "插件运行时限制",
+                            summary = pluginLimitsSummary,
+                            startAction = { SettingsIcon(Icons.Rounded.Tune) },
+                            onClick = { onNavigate(AppRoute.PluginLimitsSettings) },
                         )
                     },
                 ),

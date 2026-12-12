@@ -105,6 +105,7 @@ import io.github.mangi.eta.ui.screens.plugins.PluginDetailScreen
 import io.github.mangi.eta.ui.screens.plugins.PluginPanelScreen
 import io.github.mangi.eta.ui.screens.settings.AssistantOverlaySettingsScreen
 import io.github.mangi.eta.ui.screens.settings.ConversationTitleSettingsScreen
+import io.github.mangi.eta.ui.screens.settings.PluginLimitsSettingsScreen
 import io.github.mangi.eta.ui.screens.skills.AgentSkillsScreen
 import io.github.mangi.eta.ui.screens.subagent.SubagentSettingsScreen
 import io.github.mangi.eta.ui.screens.terminal.LinuxEnvironmentScreen
@@ -605,6 +606,9 @@ fun AgentAppRoot(
                     entry<AppRoute.AssistantOverlaySettings>(swipeDismiss = activeSwipeDismiss) {
                         AssistantOverlaySettingsScreen(onBack = ::popRoute)
                     }
+                    entry<AppRoute.PluginLimitsSettings>(swipeDismiss = activeSwipeDismiss) {
+                        PluginLimitsSettingsScreen(onBack = ::popRoute)
+                    }
                     entry<AppRoute.Skills>(swipeDismiss = activeSwipeDismiss) {
                         LaunchedEffect(Unit) {
                             skills.refreshSkills()
@@ -766,6 +770,7 @@ fun AgentAppRoot(
                         CharacterMemoryScreen(route.characterId, characterStore, ::popRoute)
                     }
                     entry<AppRoute.Permissions>(swipeDismiss = activeSwipeDismiss) {
+                        val appNameText = stringResource(R.string.app_name)
                         LaunchedEffect(Unit) {
                             permissionHealth.refreshPermissionHealth()
                         }
@@ -797,7 +802,7 @@ fun AgentAppRoot(
                                             )
                                             "background" -> {
                                                 val pkg = context.packageName
-                                                val appLabel = context.getString(R.string.app_name)
+                                                val appLabel = appNameText
                                                 if (RootAccess.isGranted && Build.MANUFACTURER.lowercase() in setOf("oppo", "realme", "oneplus")) {
                                                     uiScope.launch(Dispatchers.IO) {
                                                         val cmdResult = runCatching {
@@ -1240,6 +1245,9 @@ fun AgentAppRoot(
         },
         onDismissFinished = { if (unreadCrash == null) retainedCrash = null },
     ) {
+        val crashCopiedToast = stringResource(R.string.crash_copied_toast)
+        val crashShareTitle = stringResource(R.string.crash_action_share)
+        val crashShareFailed = stringResource(R.string.crash_share_failed)
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1257,7 +1265,7 @@ fun AgentAppRoot(
                         )
                         Toast.makeText(
                             context.applicationContext,
-                            context.getString(R.string.crash_copied_toast),
+                            crashCopiedToast,
                             Toast.LENGTH_SHORT,
                         ).show()
                         CrashReportStore.markUnreadCrashHandled(context)
@@ -1274,12 +1282,12 @@ fun AgentAppRoot(
                         if (shareIntent != null) {
                             runCatching {
                                 context.startActivity(
-                                    Intent.createChooser(shareIntent, context.getString(R.string.crash_action_share)),
+                                    Intent.createChooser(shareIntent, crashShareTitle),
                                 )
                             }.onFailure {
                                 Toast.makeText(
                                     context.applicationContext,
-                                    context.getString(R.string.crash_share_failed),
+                                    crashShareFailed,
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             }

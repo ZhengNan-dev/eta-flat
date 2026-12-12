@@ -61,6 +61,9 @@ sealed interface AppRoute : NavKey {
     data object AssistantOverlaySettings : AppRoute
 
     @Serializable
+    data object PluginLimitsSettings : AppRoute
+
+    @Serializable
     data object Characters : AppRoute
 
     @Serializable

@@ -8,6 +8,7 @@ import io.github.mangi.eta.agent.plugin.model.PluginManifestParser
 import io.github.mangi.eta.agent.plugin.model.PluginPermission
 import io.github.mangi.eta.agent.plugin.model.PluginToolDeclaration
 import io.github.mangi.eta.core.AgentLogger
+import io.github.mangi.eta.data.model.PluginRuntimeLimits
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -22,6 +23,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * QuickJS 沙箱宿主桥接实现：负责权限门控、存储上限、私有目录隔离与同步网络请求。
+ *
+ * 工具数上限、HTTP 超时与响应/下载体量限制来自 [limits]（默认取
+ * [PluginLimitsStore.current]，进程内快照，设置页写入后即刻更新）。
  */
 internal class PluginHostBridge(
     private val manifest: PluginManifest,
@@ -32,15 +36,23 @@ internal class PluginHostBridge(
     private val onUiRender: (JSONObject) -> Unit = {},
     private val onIncludeEval: ((code: String, filename: String) -> Unit)? = null,
     private val authStore: PluginAuthStore? = null,
+    private val limits: PluginRuntimeLimits = PluginLimitsStore.current,
 ) : QuickJsNativeBridge.HostBridge {
 
     companion object {
         const val MAX_STORAGE_BYTES = 256 * 1024
         const val MAX_FS_FILE_BYTES = 512 * 1024
-        const val MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024
-        const val MAX_HTTP_DOWNLOAD_BYTES = 15 * 1024 * 1024
         const val MAX_INCLUDE_DEPTH = 8
-        const val MAX_REGISTERED_TOOLS = 16
+
+        /**
+         * 与 [PluginRuntimeLimits] 的默认值保持一致，仅作为「没有传入 limits 时」的
+         * 兼容常量保留；运行时一律以 `limits` 为准。
+         */
+        const val MAX_REGISTERED_TOOLS = PluginRuntimeLimits.DEFAULT_MAX_REGISTERED_TOOLS
+        const val MAX_HTTP_TIMEOUT_MS = PluginRuntimeLimits.DEFAULT_MAX_HTTP_TIMEOUT_MS
+        val MAX_HTTP_RESPONSE_BYTES: Long = PluginRuntimeLimits.DEFAULT_MAX_HTTP_RESPONSE_MIB.toLong() * 1024L * 1024L
+        val MAX_HTTP_DOWNLOAD_BYTES: Long = PluginRuntimeLimits.DEFAULT_MAX_HTTP_DOWNLOAD_MIB.toLong() * 1024L * 1024L
+
         private val TOOL_NAME_REGEX = Regex("^[a-z][a-z0-9_]{1,47}$")
         private const val DEFAULT_BROWSER_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
@@ -96,6 +108,9 @@ internal class PluginHostBridge(
     private val includeStack = mutableListOf<String>()
     private val includeSeen = mutableSetOf<String>()
     private val storageLock = Any()
+
+    /** 本次会话生效的限制快照（构造时由调用方注入）。 */
+    private val activeLimits: PluginRuntimeLimits = limits.sanitized()
 
     fun registeredTools(): List<PluginToolDeclaration> = registeredTools.values.toList()
 
@@ -205,8 +220,8 @@ internal class PluginHostBridge(
             return false
         }
         val bytes = target.readBytes()
-        if (bytes.size > MAX_FS_FILE_BYTES) {
-            throw IllegalArgumentException("include 文件超过 512 KiB 限制")
+        if (bytes.size > activeLimits.fsFileBytes) {
+            throw IllegalArgumentException("include 文件超过 ${activeLimits.maxFsFileKiB} KiB 限制")
         }
         val code = bytes.toString(Charsets.UTF_8)
         includeStack += canonical
@@ -228,8 +243,9 @@ internal class PluginHostBridge(
     private fun writeStorageMap(obj: JSONObject) {
         val raw = obj.toString()
         val bytes = raw.toByteArray(Charsets.UTF_8)
-        if (bytes.size > MAX_STORAGE_BYTES) {
-            throw IllegalStateException("插件存储超过 256 KB 上限")
+        val storageLimit = activeLimits.storageBytes
+        if (bytes.size > storageLimit) {
+            throw IllegalStateException("插件存储超过 ${activeLimits.maxStorageKiB} KiB 上限")
         }
         storageFile.parentFile?.mkdirs()
         val tmp = File(storageFile.parentFile, "${storageFile.name}.tmp")
@@ -290,8 +306,8 @@ internal class PluginHostBridge(
     private fun handleFsRead(relPath: String): String? {
         val file = resolveSafePluginFile(relPath)
         if (!file.isFile) return null
-        if (file.length() > MAX_FS_FILE_BYTES) {
-            throw IllegalStateException("文件超过 512 KiB 读取上限")
+        if (file.length() > activeLimits.fsFileBytes) {
+            throw IllegalStateException("文件超过 ${activeLimits.maxFsFileKiB} KiB 读取上限")
         }
         return file.readText(Charsets.UTF_8)
     }
@@ -303,8 +319,8 @@ internal class PluginHostBridge(
             throw SecurityException("禁止插件运行时篡改自身 manifest.json")
         }
         val bytes = text.toByteArray(Charsets.UTF_8)
-        if (bytes.size > MAX_FS_FILE_BYTES) {
-            throw IllegalStateException("写入内容超过 512 KiB 上限")
+        if (bytes.size > activeLimits.fsFileBytes) {
+            throw IllegalStateException("写入内容超过 ${activeLimits.maxFsFileKiB} KiB 上限")
         }
         file.parentFile?.mkdirs()
         file.writeBytes(bytes)
@@ -364,7 +380,8 @@ internal class PluginHostBridge(
             requirePermission(PluginPermission.AUTH)
         }
 
-        val timeoutMs = options.optLong("timeoutMs", 10_000L).coerceIn(1_000L, 15_000L)
+        val timeoutMs = options.optLong("timeoutMs", 10_000L)
+            .coerceIn(1_000L, activeLimits.maxHttpTimeoutMs)
         val headersObj = options.optJSONObject("headers")
         var contentType = "application/json; charset=utf-8"
         var hasUserAgent = false
@@ -435,13 +452,14 @@ internal class PluginHostBridge(
     private fun handleHttpRequest(options: JSONObject): JSONObject {
         val (builder, timeoutMs) = prepareHttpCall(options)
         val scopedClient = buildScopedClient(timeoutMs)
+        val responseLimit = activeLimits.responseBytes
 
         scopedClient.newCall(builder.build()).execute().use { resp ->
             val source = resp.body.source()
-            source.request((MAX_HTTP_RESPONSE_BYTES + 1).toLong())
+            source.request((responseLimit + 1).toLong())
             val buf = source.buffer
-            if (buf.size > MAX_HTTP_RESPONSE_BYTES) {
-                throw IllegalStateException("HTTP 响应超过 2 MiB 上限")
+            if (buf.size > responseLimit) {
+                throw IllegalStateException("HTTP 响应超过 ${activeLimits.maxHttpResponseMiB} MiB 上限")
             }
             val bodyText = buf.readUtf8()
             val respHeaders = JSONObject()
@@ -465,6 +483,7 @@ internal class PluginHostBridge(
         val targetFile = resolveSafePluginFile(relPath)
         val tmpFile = File(targetFile.parentFile ?: pluginDir, ".${targetFile.name}.${System.nanoTime()}.part")
         val scopedClient = buildScopedClient(maxOf(timeoutMs, 15_000L))
+        val downloadLimit = activeLimits.downloadBytes
 
         var currentRequest = builder.build()
         var redirectsLeft = 3
@@ -499,8 +518,8 @@ internal class PluginHostBridge(
                 }
 
                 val contentLength = resp.body.contentLength()
-                if (contentLength > MAX_HTTP_DOWNLOAD_BYTES) {
-                    throw IllegalStateException("下载文件超过 15 MiB 上限")
+                if (contentLength > downloadLimit) {
+                    throw IllegalStateException("下载文件超过 ${activeLimits.maxHttpDownloadMiB} MiB 上限")
                 }
 
                 targetFile.parentFile?.mkdirs()
@@ -513,8 +532,8 @@ internal class PluginHostBridge(
                                 val read = input.read(buffer)
                                 if (read < 0) break
                                 totalBytes += read
-                                if (totalBytes > MAX_HTTP_DOWNLOAD_BYTES) {
-                                    throw IllegalStateException("下载文件超过 15 MiB 上限")
+                                if (totalBytes > downloadLimit) {
+                                    throw IllegalStateException("下载文件超过 ${activeLimits.maxHttpDownloadMiB} MiB 上限")
                                 }
                                 output.write(buffer, 0, read)
                             }
@@ -570,8 +589,9 @@ internal class PluginHostBridge(
         if (!TOOL_NAME_REGEX.matches(toolName)) {
             throw IllegalArgumentException("插件工具名非法（须为 2..48 位小写字母数字下划线）: $toolName")
         }
-        if (registeredTools.size >= MAX_REGISTERED_TOOLS && !registeredTools.containsKey(toolName)) {
-            throw IllegalStateException("单插件注册工具数量超过上限 $MAX_REGISTERED_TOOLS")
+        val toolCap = activeLimits.maxRegisteredTools
+        if (registeredTools.size >= toolCap && !registeredTools.containsKey(toolName)) {
+            throw IllegalStateException("单插件注册工具数量超过上限 $toolCap")
         }
         val desc = spec.optString("description", "").trim().take(400)
             .ifEmpty { "插件 ${manifest.name} 提供的工具 $toolName" }
