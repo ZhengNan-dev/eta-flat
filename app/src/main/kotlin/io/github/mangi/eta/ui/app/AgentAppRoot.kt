@@ -797,7 +797,7 @@ fun AgentAppRoot(
                                             )
                                             "background" -> {
                                                 val pkg = context.packageName
-                                                val appLabel = context.getString(R.string.app_name)
+                                                val appLabel = appNameText
                                                 if (RootAccess.isGranted && Build.MANUFACTURER.lowercase() in setOf("oppo", "realme", "oneplus")) {
                                                     uiScope.launch(Dispatchers.IO) {
                                                         val cmdResult = runCatching {
