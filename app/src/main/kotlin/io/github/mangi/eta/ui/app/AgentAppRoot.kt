@@ -1261,7 +1261,7 @@ fun AgentAppRoot(
                         )
                         Toast.makeText(
                             context.applicationContext,
-                            context.getString(R.string.crash_copied_toast),
+                            crashCopiedToast,
                             Toast.LENGTH_SHORT,
                         ).show()
                         CrashReportStore.markUnreadCrashHandled(context)
