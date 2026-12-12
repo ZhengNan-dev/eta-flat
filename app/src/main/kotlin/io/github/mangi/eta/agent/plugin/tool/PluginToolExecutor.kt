@@ -49,7 +49,6 @@ internal class PluginRunSnapshot(
 
     companion object {
         val EMPTY = PluginRunSnapshot(emptyList())
-        private const val MAX_PLUGIN_TOOLS = 32
 
         fun load(context: Context): PluginRunSnapshot {
             val projected = mutableListOf<PluginRunTool>()
