@@ -1283,7 +1283,7 @@ fun AgentAppRoot(
                             }.onFailure {
                                 Toast.makeText(
                                     context.applicationContext,
-                                    context.getString(R.string.crash_share_failed),
+                                    crashShareFailed,
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             }
