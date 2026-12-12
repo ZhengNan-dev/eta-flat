@@ -131,7 +131,7 @@ internal fun SafeUriHandlerHost(content: @Composable () -> Unit) {
                                         ?.setPrimaryClip(ClipData.newPlainText("Link", displayUri))
                                     Toast.makeText(
                                         context.applicationContext,
-                                        context.getString(R.string.link_copied_toast),
+                                        copiedToastText,
                                         Toast.LENGTH_SHORT,
                                     ).show()
                                 }
