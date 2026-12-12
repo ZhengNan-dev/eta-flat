@@ -319,8 +319,8 @@ internal class PluginHostBridge(
             throw SecurityException("禁止插件运行时篡改自身 manifest.json")
         }
         val bytes = text.toByteArray(Charsets.UTF_8)
-        if (bytes.size > MAX_FS_FILE_BYTES) {
-            throw IllegalStateException("写入内容超过 512 KiB 上限")
+        if (bytes.size > activeLimits.fsFileBytes) {
+            throw IllegalStateException("写入内容超过 ${activeLimits.maxFsFileKiB} KiB 上限")
         }
         file.parentFile?.mkdirs()
         file.writeBytes(bytes)
