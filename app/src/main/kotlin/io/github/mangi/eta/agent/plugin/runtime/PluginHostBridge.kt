@@ -40,7 +40,10 @@ internal class PluginHostBridge(
         const val MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024
         const val MAX_HTTP_DOWNLOAD_BYTES = 15 * 1024 * 1024
         const val MAX_INCLUDE_DEPTH = 8
-        const val MAX_REGISTERED_TOOLS = 16
+        /** 单插件可注册的工具数量上限（原 16，提升以容纳功能较全的工具集）。 */
+        const val MAX_REGISTERED_TOOLS = 32
+        /** 插件 HTTP 单次请求超时上限（毫秒），原 15_000。 */
+        const val MAX_HTTP_TIMEOUT_MS = 120_000L
         private val TOOL_NAME_REGEX = Regex("^[a-z][a-z0-9_]{1,47}$")
         private const val DEFAULT_BROWSER_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
@@ -364,7 +367,7 @@ internal class PluginHostBridge(
             requirePermission(PluginPermission.AUTH)
         }
 
-        val timeoutMs = options.optLong("timeoutMs", 10_000L).coerceIn(1_000L, 15_000L)
+        val timeoutMs = options.optLong("timeoutMs", 10_000L).coerceIn(1_000L, MAX_HTTP_TIMEOUT_MS)
         val headersObj = options.optJSONObject("headers")
         var contentType = "application/json; charset=utf-8"
         var hasUserAgent = false
