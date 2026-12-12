@@ -86,6 +86,7 @@ internal fun SafeUriHandlerHost(content: @Composable () -> Unit) {
     }
 
     CompositionLocalProvider(LocalUriHandler provides safeHandler) {
+        val copiedToastText = stringResource(R.string.link_copied_toast)
         Box {
             content()
             val displayUri = pendingUri ?: retainedUri.orEmpty()
