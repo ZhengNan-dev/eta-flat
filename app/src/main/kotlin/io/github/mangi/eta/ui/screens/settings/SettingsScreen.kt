@@ -1374,6 +1374,25 @@ private fun SettingsPageContent(
                     },
                 ),
             ),
+            SettingsSectionSpec(
+                key = "plugin_limits",
+                title = "插件运行时限制",
+                rows = listOf(
+                    SettingsRowSpec(
+                        listOf(
+                            "插件运行时限制",
+                            "限制",
+                            "工具数",
+                            "超时",
+                            "下载",
+                            "存储",
+                            "沙箱",
+                        ),
+                    ) {
+                        PluginLimitsSettingsSection(context)
+                    },
+                ),
+            ),
         )
     }
 
