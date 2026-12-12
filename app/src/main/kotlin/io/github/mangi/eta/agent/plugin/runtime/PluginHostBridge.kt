@@ -243,8 +243,9 @@ internal class PluginHostBridge(
     private fun writeStorageMap(obj: JSONObject) {
         val raw = obj.toString()
         val bytes = raw.toByteArray(Charsets.UTF_8)
-        if (bytes.size > MAX_STORAGE_BYTES) {
-            throw IllegalStateException("插件存储超过 256 KB 上限")
+        val storageLimit = activeLimits.storageBytes
+        if (bytes.size > storageLimit) {
+            throw IllegalStateException("插件存储超过 ${activeLimits.maxStorageKiB} KiB 上限")
         }
         storageFile.parentFile?.mkdirs()
         val tmp = File(storageFile.parentFile, "${storageFile.name}.tmp")
