@@ -220,8 +220,8 @@ internal class PluginHostBridge(
             return false
         }
         val bytes = target.readBytes()
-        if (bytes.size > MAX_FS_FILE_BYTES) {
-            throw IllegalArgumentException("include 文件超过 512 KiB 限制")
+        if (bytes.size > activeLimits.fsFileBytes) {
+            throw IllegalArgumentException("include 文件超过 ${activeLimits.maxFsFileKiB} KiB 限制")
         }
         val code = bytes.toString(Charsets.UTF_8)
         includeStack += canonical
