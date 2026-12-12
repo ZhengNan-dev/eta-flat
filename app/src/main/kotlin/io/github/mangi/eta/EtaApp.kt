@@ -7,6 +7,7 @@ import android.os.Looper
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
+import io.github.mangi.eta.agent.plugin.runtime.PluginLimitsStore
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.core.CrashReportStore
@@ -33,6 +34,8 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
         AppStrings.init(this)
         CrashReportStore.install(this)
         Prefs.initLocal(this)
+        // 预热插件运行时限制快照，供 PluginHostBridge 同步读取。
+        PluginLimitsStore.init(this)
         if (!AppProcessPolicy.shouldInitializeFullRuntime(Application.getProcessName(), packageName)) {
             return
         }

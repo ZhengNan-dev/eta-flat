@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.plugin.tool
 import android.content.Context
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.plugin.model.PluginToolDeclaration
+import io.github.mangi.eta.agent.plugin.runtime.PluginLimitsStore
 import io.github.mangi.eta.agent.plugin.runtime.PluginManager
 import io.github.mangi.eta.agent.plugin.runtime.PluginValidator
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
@@ -49,7 +50,6 @@ internal class PluginRunSnapshot(
 
     companion object {
         val EMPTY = PluginRunSnapshot(emptyList())
-        private const val MAX_PLUGIN_TOOLS = 32
 
         fun load(context: Context): PluginRunSnapshot {
             val projected = mutableListOf<PluginRunTool>()
@@ -58,7 +58,7 @@ internal class PluginRunSnapshot(
                 .filter { it.enabled && !it.circuitBroken }
                 .forEach { rec ->
                     rec.registeredTools.forEach { decl ->
-                        if (projected.size >= MAX_PLUGIN_TOOLS) return@forEach
+                        if (projected.size >= PluginLimitsStore.current.maxTotalPluginTools) return@forEach
                         projected += PluginRunTool(
                             modelName = modelToolName(rec.manifest.id, decl.name),
                             pluginId = rec.manifest.id,
