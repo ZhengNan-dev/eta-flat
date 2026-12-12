@@ -766,6 +766,7 @@ fun AgentAppRoot(
                         CharacterMemoryScreen(route.characterId, characterStore, ::popRoute)
                     }
                     entry<AppRoute.Permissions>(swipeDismiss = activeSwipeDismiss) {
+                        val appNameText = stringResource(R.string.app_name)
                         LaunchedEffect(Unit) {
                             permissionHealth.refreshPermissionHealth()
                         }
