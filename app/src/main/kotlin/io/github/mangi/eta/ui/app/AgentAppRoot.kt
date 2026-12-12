@@ -1278,7 +1278,7 @@ fun AgentAppRoot(
                         if (shareIntent != null) {
                             runCatching {
                                 context.startActivity(
-                                    Intent.createChooser(shareIntent, context.getString(R.string.crash_action_share)),
+                                    Intent.createChooser(shareIntent, crashShareTitle),
                                 )
                             }.onFailure {
                                 Toast.makeText(
