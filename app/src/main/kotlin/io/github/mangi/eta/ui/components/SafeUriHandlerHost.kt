@@ -64,13 +64,14 @@ internal fun SafeUriHandlerHost(content: @Composable () -> Unit) {
         mutableStateOf(ExternalLinkPreferences.getMode(context))
     }
 
-    val safeHandler = remember(context) {
+    val blockedToastText = stringResource(R.string.link_open_blocked)
+    val safeHandler = remember(context, blockedToastText) {
         object : UriHandler {
             override fun openUri(uri: String) {
                 val safe = safeLinkUrl(uri) ?: run {
                     Toast.makeText(
                         context.applicationContext,
-                        context.getString(R.string.link_open_blocked),
+                        blockedToastText,
                         Toast.LENGTH_SHORT,
                     ).show()
                     return
@@ -85,6 +86,7 @@ internal fun SafeUriHandlerHost(content: @Composable () -> Unit) {
     }
 
     CompositionLocalProvider(LocalUriHandler provides safeHandler) {
+        val copiedToastText = stringResource(R.string.link_copied_toast)
         Box {
             content()
             val displayUri = pendingUri ?: retainedUri.orEmpty()
@@ -130,7 +132,7 @@ internal fun SafeUriHandlerHost(content: @Composable () -> Unit) {
                                         ?.setPrimaryClip(ClipData.newPlainText("Link", displayUri))
                                     Toast.makeText(
                                         context.applicationContext,
-                                        context.getString(R.string.link_copied_toast),
+                                        copiedToastText,
                                         Toast.LENGTH_SHORT,
                                     ).show()
                                 }
