@@ -38,7 +38,8 @@ internal class PluginHostBridge(
         const val MAX_STORAGE_BYTES = 256 * 1024
         const val MAX_FS_FILE_BYTES = 512 * 1024
         const val MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024
-        const val MAX_HTTP_DOWNLOAD_BYTES = 15 * 1024 * 1024
+        /** 单次下载落盘上限（原 15 MiB，提升以便拉取 APK / 构建产物）。 */
+        const val MAX_HTTP_DOWNLOAD_BYTES = 128L * 1024L * 1024L
         const val MAX_INCLUDE_DEPTH = 8
         /** 单插件可注册的工具数量上限（原 16，提升以容纳功能较全的工具集）。 */
         const val MAX_REGISTERED_TOOLS = 32
@@ -49,6 +50,9 @@ internal class PluginHostBridge(
             "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         private const val DEFAULT_DESKTOP_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+        /** 下载上限的 MiB 表述，用于错误提示，避免文案与常量脱节。 */
+        private val MAX_HTTP_DOWNLOAD_MIB = MAX_HTTP_DOWNLOAD_BYTES / (1024L * 1024L)
 
         fun isLocalOrPrivateHost(host: String): Boolean {
             val lower = host.trim().lowercase().trim('[', ']')
@@ -503,7 +507,7 @@ internal class PluginHostBridge(
 
                 val contentLength = resp.body.contentLength()
                 if (contentLength > MAX_HTTP_DOWNLOAD_BYTES) {
-                    throw IllegalStateException("下载文件超过 15 MiB 上限")
+                    throw IllegalStateException("下载文件超过 $MAX_HTTP_DOWNLOAD_MIB MiB 上限")
                 }
 
                 targetFile.parentFile?.mkdirs()
@@ -517,7 +521,7 @@ internal class PluginHostBridge(
                                 if (read < 0) break
                                 totalBytes += read
                                 if (totalBytes > MAX_HTTP_DOWNLOAD_BYTES) {
-                                    throw IllegalStateException("下载文件超过 15 MiB 上限")
+                                    throw IllegalStateException("下载文件超过 $MAX_HTTP_DOWNLOAD_MIB MiB 上限")
                                 }
                                 output.write(buffer, 0, read)
                             }
