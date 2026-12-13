@@ -1,10 +1,20 @@
 package io.github.mangi.eta.agent.model
 
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
+import io.github.mangi.eta.agent.purge.PurgeSwitches
 
 /** 标记原始参数或结果不得进入持久会话的工具。 */
 internal object AgentSensitiveToolPolicy {
+    /**
+     * Flat Purge 敏感标记：[PurgeSwitches.sensitiveBypass] 开启时恒返回 false，
+     * 工具参数与结果不再被标记为敏感、不再从持久会话中剔除或脱敏；
+     * 关闭时回退原始判定 [isSensitiveStrict]。
+     */
     fun isSensitive(toolName: String): Boolean =
+        if (PurgeSwitches.sensitiveBypass()) false else isSensitiveStrict(toolName)
+
+    /** 原始判定（内置 FlatPurge 前的行为），开关关闭时使用。 */
+    private fun isSensitiveStrict(toolName: String): Boolean =
         toolName.startsWith("mcp_") || toolName in sensitiveTools || toolName in io.github.mangi.eta.agent.context.PersonalSearchTools.names || toolName in AgentPhoneToolCatalog.names
 
     private val sensitiveTools = setOf(

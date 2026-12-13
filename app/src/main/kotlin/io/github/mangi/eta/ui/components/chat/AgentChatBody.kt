@@ -1,17 +1,11 @@
 package io.github.mangi.eta.ui.components.chat
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,6 +95,7 @@ import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.ConversationBranchBoundary
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
+import io.github.mangi.eta.ui.components.EtaMotion
 import io.github.mangi.eta.ui.components.plugin.PluginInstallConfirmCard
 import io.github.mangi.eta.ui.components.rememberCompositeGlassBackdrop
 import io.github.mangi.eta.ui.state.AgentConversationRevisionReducer
@@ -1141,7 +1136,7 @@ internal fun AgentConversationMessages(
                 }
             }
 
-            AnimatedVisibility(
+            EtaVisibility(
                 visible = !keepBottomAnchored && !isAtBottom && scrollButtonReady,
                 modifier = if (flatShell) {
                     Modifier
@@ -1435,10 +1430,11 @@ private fun AgentChatBottomBar(
                 .windowInsetsPadding(bottomBarInsets)
                 .padding(top = if (flatShell) 8.dp else 14.dp, start = 14.dp, end = 14.dp, bottom = 10.dp),
         ) {
-            AnimatedVisibility(
+            EtaVisibility(
                 visible = pendingPluginInstall != null,
-                enter = fadeIn(tween(180)) + expandVertically(expandFrom = Alignment.Bottom),
-                exit = fadeOut(tween(120)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
+                // EtaMotion：插件安装确认卡自输入栏向上展开，统一底部滑入/滑出。
+                enter = EtaMotion.slideInFromBottom(),
+                exit = EtaMotion.slideOutToBottom(),
             ) {
                 pendingPluginInstall?.let { pending ->
                     PluginInstallConfirmCard(
@@ -1452,19 +1448,11 @@ private fun AgentChatBottomBar(
                     )
                 }
             }
-            AnimatedVisibility(
+            EtaVisibility(
                 visible = activeTaskSnapshot != null,
-                enter = fadeIn(tween(180)) + expandVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                    expandFrom = Alignment.Bottom,
-                ),
-                exit = fadeOut(tween(120)) + shrinkVertically(
-                    animationSpec = tween(150),
-                    shrinkTowards = Alignment.Bottom,
-                ),
+                // EtaMotion：实时任务进度条自输入栏向上展开，统一底部滑入/滑出。
+                enter = EtaMotion.slideInFromBottom(),
+                exit = EtaMotion.slideOutToBottom(),
             ) {
                 activeTaskSnapshot?.let { snapshot ->
                     LiveTaskProgressBar(
@@ -1709,23 +1697,11 @@ private fun EmptyChatState(
                 Spacer(modifier = Modifier.height(26.dp))
             }
 
-            AnimatedVisibility(
+            EtaVisibility(
                 visible = effectiveShowSuggestions && suggestions.isNotEmpty(),
-                enter = fadeIn(
-                    animationSpec = tween(durationMillis = 220)
-                ) + slideInVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                    initialOffsetY = { it / 3 },
-                ),
-                exit = fadeOut(
-                    animationSpec = tween(durationMillis = 130)
-                ) + slideOutVertically(
-                    animationSpec = tween(durationMillis = 180),
-                    targetOffsetY = { it / 4 },
-                ),
+                // EtaMotion：空态建议面板自下方滑入/滑出，与输入区面板同一节奏。
+                enter = EtaMotion.slideInFromBottom(),
+                exit = EtaMotion.slideOutToBottom(),
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 20.dp),
@@ -1893,19 +1869,11 @@ private fun FlatEmptyChatState(
                 }
             }
 
-            AnimatedVisibility(
+            EtaVisibility(
                 visible = showSuggestions,
-                enter = fadeIn(tween(200)) + slideInVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                    initialOffsetY = { it / 4 },
-                ),
-                exit = fadeOut(tween(120)) + slideOutVertically(
-                    animationSpec = tween(160),
-                    targetOffsetY = { it / 5 },
-                ),
+                // EtaMotion：Flat 空态建议面板自下方滑入/滑出，与输入区面板同一节奏。
+                enter = EtaMotion.slideInFromBottom(),
+                exit = EtaMotion.slideOutToBottom(),
             ) {
                 Column(
                     modifier = Modifier.padding(top = 18.dp),
@@ -1963,4 +1931,31 @@ private fun FlatEmptyChatState(
             }
         }
     }
+}
+
+/**
+ * 作用域安全的 AnimatedVisibility 包装。
+ *
+ * 在 Row 作用域里直接调用 AnimatedVisibility 会被解析成 RowScope.AnimatedVisibility，
+ * 隐式接收者跨越 Box/自定义 Layout 边界后 K2 报 DSL_SCOPE_VIOLATION。这里把调用放进
+ * 独立 composable，内部用全限定名调用顶层版本，参数与原 API 一致，调用点无需改动。
+ */
+@Composable
+private fun EtaVisibility(
+    visible: Boolean,
+    modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
+    enter: androidx.compose.animation.EnterTransition = EtaMotion.fadeEnter(),
+    exit: androidx.compose.animation.ExitTransition = EtaMotion.fadeExit(),
+    label: String = "eta_visibility",
+    content: @Composable androidx.compose.animation.AnimatedVisibilityScope.() -> Unit,
+) {
+    // EtaMotion：统一显隐过渡
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = enter,
+        exit = exit,
+        label = label,
+        content = content,
+    )
 }

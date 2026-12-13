@@ -3,8 +3,10 @@ package io.github.mangi.eta.ui.components.chat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -117,6 +119,7 @@ import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.model.QuotedMessageUi
+import io.github.mangi.eta.ui.components.EtaMotion
 import io.github.mangi.eta.ui.components.SpeechDictationButton
 import io.github.mangi.eta.ui.components.SpeechInputFeedback
 import io.github.mangi.eta.ui.components.rememberSpeechInput
@@ -268,16 +271,11 @@ internal fun AgentChatInputBar(
             .fillMaxWidth(),
     ) {
         if (recognitionEnabled) SpeechInputFeedback(dictation, holdCancelling = holdCancelling)
-        AnimatedVisibility(
+        EtaVisibility(
             visible = queuedMessages.isNotEmpty(),
-            enter = fadeIn(tween(160)) + expandVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-                expandFrom = Alignment.Bottom,
-            ),
-            exit = fadeOut(tween(100)) + shrinkVertically(tween(150)),
+            // EtaMotion：队列条自输入栏向上展开，统一底部滑入/滑出。
+            enter = EtaMotion.slideInFromBottom(),
+            exit = EtaMotion.slideOutToBottom(),
         ) {
             AgentChatQueueStrip(
                 queuedMessages = queuedMessages,
@@ -288,22 +286,11 @@ internal fun AgentChatInputBar(
                 modifier = Modifier.padding(bottom = 8.dp),
             )
         }
-        AnimatedVisibility(
+        EtaVisibility(
             visible = pendingFileReferences.isNotEmpty(),
-            enter = fadeIn(tween(180)) + expandVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-                expandFrom = Alignment.Bottom,
-            ),
-            exit = fadeOut(tween(120)) + shrinkVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
-                shrinkTowards = Alignment.Bottom,
-            ),
+            // EtaMotion：文件附件条自输入栏向上展开，统一底部滑入/滑出。
+            enter = EtaMotion.slideInFromBottom(),
+            exit = EtaMotion.slideOutToBottom(),
         ) {
             PendingFileReferenceStrip(
                 references = pendingFileReferences,
@@ -312,22 +299,11 @@ internal fun AgentChatInputBar(
             )
         }
 
-        AnimatedVisibility(
+        EtaVisibility(
             visible = pendingImages.isNotEmpty(),
-            enter = fadeIn(tween(180)) + expandVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-                expandFrom = Alignment.Bottom,
-            ),
-            exit = fadeOut(tween(120)) + shrinkVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
-                shrinkTowards = Alignment.Bottom,
-            ),
+            // EtaMotion：图片附件条自输入栏向上展开，统一底部滑入/滑出。
+            enter = EtaMotion.slideInFromBottom(),
+            exit = EtaMotion.slideOutToBottom(),
         ) {
             PendingImageStrip(
                 images = pendingImages,
@@ -336,16 +312,11 @@ internal fun AgentChatInputBar(
             )
         }
 
-        AnimatedVisibility(
+        EtaVisibility(
             visible = quotedMessage != null && !isEditingMessage,
-            enter = fadeIn(tween(160)) + expandVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-                expandFrom = Alignment.Bottom,
-            ),
-            exit = fadeOut(tween(100)) + shrinkVertically(tween(140)),
+            // EtaMotion：引用条自输入栏向上展开，统一底部滑入/滑出。
+            enter = EtaMotion.slideInFromBottom(),
+            exit = EtaMotion.slideOutToBottom(),
         ) {
             quotedMessage?.let { quote ->
                 QuotedMessageBar(
@@ -356,10 +327,11 @@ internal fun AgentChatInputBar(
             }
         }
 
-        AnimatedVisibility(
+        EtaVisibility(
             visible = isEditingMessage,
-            enter = fadeIn(tween(160)),
-            exit = fadeOut(tween(100)) + shrinkVertically(tween(140)),
+            // EtaMotion：编辑提示行随输入区展开/收起，统一底部滑入/滑出（原进入无方向）。
+            enter = EtaMotion.slideInFromBottom(),
+            exit = EtaMotion.slideOutToBottom(),
         ) {
             Text(
                 text = if (preserveFollowingMessages) {
@@ -409,6 +381,13 @@ internal fun AgentChatInputBar(
             pendingFileReferences.isNotEmpty() ||
             isEditingMessage ||
             isHoldingSpeech
+        // 展开/收起连续进度：布局按它在「单行居中」与「上下两行」之间插值，
+        // 避免收起瞬间切换排布、旧高度未缩完导致按钮「往上跑」。
+        val flatExpandProgress by animateFloatAsState(
+            targetValue = if (isFlatExpanded) 1f else 0f,
+            animationSpec = EtaMotion.tweenBase(),
+            label = "flat_input_expand_progress",
+        )
         val flatCornerRadius by animateDpAsState(
             targetValue = if (isFlatExpanded) 24.dp else 28.dp,
             animationSpec = tween(durationMillis = 160),
@@ -499,6 +478,9 @@ internal fun AgentChatInputBar(
                     state = textFieldState,
                     modifier = Modifier
                         .fillMaxWidth()
+                        // 高度动画统一放在容器级（见下方 Layout/Column 的 animateContentSize）：
+                        // 槽位 0 的宽度约束随展开/收起切换，animateContentSize 放在这里会在约束
+                        // 变化时直接 snap，也感知不到容器结构（单行↔双行）的高度跳变。
                         .focusRequester(focusRequester)
                         .onFocusChanged { isInputFocused = it.isFocused }
                         .onPreviewKeyEvent { keyEvent ->
@@ -651,11 +633,23 @@ internal fun AgentChatInputBar(
                 }
 
                 // 单一固定 Layout：BasicTextField 永远锚定在槽位 0，展开/收起只调整摆放位置，不搬迁组合节点、绝不掉焦点。
+                // EtaMotion：高度动画放在容器级——此处入参约束恒为「宽固定、高宽松」，
+                // 单行↔多行与收起↔展开都是内容测量驱动，弹簧能连续过渡完整高度差。
+                // TopStart 让输入文本始终完整可见，底部操作行随容器长高滑入到位。
+                // 键盘弹起/收起走外层 imePadding（纯平移），不改变本容器测量高度，不会被弹簧拖慢。
                 Layout(
-                    modifier = containerModifier.padding(
-                        horizontal = if (isFlatExpanded) 10.dp else 8.dp,
-                        vertical = if (isFlatExpanded) 8.dp else 6.dp,
-                    ),
+                    modifier = containerModifier
+                        .animateContentSize(
+                            // 高度动画不带回弹：弹簧过冲会表现为输入框“抽搐”。
+                            animationSpec = EtaMotion.tweenBase(),
+                            // 收起时保持垂直居中，按钮不会钉在未缩完的旧高度顶部「往上跑」；
+                            // 展开时 TopStart 保证多行文本始终完整可见。
+                            alignment = if (isFlatExpanded) Alignment.TopStart else Alignment.CenterStart,
+                        )
+                        .padding(
+                            horizontal = if (isFlatExpanded) 10.dp else 8.dp,
+                            vertical = if (isFlatExpanded) 8.dp else 6.dp,
+                        ),
                     content = {
                         // Slot 0: 输入框主体
                         inputBoxContent(
@@ -706,16 +700,23 @@ internal fun AgentChatInputBar(
                                         onAttachFilePath = onAttachFilePath,
                                     )
                                 }
-                                if (isFlatExpanded && availableReasoningEfforts.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    ThinkingEffortChip(
-                                        effort = reasoningEffort,
-                                        options = availableReasoningEfforts,
-                                        enabled = !isStreaming,
-                                        glassBackdrop = glassBackdrop,
-                                        inputContainerTopPx = inputContainerTopPx,
-                                        onEffortChange = onReasoningEffortChange,
-                                    )
+                                // EtaMotion：思考深度胶囊随输入展开淡入/淡出，固定 Layout 内不做尺寸动画以免测量抖动。
+                                EtaVisibility(
+                                    visible = isFlatExpanded && availableReasoningEfforts.isNotEmpty(),
+                                    enter = EtaMotion.fadeEnter(),
+                                    exit = EtaMotion.fadeExit(),
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        ThinkingEffortChip(
+                                            effort = reasoningEffort,
+                                            options = availableReasoningEfforts,
+                                            enabled = !isStreaming,
+                                            glassBackdrop = glassBackdrop,
+                                            inputContainerTopPx = inputContainerTopPx,
+                                            onEffortChange = onReasoningEffortChange,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -802,7 +803,7 @@ internal fun AgentChatInputBar(
                                     Spacer(modifier = Modifier.width(2.dp))
                                 }
 
-                                AnimatedVisibility(
+                                EtaVisibility(
                                     visible = showStreamingSend,
                                     enter = fadeIn(tween(140)) + scaleIn(tween(160), initialScale = 0.78f) + expandHorizontally(tween(160)),
                                     exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.78f) + shrinkHorizontally(tween(140)),
@@ -900,36 +901,42 @@ internal fun AgentChatInputBar(
                     val loose = constraints.copy(minWidth = 0, minHeight = 0)
                     val leftPlaceable = measurables[1].measure(loose)
                     val rightPlaceable = measurables[2].measure(loose)
-                    if (!isFlatExpanded) {
-                        val inputWidth = (maxW - leftPlaceable.width - rightPlaceable.width).coerceAtLeast(0)
-                        val inputPlaceable = measurables[0].measure(
-                            constraints.copy(minWidth = inputWidth, maxWidth = inputWidth, minHeight = 0),
+                    // 收起（单行居中）↔ 展开（输入在上、操作在下）连续插值：
+                    // 输入槽宽度、总高与三个槽位位置都随进度过渡，收起不再瞬间切换排布。
+                    val p = flatExpandProgress.coerceIn(0f, 1f)
+                    val collapsedInputWidth = (maxW - leftPlaceable.width - rightPlaceable.width).coerceAtLeast(0)
+                    val inputWidth = (collapsedInputWidth + (maxW - collapsedInputWidth) * p + 0.5f).toInt()
+                    val inputPlaceable = measurables[0].measure(
+                        constraints.copy(minWidth = inputWidth, maxWidth = inputWidth, minHeight = 0),
+                    )
+                    val rowGap = 4.dp.roundToPx()
+                    val bottomH = maxOf(leftPlaceable.height, rightPlaceable.height)
+                    val minCollapsedHeight = 40.dp.roundToPx()
+                    val collapsedH = maxOf(minCollapsedHeight, leftPlaceable.height, inputPlaceable.height, rightPlaceable.height)
+                    val expandedH = inputPlaceable.height + rowGap + bottomH
+                    val totalH = (collapsedH + (expandedH - collapsedH) * p + 0.5f).toInt()
+                    layout(maxW, totalH) {
+                        val inputY = ((totalH - inputPlaceable.height) / 2 * (1f - p) + 0.5f).toInt()
+                        val inputX = (leftPlaceable.width * (1f - p) + 0.5f).toInt()
+                        inputPlaceable.placeRelative(inputX, inputY)
+                        val bottomY = inputPlaceable.height + rowGap
+                        val leftCollapsedY = (totalH - leftPlaceable.height) / 2
+                        val leftExpandedY = bottomY + (bottomH - leftPlaceable.height) / 2
+                        leftPlaceable.placeRelative(0, (leftCollapsedY + (leftExpandedY - leftCollapsedY) * p + 0.5f).toInt())
+                        val rightCollapsedY = (totalH - rightPlaceable.height) / 2
+                        val rightExpandedY = bottomY + (bottomH - rightPlaceable.height) / 2
+                        rightPlaceable.placeRelative(
+                            maxW - rightPlaceable.width,
+                            (rightCollapsedY + (rightExpandedY - rightCollapsedY) * p + 0.5f).toInt(),
                         )
-                        val minCollapsedHeight = 40.dp.roundToPx()
-                        val totalH = maxOf(minCollapsedHeight, leftPlaceable.height, inputPlaceable.height, rightPlaceable.height)
-                        layout(maxW, totalH) {
-                            leftPlaceable.placeRelative(0, (totalH - leftPlaceable.height) / 2)
-                            inputPlaceable.placeRelative(leftPlaceable.width, (totalH - inputPlaceable.height) / 2)
-                            rightPlaceable.placeRelative(maxW - rightPlaceable.width, (totalH - rightPlaceable.height) / 2)
-                        }
-                    } else {
-                        val inputPlaceable = measurables[0].measure(
-                            constraints.copy(minWidth = maxW, maxWidth = maxW, minHeight = 0),
-                        )
-                        val rowGap = 4.dp.roundToPx()
-                        val bottomH = maxOf(leftPlaceable.height, rightPlaceable.height)
-                        val totalH = inputPlaceable.height + rowGap + bottomH
-                        layout(maxW, totalH) {
-                            inputPlaceable.placeRelative(0, 0)
-                            val bottomY = inputPlaceable.height + rowGap
-                            leftPlaceable.placeRelative(0, bottomY + (bottomH - leftPlaceable.height) / 2)
-                            rightPlaceable.placeRelative(maxW - rightPlaceable.width, bottomY + (bottomH - rightPlaceable.height) / 2)
-                        }
                     }
                 }
             } else {
                 Column(
-                    modifier = containerModifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    // EtaMotion：与 Flat 路径一致，容器级弹簧过渡单行↔多行高度。
+                    modifier = containerModifier
+                        .animateContentSize(EtaMotion.tweenBase())
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                 ) {
                     inputBoxContent(
                         Modifier
@@ -1015,7 +1022,7 @@ internal fun AgentChatInputBar(
                             }
                         }
 
-                        AnimatedVisibility(
+                        EtaVisibility(
                             visible = showStreamingSend,
                             enter = fadeIn(tween(140)) + scaleIn(tween(160), initialScale = 0.78f) + expandHorizontally(tween(160)),
                             exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.78f) + shrinkHorizontally(tween(140)),
@@ -1493,4 +1500,31 @@ private fun QuotedMessageBar(
             )
         }
     }
+}
+
+/**
+ * 作用域安全的 AnimatedVisibility 包装。
+ *
+ * 在 Row 作用域里直接调用 AnimatedVisibility 会被解析成 RowScope.AnimatedVisibility，
+ * 隐式接收者跨越 Box/自定义 Layout 边界后 K2 报 DSL_SCOPE_VIOLATION。这里把调用放进
+ * 独立 composable，内部用全限定名调用顶层版本，参数与原 API 一致，调用点无需改动。
+ */
+@Composable
+private fun EtaVisibility(
+    visible: Boolean,
+    modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
+    enter: androidx.compose.animation.EnterTransition = EtaMotion.fadeEnter(),
+    exit: androidx.compose.animation.ExitTransition = EtaMotion.fadeExit(),
+    label: String = "eta_visibility",
+    content: @Composable androidx.compose.animation.AnimatedVisibilityScope.() -> Unit,
+) {
+    // EtaMotion：统一显隐过渡
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = enter,
+        exit = exit,
+        label = label,
+        content = content,
+    )
 }

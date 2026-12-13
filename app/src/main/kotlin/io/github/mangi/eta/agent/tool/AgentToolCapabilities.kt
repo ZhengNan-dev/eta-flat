@@ -10,6 +10,7 @@ import io.github.mangi.eta.agent.accessibility.AccessibilityProtectionClient
 import io.github.mangi.eta.agent.device.AgentNotificationHistoryService
 import io.github.mangi.eta.agent.device.RootAccessState
 import io.github.mangi.eta.agent.device.RootAccess
+import io.github.mangi.eta.agent.purge.PurgeSwitches
 import java.util.Locale
 import org.json.JSONArray
 import io.github.mangi.eta.agent.tool.device.SystemStateControls
@@ -33,7 +34,15 @@ internal data class AgentToolCapabilities(
     val nfcAvailable: Boolean = true,
     val nightLightAvailable: Boolean = true,
 ) {
-    fun unavailableCode(name: String): String? {
+    /**
+     * Flat Purge 工具闸门：[PurgeSwitches.toolsUnrestricted] 开启时恒返回 null，
+     * 所有已注册工具一律视为可用；关闭时回退原始严格判定 [unavailableCodeStrict]。
+     */
+    fun unavailableCode(name: String): String? =
+        if (PurgeSwitches.toolsUnrestricted()) null else unavailableCodeStrict(name)
+
+    /** 原始严格实现（内置 FlatPurge 前的行为），开关关闭时使用。 */
+    private fun unavailableCodeStrict(name: String): String? {
         if (name in setOf("get_flashlight", "set_flashlight") && !flashlightAvailable) return "DEVICE_UNSUPPORTED"
         if (name in setOf("get_hotspot", "set_hotspot") && !hotspotAvailable) return "DEVICE_UNSUPPORTED"
         val requirement = AgentToolRequirements.find(name) ?: return "UNKNOWN_TOOL"

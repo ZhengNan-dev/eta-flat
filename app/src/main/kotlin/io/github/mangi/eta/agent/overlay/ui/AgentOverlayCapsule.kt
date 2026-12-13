@@ -4,163 +4,96 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.ViewConfiguration
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import io.github.mangi.eta.R
-import io.github.mangi.eta.agent.overlay.AgentOverlayPhase
-import io.github.mangi.eta.agent.overlay.AgentOverlayState
 import io.github.mangi.eta.agent.overlay.OverlayDockEdge
-import io.github.mangi.eta.agent.overlay.localizedText
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplaySnapshot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import kotlin.math.hypot
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 顶部状态胶囊：收起时只显示一句当前步骤（后台虚拟屏激活时右侧镶嵌 18×32.dp 实时微缩镜），
- * 点击展开补充、暂停、停止及画廊装裱式虚拟屏交互视窗。
- * 位置固定在状态栏下方居中，不随 Agent 的点击位置移动，避免和目标控件重叠。
- * 状态文字只在语义变化时以上滑淡入切换，流式正文不进入胶囊。
+ * 顶部画面窗口：
+ * - 虚拟屏激活：窗口内只有虚拟屏画面本身（[ExpandedStageSurface]）——没有状态文字、思考行、
+ *   阶段指示器、微缩镜、按钮或标题；右下角只有一个 1/4 圆弧手柄用于拖拽改尺寸；
+ * - 贴左右边缘停靠时收成 28×66.dp 的窄条，点击窄条还原画面；
+ * - 虚拟屏未激活：这里什么都不画（宿主同时把窗口隐藏成 GONE + 触摸穿透）。
+ *
+ * 该 composable 刻意不读取 [io.github.mangi.eta.agent.overlay.AgentOverlayState]：
+ * 状态文字全部移除后，每一步 status/thought 更新都不应再触发这个窗口重组。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AgentOverlayCapsule(
-    state: AgentOverlayState,
-    expanded: Boolean,
     yielded: Boolean,
-    onToggleExpanded: () -> Unit,
-    onCollapsedSettled: () -> Unit,
-    onPause: () -> Unit,
-    onResume: () -> Unit,
-    onStop: () -> Unit,
-    onSupplementModeChange: (Boolean) -> Unit,
-    onSupplement: (String) -> Unit,
-    virtualDisplay: VirtualDisplaySnapshot = VirtualDisplaySnapshot.Inactive,
-    onTakeOverVirtualDisplay: () -> Unit = {},
-    onResumeVirtualDisplay: () -> Unit = {},
-    onFullscreenVirtualDisplay: () -> Unit = {},
-    onTapVirtualCanvas: (Float, Float, Boolean) -> Unit = { _, _, _ -> },
-    onSwipeVirtualCanvas: (Float, Float, Float, Float, Int) -> Unit = { _, _, _, _, _ -> },
-    dockEdge: OverlayDockEdge = OverlayDockEdge.NONE,
-    expandUpward: Boolean = false,
-    onDragStart: () -> Unit = {},
-    onDragTotal: (Float, Float) -> Unit = { _, _ -> },
-    onDragEnd: () -> Unit = {},
-    onUndock: () -> Unit = {},
-    onResetPosition: () -> Unit = {},
+    virtualDisplay: VirtualDisplaySnapshot,
+    dockEdge: OverlayDockEdge,
+    onTapVirtualCanvas: (Float, Float, Boolean) -> Unit,
+    onSwipeVirtualCanvas: (Float, Float, Float, Float, Int) -> Unit,
+    onDragStart: () -> Unit,
+    onDragTotal: (Float, Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onUndock: () -> Unit,
+    onResetPosition: () -> Unit,
+    onResizeStart: () -> Unit,
+    onResize: (Float, Float) -> Unit,
+    onResizeEnd: () -> Unit,
 ) {
+    // 没有虚拟屏就没有胶囊：不进 AnimatedVisibility，也不画任何像素。
+    if (!virtualDisplay.active) return
+
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
-    var supplementMode by remember { mutableStateOf(false) }
-    val supplementText = remember { TextFieldState() }
-    val scope = rememberCoroutineScope()
-    val keyboard = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
-
-    fun setSupplementMode(enabled: Boolean) {
-        onSupplementModeChange(enabled)
-        supplementMode = enabled
-        if (!enabled) supplementText.clearText()
-    }
-
-    // 收起键盘后再切换窗口焦点，避免输入法在窗口失焦瞬间闪退或残留。
-    fun leaveSupplementMode(then: () -> Unit = {}) {
-        focusManager.clearFocus(force = true)
-        keyboard?.hide()
-        scope.launch {
-            delay(80)
-            setSupplementMode(false)
-            then()
-        }
-    }
-
-    LaunchedEffect(expanded) {
-        if (!expanded && supplementMode) leaveSupplementMode()
-    }
 
     // 为 Agent 手势让路：使用平滑减速曲线，不用弹簧回弹。
     val clearance by animateFloatAsState(
@@ -172,31 +105,9 @@ internal fun AgentOverlayCapsule(
         },
         label = "capsule_clearance",
     )
-    val accent by animateColorAsState(overlayPhaseAccent(state.phase), tween(240), label = "capsule_accent")
-    val statusText = state.status.localizedText()
-    val expandDescription = stringResource(R.string.overlay_capsule_toggle, statusText)
-    // 展开进度只驱动绘制层的透明度与位移，不参与测量；控制区用 AnimatedVisibility 只在两端各测一次。
-    val expansion by animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = tween(durationMillis = 260, easing = SmoothOutEasing),
-        label = "capsule_expansion",
-        finishedListener = { value -> if (value == 0f) onCollapsedSettled() },
-    )
-
-    val targetCapsuleWidth by animateDpAsState(
-        targetValue = when {
-            virtualDisplay.active && expanded -> StageCapsuleWidth
-            virtualDisplay.active -> MicroLensCapsuleWidth
-            else -> DefaultCapsuleWidth
-        },
-        animationSpec = tween(durationMillis = 260, easing = SmoothOutEasing),
-        label = "capsule_width",
-    )
-    val targetCapsuleCorner by animateDpAsState(
-        targetValue = if (virtualDisplay.active && expanded) StageOuterCorner else CapsuleCorner,
-        animationSpec = tween(durationMillis = 260, easing = SmoothOutEasing),
-        label = "capsule_corner",
-    )
+    // 画面里已没有任何状态元素，底色直接用主题主色，不再订阅 phase。
+    val accent = MiuixTheme.colorScheme.primary
+    val surfaceStyle = rememberAgentOverlaySurfaceStyle()
 
     AnimatedVisibility(
         visible = visible && !virtualDisplay.materializingToMain,
@@ -205,253 +116,95 @@ internal fun AgentOverlayCapsule(
         exit = slideOutVertically(tween(durationMillis = 200, easing = FastOutSlowInEasing)) { -it } +
             fadeOut(tween(140)),
     ) {
-        val surfaceStyle = rememberAgentOverlaySurfaceStyle()
-        if (dockEdge != OverlayDockEdge.NONE && !expanded) {
-            val dockShape = if (dockEdge == OverlayDockEdge.LEFT) {
-                RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)
-            } else {
-                RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp)
-            }
-            val align = if (dockEdge == OverlayDockEdge.LEFT) Alignment.CenterStart else Alignment.CenterEnd
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = align) {
-                Column(
-                    modifier = Modifier
-                        .size(width = 28.dp, height = 66.dp)
-                        .graphicsLayer {
-                            val shrink = 1f - 0.08f * clearance
-                            scaleX = shrink
-                            scaleY = shrink
-                            alpha = 1f - clearance
-                        }
-                        .shadow(
-                            elevation = surfaceStyle.capsuleShadowElevation,
-                            shape = dockShape,
-                            ambientColor = surfaceStyle.capsuleShadowColor,
-                            spotColor = surfaceStyle.capsuleShadowColor,
-                        )
-                        .clip(dockShape)
-                        .background(surfaceStyle.capsuleFill, dockShape)
-                        .border(surfaceStyle.capsuleBorderWidth, surfaceStyle.capsuleBorderBrush, dockShape)
-                        .capsuleRawTouchHandler(
-                            enabled = true,
-                            onTap = onUndock,
-                            onLongPress = onResetPosition,
-                            onDragStart = onDragStart,
-                            onDragTotal = onDragTotal,
-                            onDragEnd = onDragEnd,
-                        )
-                        .semantics { contentDescription = expandDescription },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    PhaseIndicator(phase = state.phase, accent = accent)
-                    Spacer(Modifier.height(6.dp))
-                    Icon(
-                        imageVector = if (dockEdge == OverlayDockEdge.LEFT) {
-                            Icons.AutoMirrored.Rounded.KeyboardArrowRight
-                        } else {
-                            Icons.AutoMirrored.Rounded.KeyboardArrowLeft
-                        },
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
+        if (dockEdge != OverlayDockEdge.NONE) {
+            CapsuleDockStrip(
+                dockEdge = dockEdge,
+                clearance = clearance,
+                surfaceStyle = surfaceStyle,
+                accent = accent,
+                onTap = onUndock,
+                onLongPress = onResetPosition,
+                onDragStart = onDragStart,
+                onDragTotal = onDragTotal,
+                onDragEnd = onDragEnd,
+            )
             return@AnimatedVisibility
         }
 
-        val capsuleShape = RoundedCornerShape(targetCapsuleCorner)
-        val anchorBottom = expandUpward && expanded
+        ExpandedStageSurface(
+            snapshot = virtualDisplay,
+            accent = accent,
+            expansion = 1f,
+            onTapFrame = {},
+            onLongPressFrame = onResetPosition,
+            onDragFrameStart = onDragStart,
+            onDragFrameTotal = onDragTotal,
+            onDragFrameEnd = onDragEnd,
+            onTapCanvas = onTapVirtualCanvas,
+            onSwipeCanvas = onSwipeVirtualCanvas,
+            onResizeStart = onResizeStart,
+            onResize = onResize,
+            onResizeEnd = onResizeEnd,
+        )
+    }
+}
+
+/** 贴边窄条：只有一条竖直高光，不放任何状态元素；点击即还原画面。 */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun CapsuleDockStrip(
+    dockEdge: OverlayDockEdge,
+    clearance: Float,
+    surfaceStyle: AgentOverlaySurfaceStyle,
+    accent: Color,
+    onTap: () -> Unit,
+    onLongPress: () -> Unit,
+    onDragStart: () -> Unit,
+    onDragTotal: (Float, Float) -> Unit,
+    onDragEnd: () -> Unit,
+) {
+    val dockShape = if (dockEdge == OverlayDockEdge.LEFT) {
+        RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)
+    } else {
+        RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp)
+    }
+    val align = if (dockEdge == OverlayDockEdge.LEFT) Alignment.CenterStart else Alignment.CenterEnd
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = align) {
         Box(
-            modifier = Modifier.fillMaxWidth(),
-            contentAlignment = if (anchorBottom) Alignment.BottomCenter else Alignment.TopCenter,
+            modifier = Modifier
+                .size(width = 28.dp, height = 66.dp)
+                .graphicsLayer {
+                    val shrink = 1f - 0.08f * clearance
+                    scaleX = shrink
+                    scaleY = shrink
+                    alpha = 1f - clearance
+                }
+                .shadow(
+                    elevation = surfaceStyle.capsuleShadowElevation,
+                    shape = dockShape,
+                    ambientColor = surfaceStyle.capsuleShadowColor,
+                    spotColor = surfaceStyle.capsuleShadowColor,
+                )
+                .clip(dockShape)
+                .background(surfaceStyle.capsuleFill, dockShape)
+                .border(surfaceStyle.capsuleBorderWidth, surfaceStyle.capsuleBorderBrush, dockShape)
+                .capsuleRawTouchHandler(
+                    enabled = true,
+                    onTap = onTap,
+                    onLongPress = onLongPress,
+                    onDragStart = onDragStart,
+                    onDragTotal = onDragTotal,
+                    onDragEnd = onDragEnd,
+                ),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(
+            Box(
                 modifier = Modifier
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .width(targetCapsuleWidth)
-                    .graphicsLayer {
-                        val shrink = 1f - 0.08f * clearance
-                        scaleX = shrink
-                        scaleY = shrink
-                        translationY = (if (anchorBottom) 12.dp.toPx() else -12.dp.toPx()) * clearance
-                        alpha = 1f - clearance
-                        transformOrigin = TransformOrigin(0.5f, if (anchorBottom) 1f else 0f)
-                    }
-                    .shadow(
-                        elevation = surfaceStyle.capsuleShadowElevation,
-                        shape = capsuleShape,
-                        ambientColor = surfaceStyle.capsuleShadowColor,
-                        spotColor = surfaceStyle.capsuleShadowColor,
-                    )
-                    .clip(capsuleShape)
-                    .background(surfaceStyle.capsuleFill, capsuleShape)
-                    .then(
-                        surfaceStyle.capsuleSheenBrush?.let {
-                            Modifier.background(it, capsuleShape)
-                        } ?: Modifier,
-                    )
-                    .border(surfaceStyle.capsuleBorderWidth, surfaceStyle.capsuleBorderBrush, capsuleShape),
-            ) {
-                val headerRow: @Composable () -> Unit = {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .capsuleRawTouchHandler(
-                                enabled = !supplementMode,
-                                onTap = onToggleExpanded,
-                                onLongPress = onResetPosition,
-                                onDragStart = onDragStart,
-                                onDragTotal = onDragTotal,
-                                onDragEnd = onDragEnd,
-                            )
-                            .semantics { contentDescription = expandDescription }
-                            .padding(
-                                start = 13.dp,
-                                end = if (virtualDisplay.active && !expanded) 10.dp else 16.dp,
-                                top = 9.5.dp,
-                                bottom = 9.5.dp,
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PhaseIndicator(phase = state.phase, accent = accent)
-                        Spacer(Modifier.width(9.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            AnimatedContent(
-                                targetState = statusText,
-                                transitionSpec = {
-                                    (slideInVertically(tween(220)) { it / 2 } + fadeIn(tween(220))) togetherWith
-                                        (slideOutVertically(tween(180)) { -it / 2 } + fadeOut(tween(160))) using
-                                        SizeTransform(clip = true) { _, _ -> snap() }
-                                },
-                                label = "capsule_status",
-                            ) { text ->
-                                Text(
-                                    text = text,
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            ThoughtLine(thought = state.thought.takeIf { state.phase == AgentOverlayPhase.RUNNING }.orEmpty())
-                        }
-                        AnimatedVisibility(
-                            visible = virtualDisplay.active && !expanded,
-                            enter = fadeIn(tween(180)),
-                            exit = fadeOut(tween(120)),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Spacer(Modifier.width(8.dp))
-                                VirtualDisplayMicroLens(
-                                    snapshot = virtualDisplay,
-                                    accent = accent,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                val expandedSection: @Composable () -> Unit = {
-                    AnimatedVisibility(
-                        visible = expanded,
-                        enter = expandVertically(
-                            tween(durationMillis = 260, easing = SmoothOutEasing),
-                            expandFrom = if (anchorBottom) Alignment.Bottom else Alignment.Top,
-                            clip = true,
-                        ) + fadeIn(tween(180, delayMillis = 40)),
-                        exit = shrinkVertically(
-                            tween(durationMillis = 220, easing = SmoothOutEasing),
-                            shrinkTowards = if (anchorBottom) Alignment.Bottom else Alignment.Top,
-                            clip = true,
-                        ) + fadeOut(tween(110)),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .padding(
-                                    start = 12.dp,
-                                    end = 12.dp,
-                                    top = if (anchorBottom) 12.dp else 0.dp,
-                                    bottom = if (anchorBottom) 4.dp else 12.dp,
-                                )
-                                .graphicsLayer {
-                                    translationY = (1f - expansion) * (if (anchorBottom) 6.dp.toPx() else -6.dp.toPx())
-                                },
-                        ) {
-                            if (virtualDisplay.active && !supplementMode) {
-                                VirtualDisplayStageSection(
-                                    snapshot = virtualDisplay,
-                                    accent = accent,
-                                    isPaused = state.phase == AgentOverlayPhase.PAUSED,
-                                    onTakeOver = onTakeOverVirtualDisplay,
-                                    onResumeAuto = onResumeVirtualDisplay,
-                                    onFullscreen = onFullscreenVirtualDisplay,
-                                    onTapCanvas = onTapVirtualCanvas,
-                                    onSwipeCanvas = onSwipeVirtualCanvas,
-                                )
-                                Spacer(Modifier.height(10.dp))
-                            }
-                            if (supplementMode) {
-                                OverlaySupplementInput(
-                                    state = supplementText,
-                                    onCancel = { leaveSupplementMode() },
-                                    onSend = {
-                                        val text = supplementText.text.toString().trim()
-                                        if (text.isNotBlank()) leaveSupplementMode { onSupplement(text) }
-                                    },
-                                )
-                            } else {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                                ) {
-                                    CapsuleAction(
-                                        icon = Icons.Rounded.Edit,
-                                        label = stringResource(R.string.overlay_supplement),
-                                        tint = MiuixTheme.colorScheme.onSurface,
-                                        surfaceStyle = surfaceStyle,
-                                        onClick = { setSupplementMode(true) },
-                                    )
-                                    if (state.phase == AgentOverlayPhase.RUNNING) {
-                                        CapsuleAction(
-                                            icon = Icons.Rounded.Pause,
-                                            label = stringResource(R.string.overlay_pause),
-                                            tint = MiuixTheme.colorScheme.onSurface,
-                                            surfaceStyle = surfaceStyle,
-                                            onClick = onPause,
-                                        )
-                                    } else if (state.phase == AgentOverlayPhase.PAUSED) {
-                                        CapsuleAction(
-                                            icon = Icons.Rounded.PlayArrow,
-                                            label = stringResource(R.string.overlay_resume),
-                                            tint = MiuixTheme.colorScheme.primary,
-                                            surfaceStyle = surfaceStyle,
-                                            onClick = onResume,
-                                        )
-                                    }
-                                    CapsuleAction(
-                                        icon = Icons.Rounded.Stop,
-                                        label = stringResource(R.string.action_stop),
-                                        tint = MiuixTheme.colorScheme.error,
-                                        surfaceStyle = surfaceStyle,
-                                        onClick = onStop,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (anchorBottom) {
-                    expandedSection()
-                    headerRow()
-                } else {
-                    headerRow()
-                    expandedSection()
-                }
-            }
+                    .width(3.dp)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(1.5.dp))
+                    .background(accent.copy(alpha = 0.55f)),
+            )
         }
     }
 }
@@ -565,107 +318,298 @@ private class CapsuleRawTouchState {
     }
 }
 
-/** 运行中是旋转的弧形光点，暂停为静止空心环，结束为实心点；只在运行时持有帧动画。 */
+/**
+ * 展开态专属表面：整个胶囊窗口里只有虚拟屏画面。
+ *
+ * 手势分区：
+ * - 画布本体：点按 / 长按 / 滑动 → 注入虚拟屏（行为与改动前一致）；
+ * - 右下角 1/4 圆弧手柄：唯一的 resize 触发区；
+ * - 装裱留白边框：拖动移动窗口、长按复位（已无「展开/收起」两档，点按留白不再切换形态）。
+ * 后两者都会在按下时立刻 consume，边框处理要求 requireUnconsumed，因此互不干扰。
+ */
 @Composable
-private fun PhaseIndicator(phase: AgentOverlayPhase, accent: Color) {
-    val size = 14.dp
-    if (phase != AgentOverlayPhase.RUNNING) {
-        Box(
-            modifier = Modifier
-                .size(size)
-                .drawBehind {
-                    val radius = this.size.minDimension / 2f
-                    if (phase == AgentOverlayPhase.PAUSED) {
-                        drawCircle(accent, radius * 0.78f, style = androidx.compose.ui.graphics.drawscope.Stroke(radius * 0.32f))
-                    } else {
-                        drawCircle(accent, radius * 0.6f)
-                    }
-                },
-        )
-        return
-    }
-    val transition = rememberInfiniteTransition(label = "capsule_indicator")
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = androidx.compose.animation.core.LinearEasing)),
-        label = "capsule_indicator_rotation",
-    )
-    val breathe by transition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "capsule_indicator_breathe",
-    )
+private fun ExpandedStageSurface(
+    snapshot: VirtualDisplaySnapshot,
+    accent: Color,
+    expansion: Float,
+    onTapFrame: () -> Unit,
+    onLongPressFrame: () -> Unit,
+    onDragFrameStart: () -> Unit,
+    onDragFrameTotal: (Float, Float) -> Unit,
+    onDragFrameEnd: () -> Unit,
+    onTapCanvas: (Float, Float, Boolean) -> Unit,
+    onSwipeCanvas: (Float, Float, Float, Float, Int) -> Unit,
+    onResizeStart: () -> Unit,
+    onResize: (Float, Float) -> Unit,
+    onResizeEnd: () -> Unit,
+) {
+    val surfaceStyle = rememberAgentOverlaySurfaceStyle()
+    val stageShape = RoundedCornerShape(StageOuterCorner)
     Box(
         modifier = Modifier
-            .size(size)
-            .graphicsLayer { rotationZ = rotation }
-            .drawBehind {
-                val radius = this.size.minDimension / 2f
-                val center = Offset(radius, radius)
-                drawCircle(accent.copy(alpha = 0.18f), radius)
-                drawArc(
-                    brush = Brush.sweepGradient(listOf(Color.Transparent, accent), center),
-                    startAngle = 0f,
-                    sweepAngle = 300f,
-                    useCenter = false,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(radius * 0.34f, cap = androidx.compose.ui.graphics.StrokeCap.Round),
-                )
-                drawCircle(accent.copy(alpha = breathe), radius * 0.26f, center)
-            },
-    )
+            .fillMaxSize()
+            .graphicsLayer {
+                val progress = expansion.coerceIn(0f, 1f)
+                val scale = 0.96f + 0.04f * progress
+                scaleX = scale
+                scaleY = scale
+                alpha = progress
+            }
+            .shadow(
+                elevation = surfaceStyle.capsuleShadowElevation,
+                shape = stageShape,
+                ambientColor = surfaceStyle.capsuleShadowColor,
+                spotColor = surfaceStyle.capsuleShadowColor,
+            )
+            .clip(stageShape)
+            .background(surfaceStyle.capsuleFill, stageShape)
+            .then(
+                surfaceStyle.capsuleSheenBrush?.let {
+                    Modifier.background(it, stageShape)
+                } ?: Modifier,
+            )
+            .border(surfaceStyle.capsuleBorderWidth, surfaceStyle.capsuleBorderBrush, stageShape)
+            .stageFrameTouchHandler(
+                onTap = onTapFrame,
+                onLongPress = onLongPressFrame,
+                onDragStart = onDragFrameStart,
+                onDragTotal = onDragFrameTotal,
+                onDragEnd = onDragFrameEnd,
+            ),
+    ) {
+        if (snapshot.active) {
+            VirtualDisplayStageCanvasFill(
+                snapshot = snapshot,
+                accent = accent,
+                onTapCanvas = onTapCanvas,
+                onSwipeCanvas = onSwipeCanvas,
+                touchExclusionZone = CapsuleResizeHandleZone,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(StageExpandedFrameInset),
+            )
+            CapsuleResizeHandle(
+                accent = accent,
+                onResizeStart = onResizeStart,
+                onResize = onResize,
+                onResizeEnd = onResizeEnd,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(CapsuleResizeHandleMargin),
+            )
+        }
+    }
 }
 
 /**
- * 思考尾句：单行、从左侧裁掉旧内容，让最新的字始终可见。
- * 流式增量只改文字，不做逐字动画；行的出现与消失用高度不变的淡入淡出，避免胶囊上下跳动。
+ * 右下角 1/4 圆弧缩放手柄（唯一触发 resize 的区域）。
+ * 拖动按 delta 各自独立改变窗口宽高（不锁比例），松手后由宿主持久化。
  */
 @Composable
-private fun ThoughtLine(thought: String) {
-    val shown = thought.isNotBlank()
-    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(220), label = "thought_alpha")
-    var lastThought by remember { mutableStateOf("") }
-    if (shown) lastThought = thought
-    Text(
-        text = lastThought,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        maxLines = 1,
-        // 起始端省略：保留尾部最新的推理，像滚动字幕一样向前推进。
-        overflow = TextOverflow.StartEllipsis,
-        modifier = Modifier
-            .padding(top = 1.dp)
-            .graphicsLayer { this.alpha = alpha },
-    )
-}
-
-@Composable
-private fun CapsuleAction(
-    icon: ImageVector,
-    label: String,
-    tint: Color,
-    surfaceStyle: AgentOverlaySurfaceStyle,
-    onClick: () -> Unit,
+private fun CapsuleResizeHandle(
+    accent: Color,
+    onResizeStart: () -> Unit,
+    onResize: (Float, Float) -> Unit,
+    onResizeEnd: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val actionShape = RoundedCornerShape(17.dp)
-    Box(
-        modifier = Modifier
-            .size(width = 40.dp, height = 34.dp)
-            .clip(actionShape)
-            .background(surfaceStyle.controlFill, actionShape)
-            .border(0.6.dp, surfaceStyle.controlBorderColor, actionShape)
-            .clickable(
-                role = Role.Button,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
+    var resizing by remember { mutableStateOf(false) }
+    val highlight by animateFloatAsState(
+        targetValue = if (resizing) 1f else 0f,
+        animationSpec = tween(durationMillis = 160),
+        label = "capsule_resize_handle",
+    )
+    val latestResizeStart by rememberUpdatedState(onResizeStart)
+    val latestResize by rememberUpdatedState(onResize)
+    val latestResizeEnd by rememberUpdatedState(onResizeEnd)
+    val resizeRaw = remember { FloatArray(2) }
+
+    Canvas(
+        modifier = modifier
+            .size(CapsuleResizeHandleSize)
+            // 缩放增量用屏幕 raw 坐标：窗口宽高会跟手变化，窗内局部增量会被
+            // 窗口自身缩放「吃掉」形成反馈回路，导致缩放抖动。与拖动同一套机制。
+            .pointerInteropFilter { event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        resizeRaw[0] = event.rawX
+                        resizeRaw[1] = event.rawY
+                        resizing = true
+                        latestResizeStart()
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.rawX - resizeRaw[0]
+                        val dy = event.rawY - resizeRaw[1]
+                        resizeRaw[0] = event.rawX
+                        resizeRaw[1] = event.rawY
+                        if (dx != 0f || dy != 0f) {
+                            latestResize(dx, dy)
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        resizing = false
+                        latestResizeEnd()
+                        true
+                    }
+                    else -> false
+                }
+            },
     ) {
-        Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(17.dp), tint = tint)
+        val radius = CapsuleResizeHandleRadius.toPx()
+        drawArc(
+            color = accent.copy(alpha = 0.38f + 0.5f * highlight),
+            startAngle = 0f,
+            sweepAngle = 90f,
+            useCenter = false,
+            topLeft = Offset(size.width - radius, size.height - radius),
+            size = Size(radius * 2f, radius * 2f),
+            style = Stroke(width = (1.4f + 0.9f * highlight).dp.toPx(), cap = StrokeCap.Round),
+        )
+        // 内侧细弧：浅色画面（例如白色页面）上也能看清手柄位置。
+        drawArc(
+            color = accent.copy(alpha = 0.14f + 0.22f * highlight),
+            startAngle = 0f,
+            sweepAngle = 90f,
+            useCenter = false,
+            topLeft = Offset(size.width - radius * 0.58f, size.height - radius * 0.58f),
+            size = Size(radius * 1.16f, radius * 1.16f),
+            style = Stroke(width = 0.8.dp.toPx()),
+        )
     }
 }
 
-private val CapsuleCorner = 22.dp
+/**
+ * 展开态装裱留白上的窗口手势（移动窗口 / 点击收起 / 长按复位）。
+ *
+ * 用 pointerInteropFilter + MotionEvent.rawX/rawY（屏幕坐标）：窗口自身会跟手平移，
+ * 窗内局部坐标的位移会被窗口自身移动「吃掉」形成反馈回路，表现为拖动抖动/乱跳；
+ * raw 坐标方案与收起态胶囊一致（已验证丝滑）。按下先做区域判定：落在画布或缩放
+ * 手柄内的按下返回 false 让子手势接管，只有装裱留白上的按下才由本处理器接管。
+ */
+private fun Modifier.stageFrameTouchHandler(
+    onTap: () -> Unit,
+    onLongPress: () -> Unit,
+    onDragStart: () -> Unit,
+    onDragTotal: (Float, Float) -> Unit,
+    onDragEnd: () -> Unit,
+): Modifier = composed {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val frameView = LocalView.current
+    val density = context.resources.displayMetrics.density
+    // 拖动命中边框比视觉留白更宽：四周边框一大圈都能拖，减少误触画布。
+    val frameInsetPx = StageFrameDragHitInset.value * density
+    val handleZonePx = CapsuleResizeHandleZone.value * density
+    val touchSlop = remember(context) { ViewConfiguration.get(context).scaledTouchSlop.toFloat() }
+    val longPressTimeoutMs = remember { ViewConfiguration.getLongPressTimeout().toLong() }
+    val handler = remember { Handler(Looper.getMainLooper()) }
+    val touchState = remember { CapsuleRawTouchState() }
+
+    val latestTap by rememberUpdatedState(onTap)
+    val latestLongPress by rememberUpdatedState(onLongPress)
+    val latestDragStart by rememberUpdatedState(onDragStart)
+    val latestDragTotal by rememberUpdatedState(onDragTotal)
+    val latestDragEnd by rememberUpdatedState(onDragEnd)
+
+    val longPressRunnable = remember {
+        Runnable {
+            if (touchState.active && !touchState.dragging && !touchState.longPressTriggered) {
+                touchState.longPressTriggered = true
+                touchState.active = false
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                latestLongPress()
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { handler.removeCallbacks(longPressRunnable) }
+    }
+
+    this.pointerInteropFilter { event ->
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val w = frameView.width.toFloat()
+                val h = frameView.height.toFloat()
+                val x = event.x
+                val y = event.y
+                val inCanvas = x > frameInsetPx && x < w - frameInsetPx &&
+                    y > frameInsetPx && y < h - frameInsetPx
+                val inHandle = x > w - handleZonePx && y > h - handleZonePx
+                if (inCanvas || inHandle) return@pointerInteropFilter false
+                handler.removeCallbacks(longPressRunnable)
+                touchState.active = true
+                touchState.dragging = false
+                touchState.longPressTriggered = false
+                touchState.downRawX = event.rawX
+                touchState.downRawY = event.rawY
+                handler.postDelayed(longPressRunnable, longPressTimeoutMs)
+                true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!touchState.active) return@pointerInteropFilter false
+                if (touchState.longPressTriggered) return@pointerInteropFilter true
+                val totalDx = event.rawX - touchState.downRawX
+                val totalDy = event.rawY - touchState.downRawY
+                if (!touchState.dragging && hypot(totalDx.toDouble(), totalDy.toDouble()) > touchSlop) {
+                    handler.removeCallbacks(longPressRunnable)
+                    touchState.dragging = true
+                    latestDragStart()
+                }
+                if (touchState.dragging) {
+                    latestDragTotal(totalDx, totalDy)
+                }
+                true
+            }
+            MotionEvent.ACTION_UP -> {
+                val wasActive = touchState.active
+                val didLongPress = touchState.longPressTriggered
+                if (!wasActive && !didLongPress) return@pointerInteropFilter false
+                handler.removeCallbacks(longPressRunnable)
+                val wasDragging = touchState.dragging
+                touchState.reset()
+                if (!didLongPress) {
+                    if (wasDragging) latestDragEnd() else latestTap()
+                }
+                true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                val wasActive = touchState.active
+                if (!wasActive) return@pointerInteropFilter false
+                handler.removeCallbacks(longPressRunnable)
+                val wasDragging = touchState.dragging
+                touchState.reset()
+                if (wasDragging) latestDragEnd()
+                true
+            }
+            else -> false
+        }
+    }
+}
+
 private val StageOuterCorner = 28.dp
 private val SmoothOutEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+/** 展开态画布与窗口边缘之间的装裱留白（也是收起手势的命中边框）。 */
+private val StageExpandedFrameInset = 10.dp
+
+/** 边框拖动命中范围：比视觉留白宽，四周一圈都可直接拖窗口，降低误触画布概率。 */
+private val StageFrameDragHitInset = 26.dp
+
+/** 右下角缩放手柄的方形触控区尺寸。 */
+private val CapsuleResizeHandleSize = 32.dp
+
+/** 1/4 圆弧手柄的半径。 */
+private val CapsuleResizeHandleRadius = 14.dp
+
+/** 手柄到窗口边缘的内边距。 */
+private val CapsuleResizeHandleMargin = 2.dp
+
+/**
+ * 画布右下角让给手柄的方形死角。
+ * 必须完整覆盖手柄足迹（手柄尺寸 + 内边距 + 装裱留白），保证手柄是唯一 resize 触发区。
+ */
+private val CapsuleResizeHandleZone = 34.dp
+
