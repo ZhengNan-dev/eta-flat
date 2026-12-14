@@ -76,7 +76,8 @@ android {
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
-        applicationId = "io.github.mangi.eta"
+        // 独立分发包名：与原版 Eta（io.github.mangi.eta）共存安装，互不覆盖数据
+        applicationId = "io.github.mangi.eta.x"
         minSdk = 34
         targetSdk = 37
         // versionCode 规则：yyyyMMdd + 两位当日序号（01 起），发版时随 versionName 一起手动递增。
