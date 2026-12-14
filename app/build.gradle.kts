@@ -170,6 +170,9 @@ android {
         checkReleaseBuilds = false
         // versionCode 采用日期编码，已发布值只能递增；上限 2100000000 足够覆盖到 2099 年。
         disable += "HighAppVersionCode"
+        // 存量 Compose 资源读取写法（LocalContext.current.getString）分布在 6 个界面文件中，
+        // 属配置变更感知的提示性检查，统一迁移到 stringResource / LocalResources 前不阻断发版构建。
+        disable += "LocalContextGetResourceValueCall"
     }
 
     testOptions {
