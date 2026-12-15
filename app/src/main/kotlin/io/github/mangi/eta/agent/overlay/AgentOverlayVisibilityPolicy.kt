@@ -51,24 +51,15 @@ internal object AgentOverlayVisibilityPolicy {
     ): Boolean = hasExecutedForegroundTool && !shouldSuppressOverlayInEtaUi(handoffSource, etaUiInForeground, virtualDisplayActive = false)
 
     /**
-     * 决定是否撤销执行通知的 Live Update（灵动岛 / 流体云）提升，仅保留普通前台通知：
-     * - Eta 浮层（运行胶囊、结果弹框、虚拟屏）或活动 GUI 控制权在场时，始终与系统顶栏胶囊互斥；
-     * - 已进入前台 GUI 展示渠道或正在收尾提交的 run，不再在释放胶囊与结果弹框衔接的空窗期回弹灵动岛；
-     * - 仅有静默定时任务在跑时同样不申请提升。
+     * 决定是否撤销执行通知的 Live Update（HyperOS 超级岛 / 灵动岛 / 流体云）提升，仅保留普通前台通知：
+     * - 屏幕顶部胶囊已取消，虚拟屏与前台 GUI 操作期间的进度、输出内容与控制同样由超级岛承载；
+     * - 只有结果弹框在场、仅有静默定时任务在跑，或目标 run 正在收尾提交时让出提升位。
      */
     internal fun shouldSuppressLiveUpdate(
-        capsuleVisible: Boolean,
         resultCardVisible: Boolean,
-        virtualDisplayActive: Boolean,
-        hasActiveGuiOwner: Boolean,
         allActiveRunsSilent: Boolean,
-        targetRunUsedGuiOverlay: Boolean,
         targetRunFinalizing: Boolean,
-    ): Boolean = capsuleVisible ||
-        resultCardVisible ||
-        virtualDisplayActive ||
-        hasActiveGuiOwner ||
+    ): Boolean = resultCardVisible ||
         allActiveRunsSilent ||
-        targetRunUsedGuiOverlay ||
         targetRunFinalizing
 }

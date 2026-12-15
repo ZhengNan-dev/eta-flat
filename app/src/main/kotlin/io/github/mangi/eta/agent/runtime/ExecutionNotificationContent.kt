@@ -6,7 +6,8 @@ import io.github.mangi.eta.agent.overlay.AgentOverlayStatus
 import io.github.mangi.eta.agent.overlay.localizedText
 
 /**
- * 执行通知的展示内容：标题说明任务本身，正文说明当前进展，胶囊只放状态词。
+ * 执行通知的展示内容：标题说明任务本身，正文说明当前进展（优先展示最近输出内容），
+ * 超岛 / 状态栏胶囊只放状态词。
  *
  * 正文必须始终非空：ColorOS 流体云按字段重排，但 HyperOS、MagicOS 等直接使用 AOSP 模板，
  * 仅有标题的提升态卡片在这些系统上会让左侧图标压住操作按钮。
@@ -18,8 +19,10 @@ internal data class ExecutionNotificationContent(
     val text: String,
     val publicTitle: String,
     val publicText: String,
-    /** 状态栏胶囊短文本；只有 Agent run 申请提升。 */
+    /** 状态栏胶囊短文本（HyperOS 超级岛 / Live Update 摘要）；只有 Agent run 申请提升。 */
     val chipText: String?,
+    /** 是否处于用户暂停态：决定通知上的动作按钮显示「暂停」还是「继续」。 */
+    val paused: Boolean = false,
 ) {
     enum class Kind {
         AGENT_RUN,
@@ -35,6 +38,9 @@ internal data class ExecutionNotificationContent(
             taskCount: Int,
             taskTitle: String,
             backgroundCommands: List<String> = emptyList(),
+            /** 当前 run 的输出内容 / 思考片段；非空时顶替状态词成为通知正文。 */
+            outputText: String = "",
+            paused: Boolean = false,
         ): ExecutionNotificationContent {
             val defaultTitle = resources.getString(R.string.execution_title)
             if (status == null) {
@@ -58,13 +64,15 @@ internal data class ExecutionNotificationContent(
             } else {
                 defaultTitle
             }
+            val output = executionOutputSummary(outputText)
             return ExecutionNotificationContent(
                 kind = Kind.AGENT_RUN,
                 title = if (taskCount > 1) publicTitle else taskTitle.ifBlank { defaultTitle },
-                text = status.localizedText(resources),
+                text = output.ifBlank { status.localizedText(resources) },
                 publicTitle = publicTitle,
                 publicText = chip,
                 chipText = chip,
+                paused = paused,
             )
         }
 
@@ -88,5 +96,14 @@ internal fun executionTaskSummary(text: String): String {
     return collapsed.substring(0, collapsed.offsetByCodePoints(0, MAX_TASK_SUMMARY_CODE_POINTS)).trimEnd() + "…"
 }
 
+/** 通知正文 / 超岛展示的输出内容摘要：折叠空白并按码点截断，保留尽量完整的一段输出。 */
+internal fun executionOutputSummary(text: String, maxCodePoints: Int = MAX_OUTPUT_SUMMARY_CODE_POINTS): String {
+    val collapsed = text.trim().replace(WHITESPACE, " ")
+    if (collapsed.isEmpty()) return ""
+    if (collapsed.codePointCount(0, collapsed.length) <= maxCodePoints) return collapsed
+    return collapsed.substring(0, collapsed.offsetByCodePoints(0, maxCodePoints)).trimEnd() + "…"
+}
+
 private const val MAX_TASK_SUMMARY_CODE_POINTS = 48
+private const val MAX_OUTPUT_SUMMARY_CODE_POINTS = 120
 private val WHITESPACE = Regex("\\s+")

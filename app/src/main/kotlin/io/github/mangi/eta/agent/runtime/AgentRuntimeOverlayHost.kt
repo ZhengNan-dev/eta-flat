@@ -164,6 +164,12 @@ internal class AgentRuntimeOverlayHost(
     }
 
     fun showAmbient() {
+        // 屏幕顶部的胶囊悬浮窗已按需求取消：执行中的状态、暂停/查看/停止与输出内容
+        // 改由 AgentExecutionService 的 HyperOS 超级岛 / Live Update 执行通知承载。
+    }
+
+    @Suppress("unused")
+    private fun showLegacyCapsuleOverlay() {
         if (capsuleView != null) return
         // TYPE_ACCESSIBILITY_OVERLAY 免 SYSTEM_ALERT_WINDOW 权限；仅回退态（无障碍未启用）才需检查
         if (AgentAccessibilityService.current() == null && !Settings.canDrawOverlays(serviceContext)) return

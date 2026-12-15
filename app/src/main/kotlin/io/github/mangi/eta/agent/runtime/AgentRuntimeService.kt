@@ -1082,6 +1082,10 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         } else {
             targetRun?.overlayState?.status
         }
+        val targetState = targetRun?.overlayState
+        val outputText = targetState?.let { state ->
+            state.detailText.trim().ifBlank { state.thought.trim() }
+        }.orEmpty()
         val handoff = targetRun?.request?.handoff
         val conversationId = handoff
             ?.takeIf { it.source == AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE }
@@ -1091,12 +1095,8 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             ?.takeIf { it.source != AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE }
             ?.let { item -> AgentExternalArchivePayload.from(item.payload)?.conversationKey?.let { item.source to it } }
         val suppressLiveUpdate = AgentOverlayVisibilityPolicy.shouldSuppressLiveUpdate(
-            capsuleVisible = overlayHost.isCapsuleVisible,
             resultCardVisible = overlayHost.isResultCardVisible,
-            virtualDisplayActive = overlayHost.virtualDisplayActive,
-            hasActiveGuiOwner = owner != null && !owner.session.isTerminal,
             allActiveRunsSilent = allActiveRunsSilent,
-            targetRunUsedGuiOverlay = targetRun?.hasUsedGuiOverlay == true,
             targetRunFinalizing = targetRun?.isEnding == true,
         )
         AgentExecutionService.updateRunStatus(
@@ -1108,6 +1108,8 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             archivedKey = archive?.second.orEmpty(),
             startedAtEpochMs = targetRun?.startedAtEpochMs ?: 0L,
             taskTitle = targetRun?.request?.let(::executionTaskTitle).orEmpty(),
+            outputText = outputText,
+            paused = guiState.userPaused,
             suppressLiveUpdate = suppressLiveUpdate,
         )
     }
@@ -1274,6 +1276,22 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         internal fun onEtaUiVisibilityChanged() {
             val instance = activeInstance ?: return
             instance.mainHandler.post { instance.handleEtaUiVisibilityChanged() }
+        }
+
+        /**
+         * 执行通知（HyperOS 超级岛 / Live Update）上的「暂停 / 继续」按钮：
+         * 与已取消的顶部胶囊共用同一套 GUI 控制权暂停语义，没有活动控制者时为空操作。
+         */
+        internal fun togglePauseFromNotification() {
+            val instance = activeInstance ?: return
+            instance.mainHandler.post {
+                if (instance.guiControl.state.value.userPaused) {
+                    instance.requestResume()
+                } else {
+                    val runId = instance.guiControl.state.value.ownerRunId ?: instance.displayedRun?.runId
+                    if (runId != null) instance.requestPause(runId)
+                }
+            }
         }
 
         private const val ACTION_KEEP_ALIVE = "io.github.mangi.eta.agent.runtime.KEEP_ALIVE"
