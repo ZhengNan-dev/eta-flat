@@ -68,8 +68,6 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.AgentFileReferenceKind
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
-import io.github.mangi.eta.ui.components.chat.shell.FlatAttachmentMenuItem
-import io.github.mangi.eta.ui.components.chat.shell.FlatAttachmentPopup
 import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import top.yukonga.miuix.kmp.basic.Icon
@@ -296,15 +294,9 @@ internal fun AgentAttachmentPickerButton(
             minWidth = 34.dp,
             minHeight = 34.dp,
             modifier = Modifier
-                .then(
-                    if (isFlatShell) {
-                        Modifier
-                    } else {
-                        Modifier.glassPopupAnchor(
-                            anchor = popupAnchor,
-                            cornerRadius = 17.dp,
-                        )
-                    },
+                .glassPopupAnchor(
+                    anchor = popupAnchor,
+                    cornerRadius = 17.dp,
                 )
                 .onGloballyPositioned {
                     val bounds = it.boundsInWindow()
@@ -315,61 +307,42 @@ internal fun AgentAttachmentPickerButton(
             Icon(
                 imageVector = MiuixIcons.Glass.Add,
                 contentDescription = stringResource(R.string.ui_add_attachment_dba9e8),
-                modifier = if (isFlatShell) {
-                    Modifier.size(23.dp)
-                } else {
-                    Modifier
-                        .size(23.dp)
-                        .glassPopupAnchorContent(popupAnchor)
-                },
+                modifier = Modifier
+                    .size(23.dp)
+                    .glassPopupAnchorContent(popupAnchor),
                 tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
             )
         }
-        if (isFlatShell) {
-            val menuItems = remember(options, optionIcons) {
-                options.mapIndexed { index, label ->
-                    FlatAttachmentMenuItem(
-                        icon = optionIcons[index],
-                        label = label,
-                        onClick = { onSelectOption(index) },
+        // 与右上角溢出菜单完全一致的 UI 与展开/收起动画：
+        // TopLayer + GlassTransformPopup(anchor 变形) + GlassPopupItem
+        val overlayBackdrop = if (isFlatShell) null else currentGlassOverlayBackdrop() ?: glassBackdrop
+        TopLayer {
+            GlassTransformPopup(
+                show = showPopup,
+                onDismissRequest = { showPopup = false },
+                anchor = popupAnchor,
+                backdrop = overlayBackdrop,
+                gap = popupLayout.gap,
+                sizing = GlassPopupSizing(maxHeight = popupLayout.maxHeight),
+                onMeasured = { measuredPopupHeightPx = it.height },
+                anchorContent = {
+                    Icon(
+                        imageVector = MiuixIcons.Glass.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(23.dp),
+                        tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
                     )
-                }
-            }
-            FlatAttachmentPopup(
-                visible = showPopup,
-                items = menuItems,
-                onDismiss = { showPopup = false },
-            )
-        } else {
-            val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
-            TopLayer {
-                GlassTransformPopup(
-                    show = showPopup,
-                    onDismissRequest = { showPopup = false },
-                    anchor = popupAnchor,
-                    backdrop = overlayBackdrop,
-                    gap = popupLayout.gap,
-                    sizing = GlassPopupSizing(maxHeight = popupLayout.maxHeight),
-                    onMeasured = { measuredPopupHeightPx = it.height },
-                    anchorContent = {
-                        Icon(
-                            imageVector = MiuixIcons.Glass.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(23.dp),
-                            tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                        )
-                    },
-                ) {
-                    options.forEachIndexed { index, option ->
-                        GlassPopupItem(
-                            text = option,
-                            icon = optionIcons[index],
-                            onClick = {
-                                showPopup = false
-                                onSelectOption(index)
-                            },
-                        )
-                    }
+                },
+            ) {
+                options.forEachIndexed { index, option ->
+                    GlassPopupItem(
+                        text = option,
+                        icon = optionIcons[index],
+                        onClick = {
+                            showPopup = false
+                            onSelectOption(index)
+                        },
+                    )
                 }
             }
         }
