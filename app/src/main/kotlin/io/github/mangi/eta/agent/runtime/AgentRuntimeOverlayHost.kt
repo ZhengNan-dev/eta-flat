@@ -144,6 +144,8 @@ internal class AgentRuntimeOverlayHost(
     private val vdCapsuleRightEdge = mutableStateOf(true)
     private var vdCapsuleTopPx: Int? = null
     private var vdPanelPos: Point? = null
+    private var vdPanelWidthPx: Int = 0
+    private var vdPanelHeightPx: Int = 0
 
     fun attach() {
         AgentOverlayClearance.attach(clearanceHost)
@@ -173,21 +175,58 @@ internal class AgentRuntimeOverlayHost(
     // ── 虚拟屏执行浮窗（侧边胶囊 105×171dp / 边缘细条 / 可交互预览面板）────────────────────────
 
     private fun vdCapsuleWindowSize(state: VirtualDisplayCapsuleState, wm: WindowManager): Pair<Int, Int> {
-        val bounds = screenBoundsAndInsets(wm)
         return when (state) {
             VirtualDisplayCapsuleState.CAPSULE -> dpToPx(VD_CAPSULE_WIDTH_DP) to dpToPx(VD_CAPSULE_HEIGHT_DP)
             VirtualDisplayCapsuleState.EDGE_TAB -> dpToPx(VD_TAB_WINDOW_WIDTH_DP) to dpToPx(VD_TAB_HEIGHT_DP)
-            VirtualDisplayCapsuleState.PANEL -> {
+            VirtualDisplayCapsuleState.PANEL -> ensureVdPanelSize(wm)
+        }
+    }
+
+    /** 预览面板采用绝对像素尺寸：首次打开按屏幕取一次默认值，之后完全以用户拖拽结果为准。 */
+    private fun ensureVdPanelSize(wm: WindowManager): Pair<Int, Int> {
+        if (vdPanelWidthPx <= 0 || vdPanelHeightPx <= 0) {
+            val prefs = capsulePositionPrefs()
+            val savedW = prefs.getInt(KEY_VD_PANEL_W, 0)
+            val savedH = prefs.getInt(KEY_VD_PANEL_H, 0)
+            if (savedW > 0 && savedH > 0) {
+                vdPanelWidthPx = savedW
+                vdPanelHeightPx = savedH
+            } else {
+                val bounds = screenBoundsAndInsets(wm)
                 val landscape = bounds.widthHeightFirst > bounds.widthHeightSecond
-                val previewW = (if (landscape) {
+                val defaultW = (if (landscape) {
                     bounds.widthHeightFirst * 0.42f
                 } else {
                     bounds.widthHeightFirst * 0.62f
-                }).toInt().coerceAtLeast(dpToPx(180))
-                val previewH = (previewW * (if (landscape) 0.5625f else 1.92f)).toInt()
-                previewW to previewH
+                }).toInt().coerceAtLeast(1)
+                vdPanelWidthPx = defaultW
+                vdPanelHeightPx = (defaultW * (if (landscape) 0.5625f else 1.92f)).toInt().coerceAtLeast(1)
             }
         }
+        return vdPanelWidthPx to vdPanelHeightPx
+    }
+
+    /** 右下角拖拽调整预览面板大小：绝对像素尺寸，不设上下限。 */
+    private fun resizeVdPanel(dx: Float, dy: Float) {
+        if (vdCapsuleState.value != VirtualDisplayCapsuleState.PANEL) return
+        val wm = windowManager ?: return
+        val view = vdCapsuleView ?: return
+        val lp = vdCapsuleParams ?: return
+        vdPanelWidthPx = (lp.width + dx).toInt().coerceAtLeast(1)
+        vdPanelHeightPx = (lp.height + dy).toInt().coerceAtLeast(1)
+        lp.width = vdPanelWidthPx
+        lp.height = vdPanelHeightPx
+        runCatching { wm.updateViewLayout(view, lp) }
+    }
+
+    private fun finishVdPanelResize() {
+        if (vdCapsuleState.value == VirtualDisplayCapsuleState.PANEL) {
+            vdCapsuleParams?.let { vdPanelPos = Point(it.x, it.y) }
+        }
+        capsulePositionPrefs().edit()
+            .putInt(KEY_VD_PANEL_W, vdPanelWidthPx)
+            .putInt(KEY_VD_PANEL_H, vdPanelHeightPx)
+            .apply()
     }
 
     private fun showVirtualDisplayCapsule() {
@@ -216,11 +255,10 @@ internal class AgentRuntimeOverlayHost(
                 onOpenEta = { onOpenEtaFromResult(currentDisplayedRun()) },
                 onDragBy = ::dragVdCapsule,
                 onDragEnd = ::finishVdCapsuleDrag,
+                onResizeBy = ::resizeVdPanel,
+                onResizeEnd = ::finishVdPanelResize,
                 onTapCanvas = { nx, ny, longPress ->
                     VirtualDisplayController.dispatchUserTapOnCanvas(nx, ny, longPress)
-                },
-                onSwipeCanvas = { sx, sy, ex, ey, durationMs ->
-                    VirtualDisplayController.dispatchUserSwipeOnCanvas(sx, sy, ex, ey, durationMs)
                 },
             )
         }
@@ -1245,8 +1283,10 @@ internal class AgentRuntimeOverlayHost(
         const val FALLBACK_SCREEN_CORNER_DP = 28
         // 虚拟屏执行浮窗尺寸（对齐 aura-notify CapsuleService）
         const val VD_CAPSULE_WIDTH_DP = 105
-        const val VD_CAPSULE_HEIGHT_DP = 171
+        const val VD_CAPSULE_HEIGHT_DP = 156
         const val VD_TAB_WINDOW_WIDTH_DP = 22
-        const val VD_TAB_HEIGHT_DP = 114
+        const val VD_TAB_HEIGHT_DP = 104
+        const val KEY_VD_PANEL_W = "vd_panel_w"
+        const val KEY_VD_PANEL_H = "vd_panel_h"
     }
 }
