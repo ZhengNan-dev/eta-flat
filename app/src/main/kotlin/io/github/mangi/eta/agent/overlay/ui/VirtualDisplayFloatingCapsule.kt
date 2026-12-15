@@ -74,7 +74,7 @@ internal fun VirtualDisplayFloatingCapsule(
     onDragBy: (Float, Float) -> Unit,
     onDragEnd: () -> Unit,
     onTapCanvas: (Float, Float, Boolean) -> Unit,
-    onSwipeCanvas: (Float, Float, Float, Float, Long) -> Unit,
+    onSwipeCanvas: (Float, Float, Float, Float, Int) -> Unit,
 ) {
     when (capsuleState) {
         VirtualDisplayCapsuleState.EDGE_TAB -> VdEdgeTab(sidebarRight, onStateChange)
@@ -234,7 +234,7 @@ private fun VdPreviewPanel(
     onDragBy: (Float, Float) -> Unit,
     onDragEnd: () -> Unit,
     onTapCanvas: (Float, Float, Boolean) -> Unit,
-    onSwipeCanvas: (Float, Float, Float, Float, Long) -> Unit,
+    onSwipeCanvas: (Float, Float, Float, Float, Int) -> Unit,
 ) {
     val paused = state.phase == AgentOverlayPhase.PAUSED
     val statusText = state.status.localizedText()
@@ -395,7 +395,7 @@ private fun VdPreviewPanel(
                                 val aspect = frameAspect(virtualDisplay)
                                 val (nx, ny) = normalizeCanvasPoint(start, size, aspect)
                                 val (ex, ey) = normalizeCanvasPoint(end, size, aspect)
-                                val duration = (System.currentTimeMillis() - downAt).coerceAtLeast(80L)
+                                val duration = (System.currentTimeMillis() - downAt).coerceAtLeast(80L).toInt()
                                 if (total.getDistance() < viewConfiguration.touchSlop) {
                                     onTapCanvas(nx, ny, false)
                                 } else {
