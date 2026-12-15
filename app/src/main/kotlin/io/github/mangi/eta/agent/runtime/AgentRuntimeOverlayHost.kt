@@ -252,7 +252,13 @@ internal class AgentRuntimeOverlayHost(
                     VirtualDisplayController.setUserControlling(false)
                     onResume()
                 },
-                onStop = { onStop(controlRunId) },
+                onStop = {
+                    onStop(controlRunId)
+                    // 用户从悬浮窗点停止：立即收起虚拟屏浮窗并释放虚拟屏，避免残留画面
+                    VirtualDisplayController.setStageExpanded(false)
+                    removeVirtualDisplayCapsule()
+                    runCatching { VirtualDisplayController.release(serviceContext) }
+                },
                 onOpenEta = { onOpenEtaFromResult(currentDisplayedRun()) },
                 onDragBy = ::dragVdCapsule,
                 onDragEnd = ::finishVdCapsuleDrag,

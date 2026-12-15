@@ -324,7 +324,8 @@ private fun VdSidebarCapsule(
             Image(
                 bitmap = frame,
                 contentDescription = null,
-                contentScale = ContentScale.Fit,
+                contentScale = ContentScale.FillBounds,
+                filterQuality = FilterQuality.High,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -410,7 +411,6 @@ private fun VdPreviewPanel(
     val canvasTouch = remember { VdTouch() }
     val slop = LocalViewConfiguration.current.touchSlop
     val density = LocalDensity.current
-    val latestVirtualDisplay by rememberUpdatedState(virtualDisplay)
     var canvasPos by remember { mutableStateOf(Offset.Zero) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
 
@@ -511,7 +511,7 @@ private fun VdPreviewPanel(
                     Image(
                         bitmap = frame,
                         contentDescription = null,
-                        contentScale = ContentScale.Fit,
+                        contentScale = ContentScale.FillBounds,
                         filterQuality = FilterQuality.High,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -552,9 +552,10 @@ private fun VdPreviewPanel(
                                         if (buttonsShown) {
                                             buttonsShown = false
                                         } else {
-                                            val aspect = frameAspect(latestVirtualDisplay)
-                                            val local = Offset(event.x - canvasPos.x, event.y - canvasPos.y)
-                                            val (nx, ny) = normalizeCanvasPoint(local, canvasSize, aspect)
+                                            val cwPx = canvasSize.width.toFloat().coerceAtLeast(1f)
+                                            val chPx = canvasSize.height.toFloat().coerceAtLeast(1f)
+                                            val nx = ((event.x - canvasPos.x) / cwPx).coerceIn(0f, 1f)
+                                            val ny = ((event.y - canvasPos.y) / chPx).coerceIn(0f, 1f)
                                             onTapCanvas(nx, ny, false)
                                         }
                                     }
@@ -769,18 +770,4 @@ private fun frameAspect(virtualDisplay: VirtualDisplaySnapshot): Float {
         return virtualDisplay.width.toFloat() / virtualDisplay.height.toFloat()
     }
     return 9f / 19.5f
-}
-
-/** 把预览区内的触点换算成虚拟屏画布的归一化坐标（ContentScale.Fit 居中绘制）。 */
-private fun normalizeCanvasPoint(point: Offset, containerSize: IntSize, aspect: Float): Pair<Float, Float> {
-    val cw = containerSize.width.toFloat().coerceAtLeast(1f)
-    val ch = containerSize.height.toFloat().coerceAtLeast(1f)
-    val fitHeight = minOf(ch, cw / aspect)
-    val drawnW = fitHeight * aspect
-    val drawnH = fitHeight
-    val offX = (cw - drawnW) / 2f
-    val offY = (ch - drawnH) / 2f
-    val nx = ((point.x - offX) / drawnW).coerceIn(0f, 1f)
-    val ny = ((point.y - offY) / drawnH).coerceIn(0f, 1f)
-    return nx to ny
 }
