@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
+import io.github.mangi.eta.agent.armor.ArmorConfig
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AppStrings
@@ -33,6 +34,7 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
         AppStrings.init(this)
         CrashReportStore.install(this)
         Prefs.initLocal(this)
+        ArmorConfig.install(this)
         if (!AppProcessPolicy.shouldInitializeFullRuntime(Application.getProcessName(), packageName)) {
             return
         }

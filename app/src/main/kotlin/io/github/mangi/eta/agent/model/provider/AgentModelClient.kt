@@ -167,6 +167,7 @@ internal object AgentModelClient {
             roleplayContext,
             executionContext,
             extraSystemContext,
+            armorPrompt = prompt,
         ).length()
         fun toolsFor(capabilities: AgentToolCapabilities): JSONArray {
             if (rewriteReply) return JSONArray()
@@ -213,6 +214,7 @@ internal object AgentModelClient {
                     roleplayContext,
                     executionContext,
                     extraSystemContext,
+                    armorPrompt = prompt,
                 )
                 for (index in 0 until systemMessages.length()) {
                     messages.put(index, systemMessages.getJSONObject(index))

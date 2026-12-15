@@ -58,6 +58,9 @@ sealed interface AppRoute : NavKey {
     data object ConversationTitleSettings : AppRoute
 
     @Serializable
+    data object ArmorSettings : AppRoute
+
+    @Serializable
     data object AssistantOverlaySettings : AppRoute
 
     @Serializable

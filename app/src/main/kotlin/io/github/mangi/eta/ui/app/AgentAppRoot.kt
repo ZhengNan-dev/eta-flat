@@ -112,6 +112,7 @@ import io.github.mangi.eta.ui.screens.plugins.AgentPluginsScreen
 import io.github.mangi.eta.ui.screens.plugins.PluginDetailScreen
 import io.github.mangi.eta.ui.screens.plugins.PluginPanelScreen
 import io.github.mangi.eta.ui.screens.settings.AssistantOverlaySettingsScreen
+import io.github.mangi.eta.ui.screens.settings.ArmorSettingsScreen
 import io.github.mangi.eta.ui.screens.settings.ConversationTitleSettingsScreen
 import io.github.mangi.eta.ui.screens.skills.AgentSkillsScreen
 import io.github.mangi.eta.ui.screens.subagent.SubagentSettingsScreen
@@ -729,6 +730,9 @@ fun AgentAppRoot(
                     }
                     entry<AppRoute.ConversationTitleSettings>(swipeDismiss = activeSwipeDismiss) {
                         ConversationTitleSettingsScreen(onBack = ::popRoute)
+                    }
+                    entry<AppRoute.ArmorSettings>(swipeDismiss = activeSwipeDismiss) {
+                        ArmorSettingsScreen(onBack = ::popRoute)
                     }
                     entry<AppRoute.AssistantOverlaySettings>(swipeDismiss = activeSwipeDismiss) {
                         AssistantOverlaySettingsScreen(onBack = ::popRoute)
