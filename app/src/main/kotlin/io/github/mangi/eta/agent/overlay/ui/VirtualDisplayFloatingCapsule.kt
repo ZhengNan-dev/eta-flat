@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.ContentScale
@@ -511,6 +512,7 @@ private fun VdPreviewPanel(
                         bitmap = frame,
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
+                        filterQuality = FilterQuality.High,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
@@ -605,7 +607,8 @@ private fun VdPreviewPanel(
                 }
             }
 
-            // 底部手势条（16dp，唯一的收缩入口）：上滑收成边缘细条，横滑回侧边胶囊；此处不拖动窗口
+            // 底部手势条（16dp）：只有中间横线（红圈位置）上滑才收起为边缘细条、横滑回侧边胶囊；
+            // 横线两侧的条带与其他位置一样可直接拖动窗口。
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -613,43 +616,67 @@ private fun VdPreviewPanel(
                     .background(
                         Brush.verticalGradient(listOf(palette.barTop, palette.barBottom)),
                         RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 18.dp, bottomEnd = 18.dp),
+                    ),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .then(rememberDragModifier(onDragBy = onDragBy, onDragEnd = onDragEnd)),
                     )
-                    .pointerInput(sidebarRight) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            var total = Offset.Zero
-                            var fired = false
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                total += change.position - change.previousPosition
-                                if (!change.pressed) {
-                                    change.consume()
-                                    break
-                                }
-                                if (!fired) {
-                                    val towardSide = if (sidebarRight) total.x else -total.x
-                                    if (total.y < -30.dp.toPx() && abs(total.y) > abs(total.x)) {
-                                        fired = true
-                                        onStateChange(VirtualDisplayCapsuleState.EDGE_TAB)
-                                    } else if (towardSide > 36.dp.toPx() && abs(towardSide) > abs(total.y)) {
-                                        fired = true
-                                        onStateChange(VirtualDisplayCapsuleState.CAPSULE)
+                    // 仅此区域（中间横线的扩大触摸区）响应收缩手势
+                    Box(
+                        modifier = Modifier
+                            .width(64.dp)
+                            .fillMaxHeight()
+                            .pointerInput(sidebarRight) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    var total = Offset.Zero
+                                    var fired = false
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        total += change.position - change.previousPosition
+                                        if (!change.pressed) {
+                                            change.consume()
+                                            break
+                                        }
+                                        if (!fired) {
+                                            val towardSide = if (sidebarRight) total.x else -total.x
+                                            if (total.y < -30.dp.toPx() && abs(total.y) > abs(total.x)) {
+                                                fired = true
+                                                onStateChange(VirtualDisplayCapsuleState.EDGE_TAB)
+                                            } else if (towardSide > 36.dp.toPx() && abs(towardSide) > abs(total.y)) {
+                                                fired = true
+                                                onStateChange(VirtualDisplayCapsuleState.CAPSULE)
+                                            }
+                                        }
+                                        change.consume()
                                     }
                                 }
-                                change.consume()
-                            }
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(1.5.dp))
-                        .background(palette.pill),
-                )
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(36.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(1.5.dp))
+                                .background(palette.pill),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .then(rememberDragModifier(onDragBy = onDragBy, onDragEnd = onDragEnd)),
+                    )
+                }
             }
         }
 

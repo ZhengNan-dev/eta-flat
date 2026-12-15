@@ -235,6 +235,7 @@ internal class AgentRuntimeOverlayHost(
         val wm = overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
         windowManager = wm
         vdCapsuleState.value = VirtualDisplayCapsuleState.CAPSULE
+        VirtualDisplayController.setStageExpanded(false)
         val view = createOverlayComposeView {
             val controlRunId = currentDisplayedRun()?.runId
             VirtualDisplayFloatingCapsule(
@@ -301,6 +302,7 @@ internal class AgentRuntimeOverlayHost(
         vdCapsuleView = null
         vdCapsuleParams = null
         vdCapsuleState.value = VirtualDisplayCapsuleState.CAPSULE
+        VirtualDisplayController.setStageExpanded(false)
     }
 
     private fun setVdCapsuleState(next: VirtualDisplayCapsuleState) {
@@ -316,6 +318,8 @@ internal class AgentRuntimeOverlayHost(
             vdPanelPos = Point(lp.x, lp.y)
         }
         vdCapsuleState.value = next
+        // 预览面板展开时切到高帧率 + 高清预览帧（1600 高），收起后回到低功耗微缩画质
+        VirtualDisplayController.setStageExpanded(next == VirtualDisplayCapsuleState.PANEL)
         applyVdCapsuleLayout()
     }
 
