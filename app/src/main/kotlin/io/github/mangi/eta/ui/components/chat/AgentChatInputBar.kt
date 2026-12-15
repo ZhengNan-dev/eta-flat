@@ -414,6 +414,27 @@ internal fun AgentChatInputBar(
             animationSpec = tween(durationMillis = 160),
             label = "flat_input_corner",
         )
+        // 展开/收起时的内边距与最小高度也做平滑过渡，不再瞬间跳变
+        val flatContainerHPad by animateDpAsState(
+            targetValue = if (isFlatExpanded) 10.dp else 8.dp,
+            animationSpec = tween(durationMillis = 190),
+            label = "flat_input_container_h_pad",
+        )
+        val flatContainerVPad by animateDpAsState(
+            targetValue = if (isFlatExpanded) 8.dp else 6.dp,
+            animationSpec = tween(durationMillis = 190),
+            label = "flat_input_container_v_pad",
+        )
+        val flatInputMinHeight by animateDpAsState(
+            targetValue = if (isFlatExpanded) 36.dp else 38.dp,
+            animationSpec = tween(durationMillis = 190),
+            label = "flat_input_min_height",
+        )
+        val flatInputHPad by animateDpAsState(
+            targetValue = if (isFlatExpanded) 6.dp else 10.dp,
+            animationSpec = tween(durationMillis = 190),
+            label = "flat_input_h_pad",
+        )
 
         val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
         val inputBg = if (!isDark && MiuixTheme.colorScheme.surfaceContainer == MiuixTheme.colorScheme.surface) {
@@ -653,8 +674,8 @@ internal fun AgentChatInputBar(
                 // 单一固定 Layout：BasicTextField 永远锚定在槽位 0，展开/收起只调整摆放位置，不搬迁组合节点、绝不掉焦点。
                 Layout(
                     modifier = containerModifier.padding(
-                        horizontal = if (isFlatExpanded) 10.dp else 8.dp,
-                        vertical = if (isFlatExpanded) 8.dp else 6.dp,
+                        horizontal = flatContainerHPad,
+                        vertical = flatContainerVPad,
                     ),
                     content = {
                         // Slot 0: 输入框主体
@@ -667,9 +688,9 @@ internal fun AgentChatInputBar(
                                     focusRequester.requestFocus()
                                     keyboard?.show()
                                 }
-                                .defaultMinSize(minHeight = if (isFlatExpanded) 36.dp else 38.dp)
+                                .defaultMinSize(minHeight = flatInputMinHeight)
                                 .padding(
-                                    horizontal = if (isFlatExpanded) 6.dp else 10.dp,
+                                    horizontal = flatInputHPad,
                                     vertical = 5.dp,
                                 ),
                         )
@@ -706,16 +727,30 @@ internal fun AgentChatInputBar(
                                         onAttachFilePath = onAttachFilePath,
                                     )
                                 }
-                                if (isFlatExpanded && availableReasoningEfforts.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    ThinkingEffortChip(
-                                        effort = reasoningEffort,
-                                        options = availableReasoningEfforts,
-                                        enabled = !isStreaming,
-                                        glassBackdrop = glassBackdrop,
-                                        inputContainerTopPx = inputContainerTopPx,
-                                        onEffortChange = onReasoningEffortChange,
-                                    )
+                                AnimatedVisibility(
+                                    visible = isFlatExpanded && availableReasoningEfforts.isNotEmpty(),
+                                    enter = fadeIn(tween(durationMillis = 160)) +
+                                        expandHorizontally(
+                                            animationSpec = tween(durationMillis = 200),
+                                            expandFrom = Alignment.Start,
+                                        ),
+                                    exit = fadeOut(tween(durationMillis = 120)) +
+                                        shrinkHorizontally(
+                                            animationSpec = tween(durationMillis = 180),
+                                            shrinkTowards = Alignment.Start,
+                                        ),
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        ThinkingEffortChip(
+                                            effort = reasoningEffort,
+                                            options = availableReasoningEfforts,
+                                            enabled = !isStreaming,
+                                            glassBackdrop = glassBackdrop,
+                                            inputContainerTopPx = inputContainerTopPx,
+                                            onEffortChange = onReasoningEffortChange,
+                                        )
+                                    }
                                 }
                             }
                         }

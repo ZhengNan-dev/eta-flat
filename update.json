@@ -1,8 +1,8 @@
 {
-  "version": "4.6.5",
-  "versionCode": 2026121506,
+  "version": "4.6.6",
+  "versionCode": 2026121507,
   "publishedAt": "2026-12-15",
-  "changelog": "1. 虚拟屏预览画面改为按窗口边框拉伸铺满（ContentScale.FillBounds），随面板/胶囊尺寸变化铺满整个边框，不再留黑边\n2. 修复悬浮窗内点击「停止」后画面不消失：点击后立即收起虚拟屏浮窗并释放虚拟屏，取消当前任务\n3. 预览区点击坐标换算同步改为按拉伸后的边框线性映射，点按位置与实际画面一致",
+  "changelog": "1. 附件选择弹窗（图片/文件/文件夹/输入路径）新增展开与收起动画：从 + 按钮左下角原点缩放 + 淡入淡出 + 轻微上滑\n2. 附件弹窗材质改为与底部输入框一致：复用 flatInputContainer（自适应壁纸的轻透底色、高光渐变描边、同档阴影）\n3. 输入框展开/收起增加平滑动画：内边距、最小高度随展开态平滑过渡，「深度思考」胶囊横向展开/收起带淡入淡出动画",
   "quarkUrl": "https://pan.quark.cn/s/402523643d68",
   "quarkPasscode": "",
   "baiduUrl": "https://pan.baidu.com/s/1zrte_j3EfO3IE7GxD2kMuQ?pwd=af50",
