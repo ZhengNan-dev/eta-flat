@@ -992,7 +992,7 @@ private fun SettingsPageContent(
                             startAction = { SettingsIcon(Icons.Rounded.AutoAwesome) },
                             onClick = { onNavigate(AppRoute.ConversationTitleSettings) },
                         )
-                    }
+                    },
                     SettingsRowSpec(listOf(armorSettingsTitle)) {
                         ArrowPreference(
                             title = armorSettingsTitle,
