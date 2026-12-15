@@ -1,8 +1,8 @@
 {
-  "version": "4.6.1",
-  "versionCode": 2026121502,
+  "version": "4.6.2",
+  "versionCode": 2026121503,
   "publishedAt": "2026-12-15",
-  "changelog": "1. 取消屏幕顶部胶囊悬浮窗：虚拟屏执行与前台 GUI 操作期间不再弹出顶部胶囊与边缘氛围光\n2. 执行通知升级为 HyperOS 超级岛（参考 aura-notify 焦点通知模板）：运行中申请 Live Update 提升并附带 miui.focus.param 岛参数（大岛/小岛、标题、正文、息屏与状态栏文案），显示输出内容\n3. 通知操作补齐「暂停/继续」「查看」「停止」；暂停接入 GUI 控制权用户暂停语义\n4. 仅结果卡片在场、静默定时任务或目标 run 收尾提交时让出超级岛提升位，不再因虚拟屏/胶囊互斥被抑制",
+  "changelog": "1. 恢复虚拟屏执行悬浮窗并按 aura-notify 设计重做：右侧 105×171dp 实时预览胶囊、可展开预览面板（顶部状态条 + 实时预览 + 底部手势条）、收起时 6dp 边缘细条\n2. 预览面板支持直接触摸/滑动操作虚拟屏，三点菜单展开「补充 / 暂停·恢复 / 停止」，长按可拖动并自动吸附屏幕边缘\n3. 底部手势条上滑收成边缘细条、横滑回侧边胶囊；保留 HyperOS 超级岛执行通知（暂停 / 查看 / 停止与输出内容）",
   "quarkUrl": "https://pan.quark.cn/s/402523643d68",
   "quarkPasscode": "",
   "baiduUrl": "https://pan.baidu.com/s/1zrte_j3EfO3IE7GxD2kMuQ?pwd=af50",
