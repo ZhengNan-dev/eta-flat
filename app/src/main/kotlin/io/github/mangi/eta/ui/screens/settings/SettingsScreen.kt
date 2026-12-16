@@ -866,6 +866,8 @@ private fun SettingsPageContent(
     val webToolsTitle = stringResource(R.string.web_tools_settings_title)
     val imageGenTitle = stringResource(R.string.image_gen_settings_title)
     val virtualDisplayTitle = stringResource(R.string.settings_virtual_display_title)
+    val runtimeInspectTitle = stringResource(R.string.settings_runtime_inspect_title)
+    val runtimeInspectSummary = stringResource(R.string.settings_runtime_inspect_summary)
     val linuxEnvTitle = stringResource(R.string.ui_linux_tool_environment_314d22)
     val appearanceTitle = stringResource(R.string.appearance_title)
     val speechTitle = stringResource(R.string.speech_settings_title)
@@ -1096,6 +1098,17 @@ private fun SettingsPageContent(
                             history = enhancementHistory,
                         )
                     },
+                    SettingsRowSpec(listOf(runtimeInspectTitle, runtimeInspectSummary)) {
+                        SwitchPref(
+                            context = context,
+                            prefs = agentPrefs,
+                            title = runtimeInspectTitle,
+                            summary = runtimeInspectSummary,
+                            key = Prefs.Keys.AGENT_RUNTIME_INSPECT,
+                            icon = Icons.Rounded.Security,
+                            history = enhancementHistory,
+                        )
+                    }
                     SettingsRowSpec(listOf(linuxEnvTitle)) {
                         ArrowPreference(
                             title = linuxEnvTitle,

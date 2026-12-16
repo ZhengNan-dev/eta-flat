@@ -1,8 +1,8 @@
 {
-  "version": "4.6.7",
-  "versionCode": 2026121508,
-  "publishedAt": "2026-12-15",
-  "changelog": "1. 附件选择弹窗（图片/文件/文件夹/输入路径）改为与右上角溢出菜单完全一致的 UI 与展开/收缩动画：TopLayer + GlassTransformPopup（锚点变形）+ GlassPopupItem\n2. 保留上一版输入框展开/收起的平滑过渡动画（内边距、最小高度与深度思考胶囊）",
+  "version": "4.6.8",
+  "versionCode": 2026121601,
+  "publishedAt": "2026-12-16",
+  "changelog": "1. 新增「应用运行时透视」（设置 → 工具，需 Root，默认开启）：零注入只读目标应用 ART 堆与原生 View 树，反无障碍页面观察与列表数据提取\n2. 新增 runtime_inspect 工具：roots/tree/instances/strsearch/dumpobj/whorefs/query 等动作，随包内置 arm64-v8a artseek 组件",
   "quarkUrl": "https://pan.quark.cn/s/402523643d68",
   "quarkPasscode": "",
   "baiduUrl": "https://pan.baidu.com/s/1zrte_j3EfO3IE7GxD2kMuQ?pwd=af50",

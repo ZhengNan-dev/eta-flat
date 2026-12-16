@@ -10,6 +10,7 @@ import io.github.mangi.eta.agent.device.DeviceControlUnavailableException
 import io.github.mangi.eta.agent.device.LocalNetworkPermission
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.device.RootShellDeviceController
+import io.github.mangi.eta.agent.device.RuntimeInspectController
 import io.github.mangi.eta.agent.media.ModelImageBudget
 import io.github.mangi.eta.agent.model.AgentScreenObservationContract
 import io.github.mangi.eta.agent.model.AgentSensitiveToolPolicy
@@ -77,6 +78,9 @@ internal class AgentLocalTools(
     private val deviceSensitiveActionToolsEnabled: () -> Boolean = {
         Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS)
     },
+    private val runtimeInspectEnabled: () -> Boolean = {
+        Prefs.isEnabled(Prefs.Keys.AGENT_RUNTIME_INSPECT)
+    },
     private val memoryToolsEnabled: () -> Boolean = {
         runBlocking { AgentMemoryRepository.isEnabled() }
     },
@@ -117,6 +121,7 @@ internal class AgentLocalTools(
     private val browserSessionRef = lazy { browserSession ?: AgentBrowserSession() }
     private val deviceController = RootShellDeviceController(logger, screenshotExcludedPackages, rootAvailable)
     private val rootCommandExecutor = BoundedRootCommandExecutor(logger, rootAvailable = rootAvailable)
+    private val runtimeInspect = RuntimeInspectController(context, rootCommandExecutor)
     private val structuredDeviceTools = AgentStructuredDeviceTools(
         context = context,
         logger = logger,
@@ -232,6 +237,11 @@ internal class AgentLocalTools(
                 )
             }
             deviceToolPermissionError(effectiveName)?.let { return@runCatching it }
+            if (effectiveName == "runtime_inspect" && !runtimeInspectEnabled()) {
+                return@runCatching textResult(
+                    errorResult("RUNTIME_INSPECT_DISABLED", "应用运行时透视已在设置中关闭，本次未执行"),
+                )
+            }
             memoryToolPermissionError(effectiveName)?.let { return@runCatching it }
             if (guiGeneration != null && !guiTools.matchesGeneration(guiGeneration)) {
                 guiTools.clearObservation()
@@ -308,6 +318,7 @@ internal class AgentLocalTools(
                 "wait_for_text" -> textResult(guiTools.waitForText(args))
                 "wait_for_package" -> textResult(guiTools.waitForPackage(args))
                 "open_system_panel" -> textResult(guiTools.openSystemPanel(args))
+                "runtime_inspect" -> textResult(runtimeInspect.execute(args))
                 in DEVICE_TOOL_NAMES ->
                     structuredDeviceTools.execute(effectiveName, args)
                         ?: textResult(errorResult("UNKNOWN_TOOL", "未知设备工具"))

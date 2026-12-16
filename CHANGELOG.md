@@ -9,6 +9,12 @@
 
 ---
 
+## v4.6.8 — 2026-12-16 | versionCode 2026121601
+
+- **新增「应用运行时透视」**：设置 → 工具 → 应用运行时透视（需 Root，默认开启）。零注入、只读目标应用的 ART 堆与原生 View 树，不经过无障碍节点，适合反无障碍页面观察与不翻页提取当前已加载列表数据。
+- **新工具 `runtime_inspect`**：支持 `status`、`calibrate`、`selfcheck`、`roots`、`tree`、`instances`、`strsearch`、`dumpobj`、`whorefs`、`query`（scan/where/select 投影）等动作；可先 `strsearch` 搜图片 URL 或文案，再 `whorefs` 反查持有对象并 `dumpobj` 读取字段。
+- 随包内置 arm64-v8a `libartseek.so`（artseek，MIT），由 GitHub Actions 构建时使用 NDK 现编；工具列表提供独立开关与图标，Root 不可用时自动隐藏。
+
 ## v4.6.7 — 2026-12-15 | versionCode 2026121508
 
 - **附件选择弹窗与右上角菜单统一**：`+` 附件菜单改用与右上角溢出菜单相同的 `TopLayer + GlassTransformPopup + GlassPopupItem`，材质、行样式、锚点变形与展开/收缩动画完全一致。

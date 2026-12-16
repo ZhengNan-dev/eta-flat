@@ -1996,4 +1996,10 @@
   <string name="armor_section_triggers">Trigger words</string>
   <string name="armor_trigger_count">%1$d trigger words</string>
   <string name="route_armor_prompt">Armor Prompts</string>
+
+  <string name="settings_runtime_inspect_title">App runtime inspection</string>
+  <string name="settings_runtime_inspect_summary">Root required. Zero-injection, read-only access to the target app\'s memory and native View tree for faster list extraction and observing apps that block accessibility.</string>
+  <string name="tool_runtime_inspect_group">App runtime inspection</string>
+  <string name="tool_runtime_inspect_name">Runtime inspection</string>
+  <string name="tool_runtime_inspect_summary">Root required. Zero-injection, read-only access to the target app\'s ART heap and native View tree for list extraction and accessibility-bypassing page observation.</string>
 </resources>

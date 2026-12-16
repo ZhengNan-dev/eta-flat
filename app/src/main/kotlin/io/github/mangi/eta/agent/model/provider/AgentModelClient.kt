@@ -181,6 +181,7 @@ internal object AgentModelClient {
                 skillGitHubInstall = true,
                 memoryTools = memoryContext.enabled,
                 memoryWritable = roleplayContext == null,
+                runtimeInspect = Prefs.isEnabled(Prefs.Keys.AGENT_RUNTIME_INSPECT),
                 capabilities = capabilities,
                 localWebSearch = !config.usesHostedWebSearch,
                 disabledTools = Prefs.disabledTools(),

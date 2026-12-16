@@ -77,6 +77,10 @@ jobs:
             | base64 --decode \
             > "$RUNNER_TEMP/eta-release.jks"
 
+      - name: 构建运行时透视原生组件（artseek）
+        shell: bash
+        run: ./third_party/artseek/build-android.sh
+
       - name: 构建 Debug 与 Release APK
         env:
           ETA_RELEASE_STORE_FILE: ${{ runner.temp }}/eta-release.jks

@@ -1965,4 +1965,10 @@
   <string name="armor_section_triggers">触发词</string>
   <string name="armor_trigger_count">%1$d 条触发词</string>
   <string name="route_armor_prompt">破甲提示词</string>
+
+  <string name="settings_runtime_inspect_title">应用运行时透视</string>
+  <string name="settings_runtime_inspect_summary">需 Root，零注入只读目标应用内存与原生 View 树，加速列表提取与反无障碍页面观察</string>
+  <string name="tool_runtime_inspect_group">应用运行时透视</string>
+  <string name="tool_runtime_inspect_name">运行时透视</string>
+  <string name="tool_runtime_inspect_summary">需 Root，零注入只读目标应用内存与原生 View 树，加速列表提取与反无障碍页面观察</string>
 </resources>
