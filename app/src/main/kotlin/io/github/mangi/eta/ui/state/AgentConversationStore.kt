@@ -325,7 +325,16 @@ internal object AgentConversationStore {
         }
 
     private suspend fun loadMessagePage(dao: ConversationDao, conversationId: String, before: Int): MessagePage {
-        val rows = dao.messagesBefore(conversationId, before, MESSAGE_LOAD_PAGE_SIZE)
+        var rows = dao.messagesBefore(conversationId, before, MESSAGE_LOAD_PAGE_SIZE)
+        // 页首若落在工作过程（思考/工具）中间，继续向前取，直到页首是普通消息或到头为止：
+        // 把工作过程切成两页时，前插的仍是同一个 AgentTimelineEntry，滚动锚点（entry key + 像素偏移）
+        // 对不上，加载更早消息后列表会跳到工作过程开头；窗口只装最后 128 行时更是只剩一条工作过程。
+        while (rows.isNotEmpty() && rows.first().type in WORK_PROCESS_TYPES) {
+            val leading = rows.first()
+            val earlier = dao.messagesBefore(conversationId, leading.sortIndex, MESSAGE_LOAD_PAGE_SIZE)
+            if (earlier.isEmpty()) break
+            rows = earlier + rows
+        }
         val startIndex = rows.firstOrNull()?.sortIndex ?: 0
         return MessagePage(rows.mapNotNull { it.toMessageOrNull() }, startIndex, dao.hasMessagesBefore(conversationId, startIndex))
     }
@@ -778,6 +787,7 @@ internal object AgentConversationStore {
     private const val TYPE_THINKING = "thinking"
     private const val TYPE_TOOL = "tool"
     private const val TYPE_TOOL_SUMMARY = "tool_summary"
+    private val WORK_PROCESS_TYPES = setOf(TYPE_THINKING, TYPE_TOOL, TYPE_TOOL_SUMMARY)
     private const val MESSAGE_LOAD_PAGE_SIZE = 128
     private const val LEGACY_UNNAMED_TITLE = "新对话"
 }
