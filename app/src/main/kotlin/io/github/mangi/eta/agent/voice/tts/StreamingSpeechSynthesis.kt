@@ -110,6 +110,11 @@ private suspend fun streamDoubao(
     chunks: List<String>,
     onAudio: (ByteArray) -> Unit,
 ) = coroutineScope {
+    // 3.0 只有 HTTP 单向流式，没有双向 WebSocket 会话：这里提前失败，让上层回落到逐段 HTTP。
+    if (settings.doubaoTts.resourceId.trim() == DOUBAO_TTS_V3_RESOURCE_ID) throw SpeechFailure(
+        SpeechErrorCode.CONFIGURATION,
+        AppStrings.get(R.string.voice_i18n_tts_uses_segmented_streaming, "当前语音服务使用逐段流式合成"),
+    )
     val request = Request.Builder().url(speechBaseUrl(settings.doubaoTts.baseUrl)
         .replaceFirst("https://", "wss://") + "/api/v3/tts/bidirection")
         .doubaoHeaders(settings.doubaoTts, credentials.doubaoTts, "seed-tts-2.0").build()
