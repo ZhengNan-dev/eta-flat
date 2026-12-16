@@ -43,6 +43,8 @@ import io.github.mangi.eta.agent.overlay.ui.AgentOverlayCapsule
 import io.github.mangi.eta.agent.overlay.ui.AgentOverlayGlow
 import io.github.mangi.eta.agent.overlay.ui.AgentResultCard
 import io.github.mangi.eta.agent.overlay.ui.ScreenCornerRadii
+import io.github.mangi.eta.agent.overlay.ui.VirtualDisplayCapsuleState
+import io.github.mangi.eta.agent.overlay.ui.VirtualDisplayFloatingCapsule
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplaySnapshot
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -135,6 +137,16 @@ internal class AgentRuntimeOverlayHost(
     private var dragLatestWindowPos: OverlayCapsulePosition? = null
     private var settleAnimator: ValueAnimator? = null
 
+    // ── 虚拟屏执行浮窗（参考 aura-notify CapsuleService 的侧边胶囊 / 边缘细条 / 预览面板）──────────
+    private var vdCapsuleView: ComposeView? = null
+    private var vdCapsuleParams: WindowManager.LayoutParams? = null
+    private val vdCapsuleState = mutableStateOf(VirtualDisplayCapsuleState.CAPSULE)
+    private val vdCapsuleRightEdge = mutableStateOf(true)
+    private var vdCapsuleTopPx: Int? = null
+    private var vdPanelPos: Point? = null
+    private var vdPanelWidthPx: Int = 0
+    private var vdPanelHeightPx: Int = 0
+
     fun attach() {
         AgentOverlayClearance.attach(clearanceHost)
     }
@@ -148,11 +160,264 @@ internal class AgentRuntimeOverlayHost(
         val wasActive = virtualDisplayState.value.active
         virtualDisplayState.value = snapshot
         if (wasActive != snapshot.active) {
-            if (!snapshot.active) VirtualDisplayController.setStageExpanded(false)
+            if (!snapshot.active) {
+                VirtualDisplayController.setStageExpanded(false)
+                removeVirtualDisplayCapsule()
+            } else {
+                showVirtualDisplayCapsule()
+            }
             updateCapsuleWindowBounds()
             return true
         }
         return false
+    }
+
+    // ── 虚拟屏执行浮窗（侧边胶囊 105×171dp / 边缘细条 / 可交互预览面板）────────────────────────
+
+    private fun vdCapsuleWindowSize(state: VirtualDisplayCapsuleState, wm: WindowManager): Pair<Int, Int> {
+        return when (state) {
+            VirtualDisplayCapsuleState.CAPSULE -> dpToPx(VD_CAPSULE_WIDTH_DP) to dpToPx(VD_CAPSULE_HEIGHT_DP)
+            VirtualDisplayCapsuleState.EDGE_TAB -> dpToPx(VD_TAB_WINDOW_WIDTH_DP) to dpToPx(VD_TAB_HEIGHT_DP)
+            VirtualDisplayCapsuleState.PANEL -> ensureVdPanelSize(wm)
+        }
+    }
+
+    /** 预览面板采用绝对像素尺寸：首次打开按屏幕取一次默认值，之后完全以用户拖拽结果为准。 */
+    private fun ensureVdPanelSize(wm: WindowManager): Pair<Int, Int> {
+        if (vdPanelWidthPx <= 0 || vdPanelHeightPx <= 0) {
+            val prefs = capsulePositionPrefs()
+            val savedW = prefs.getInt(KEY_VD_PANEL_W, 0)
+            val savedH = prefs.getInt(KEY_VD_PANEL_H, 0)
+            if (savedW > 0 && savedH > 0) {
+                vdPanelWidthPx = savedW
+                vdPanelHeightPx = savedH
+            } else {
+                val bounds = screenBoundsAndInsets(wm)
+                val landscape = bounds.widthHeightFirst > bounds.widthHeightSecond
+                val defaultW = (if (landscape) {
+                    bounds.widthHeightFirst * 0.42f
+                } else {
+                    bounds.widthHeightFirst * 0.62f
+                }).toInt().coerceAtLeast(1)
+                vdPanelWidthPx = defaultW
+                vdPanelHeightPx = (defaultW * (if (landscape) 0.5625f else 1.92f)).toInt().coerceAtLeast(1)
+            }
+        }
+        return vdPanelWidthPx to vdPanelHeightPx
+    }
+
+    /** 右下角拖拽调整预览面板大小：绝对像素尺寸，不设上下限。 */
+    private fun resizeVdPanel(dx: Float, dy: Float) {
+        if (vdCapsuleState.value != VirtualDisplayCapsuleState.PANEL) return
+        val wm = windowManager ?: return
+        val view = vdCapsuleView ?: return
+        val lp = vdCapsuleParams ?: return
+        vdPanelWidthPx = (lp.width + dx).toInt().coerceAtLeast(1)
+        vdPanelHeightPx = (lp.height + dy).toInt().coerceAtLeast(1)
+        lp.width = vdPanelWidthPx
+        lp.height = vdPanelHeightPx
+        runCatching { wm.updateViewLayout(view, lp) }
+    }
+
+    private fun finishVdPanelResize() {
+        if (vdCapsuleState.value == VirtualDisplayCapsuleState.PANEL) {
+            vdCapsuleParams?.let { vdPanelPos = Point(it.x, it.y) }
+        }
+        capsulePositionPrefs().edit()
+            .putInt(KEY_VD_PANEL_W, vdPanelWidthPx)
+            .putInt(KEY_VD_PANEL_H, vdPanelHeightPx)
+            .apply()
+    }
+
+    private fun showVirtualDisplayCapsule() {
+        if (vdCapsuleView != null) return
+        if (AgentAccessibilityService.current() == null && !Settings.canDrawOverlays(serviceContext)) return
+        val wm = overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+        windowManager = wm
+        vdCapsuleState.value = VirtualDisplayCapsuleState.CAPSULE
+        VirtualDisplayController.setStageExpanded(false)
+        val view = createOverlayComposeView {
+            val controlRunId = currentDisplayedRun()?.runId
+            VirtualDisplayFloatingCapsule(
+                state = state.value,
+                virtualDisplay = virtualDisplayState.value,
+                capsuleState = vdCapsuleState.value,
+                sidebarRight = vdCapsuleRightEdge.value,
+                onStateChange = ::setVdCapsuleState,
+                onPause = {
+                    VirtualDisplayController.setUserControlling(false)
+                    onPause(controlRunId)
+                },
+                onResume = {
+                    VirtualDisplayController.setUserControlling(false)
+                    onResume()
+                },
+                onStop = {
+                    onStop(controlRunId)
+                    // 用户从悬浮窗点停止：立即收起虚拟屏浮窗并释放虚拟屏，避免残留画面
+                    VirtualDisplayController.setStageExpanded(false)
+                    removeVirtualDisplayCapsule()
+                    runCatching { VirtualDisplayController.release(serviceContext) }
+                },
+                onOpenEta = { onOpenEtaFromResult(currentDisplayedRun()) },
+                onDragBy = ::dragVdCapsule,
+                onDragEnd = ::finishVdCapsuleDrag,
+                onResizeBy = ::resizeVdPanel,
+                onResizeEnd = ::finishVdPanelResize,
+                onTapCanvas = { nx, ny, longPress ->
+                    VirtualDisplayController.dispatchUserTapOnCanvas(nx, ny, longPress)
+                },
+            )
+        }
+        val bounds = screenBoundsAndInsets(wm)
+        val (w, h) = vdCapsuleWindowSize(VirtualDisplayCapsuleState.CAPSULE, wm)
+        val lp = WindowManager.LayoutParams(
+            w, h, overlayType(),
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            windowAnimations = 0
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            val top = (vdCapsuleTopPx ?: (bounds.topInset + dpToPx(160))).coerceIn(
+                bounds.topInset,
+                (bounds.widthHeightSecond - bounds.bottomInset - h).coerceAtLeast(bounds.topInset),
+            )
+            vdCapsuleTopPx = top
+            x = if (vdCapsuleRightEdge.value) bounds.widthHeightFirst - w else 0
+            y = top
+        }
+        runCatching { wm.addView(view, lp) }.onFailure { throwable ->
+            AndroidAgentLogger.warnThrottled("runtime_vd_capsule_add_view_failed") {
+                "Virtual display capsule addView failed: type=${throwable.safeLogType()}"
+            }
+            return
+        }
+        vdCapsuleView = view
+        vdCapsuleParams = lp
+    }
+
+    private fun removeVirtualDisplayCapsule() {
+        val view = vdCapsuleView
+        if (view != null) {
+            runCatching { windowManager?.removeView(view) }
+        }
+        vdCapsuleView = null
+        vdCapsuleParams = null
+        vdCapsuleState.value = VirtualDisplayCapsuleState.CAPSULE
+        VirtualDisplayController.setStageExpanded(false)
+    }
+
+    private fun setVdCapsuleState(next: VirtualDisplayCapsuleState) {
+        if (vdCapsuleView == null) return
+        val prev = vdCapsuleState.value
+        if (prev == next) return
+        val lp = vdCapsuleParams
+        if (prev == VirtualDisplayCapsuleState.CAPSULE && lp != null) {
+            // 记住胶囊顶部落点，从细条 / 面板回到胶囊时保持原位
+            vdCapsuleTopPx = lp.y
+        }
+        if (prev == VirtualDisplayCapsuleState.PANEL && lp != null) {
+            vdPanelPos = Point(lp.x, lp.y)
+        }
+        vdCapsuleState.value = next
+        // 预览面板展开时切到高帧率 + 高清预览帧（1600 高），收起后回到低功耗微缩画质
+        VirtualDisplayController.setStageExpanded(next == VirtualDisplayCapsuleState.PANEL)
+        applyVdCapsuleLayout()
+    }
+
+    private fun applyVdCapsuleLayout() {
+        val wm = windowManager ?: return
+        val view = vdCapsuleView ?: return
+        val lp = vdCapsuleParams ?: return
+        val bounds = screenBoundsAndInsets(wm)
+        val state = vdCapsuleState.value
+        val capsuleH = dpToPx(VD_CAPSULE_HEIGHT_DP)
+        val tabH = dpToPx(VD_TAB_HEIGHT_DP)
+        when (state) {
+            VirtualDisplayCapsuleState.CAPSULE -> {
+                val (w, h) = vdCapsuleWindowSize(state, wm)
+                lp.width = w
+                lp.height = h
+                val top = (vdCapsuleTopPx ?: (bounds.topInset + dpToPx(160))).coerceIn(
+                    bounds.topInset,
+                    (bounds.widthHeightSecond - bounds.bottomInset - capsuleH).coerceAtLeast(bounds.topInset),
+                )
+                vdCapsuleTopPx = top
+                lp.x = if (vdCapsuleRightEdge.value) bounds.widthHeightFirst - w else 0
+                lp.y = top
+            }
+            VirtualDisplayCapsuleState.EDGE_TAB -> {
+                val (w, h) = vdCapsuleWindowSize(state, wm)
+                lp.width = w
+                lp.height = h
+                val capsuleTop = (vdCapsuleTopPx ?: (bounds.topInset + dpToPx(160))).coerceIn(
+                    bounds.topInset,
+                    (bounds.widthHeightSecond - bounds.bottomInset - capsuleH).coerceAtLeast(bounds.topInset),
+                )
+                vdCapsuleTopPx = capsuleTop
+                lp.x = if (vdCapsuleRightEdge.value) bounds.widthHeightFirst - w else 0
+                // 细条高度为胶囊的 2/3，垂直居中于胶囊跨度
+                lp.y = capsuleTop + (capsuleH - tabH) / 2
+            }
+            VirtualDisplayCapsuleState.PANEL -> {
+                val (w, h) = vdCapsuleWindowSize(state, wm)
+                lp.width = w
+                lp.height = h
+                val saved = vdPanelPos
+                if (saved != null) {
+                    lp.x = saved.x
+                    lp.y = saved.y
+                } else {
+                    lp.x = bounds.widthHeightFirst - w - dpToPx(8)
+                    lp.y = bounds.topInset + dpToPx(120)
+                }
+            }
+        }
+        lp.x = lp.x.coerceIn(0, (bounds.widthHeightFirst - lp.width).coerceAtLeast(0))
+        lp.y = lp.y.coerceIn(
+            bounds.topInset,
+            (bounds.widthHeightSecond - bounds.bottomInset - lp.height).coerceAtLeast(bounds.topInset),
+        )
+        runCatching { wm.updateViewLayout(view, lp) }.onFailure { throwable ->
+            AndroidAgentLogger.warnThrottled("runtime_vd_capsule_layout_failed") {
+                "Virtual display capsule layout failed: type=${throwable.safeLogType()}"
+            }
+        }
+    }
+
+    private fun dragVdCapsule(dx: Float, dy: Float) {
+        val wm = windowManager ?: return
+        val view = vdCapsuleView ?: return
+        val lp = vdCapsuleParams ?: return
+        val bounds = screenBoundsAndInsets(wm)
+        lp.x = (lp.x + dx).toInt().coerceIn(0, (bounds.widthHeightFirst - lp.width).coerceAtLeast(0))
+        lp.y = (lp.y + dy).toInt().coerceIn(
+            bounds.topInset,
+            (bounds.widthHeightSecond - bounds.bottomInset - lp.height).coerceAtLeast(bounds.topInset),
+        )
+        runCatching { wm.updateViewLayout(view, lp) }
+    }
+
+    private fun finishVdCapsuleDrag() {
+        val wm = windowManager ?: return
+        val lp = vdCapsuleParams ?: return
+        val bounds = screenBoundsAndInsets(wm)
+        when (vdCapsuleState.value) {
+            VirtualDisplayCapsuleState.CAPSULE -> {
+                // 松手吸附到最近的屏幕边缘，并记住纵向落点
+                vdCapsuleRightEdge.value = lp.x + lp.width / 2 >= bounds.widthHeightFirst / 2
+                vdCapsuleTopPx = lp.y
+                applyVdCapsuleLayout()
+            }
+            VirtualDisplayCapsuleState.PANEL -> {
+                vdPanelPos = Point(lp.x, lp.y)
+            }
+            VirtualDisplayCapsuleState.EDGE_TAB -> Unit
+        }
     }
 
     fun resetExpansion() {
@@ -164,6 +429,12 @@ internal class AgentRuntimeOverlayHost(
     }
 
     fun showAmbient() {
+        // 屏幕顶部的胶囊悬浮窗已按需求取消：执行中的状态、暂停/查看/停止与输出内容
+        // 改由 AgentExecutionService 的 HyperOS 超级岛 / Live Update 执行通知承载。
+    }
+
+    @Suppress("unused")
+    private fun showLegacyCapsuleOverlay() {
         if (capsuleView != null) return
         // TYPE_ACCESSIBILITY_OVERLAY 免 SYSTEM_ALERT_WINDOW 权限；仅回退态（无障碍未启用）才需检查
         if (AgentAccessibilityService.current() == null && !Settings.canDrawOverlays(serviceContext)) return
@@ -321,6 +592,8 @@ internal class AgentRuntimeOverlayHost(
         glowView = null
         capsuleParams = null
         glowParams = null
+        // 虚拟屏执行浮窗只在虚拟屏仍处于活动态时保留（GUI 控制权短暂空档不将其移除）
+        if (!virtualDisplayState.value.active) removeVirtualDisplayCapsule()
     }
 
     fun removeAllWindows() {
@@ -334,6 +607,7 @@ internal class AgentRuntimeOverlayHost(
         resultCardView?.let { view -> runCatching { windowManager?.removeView(view) } }
         capsuleView?.let { view -> runCatching { windowManager?.removeView(view) } }
         glowView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        removeVirtualDisplayCapsule()
         resultCardView = null
         capsuleView = null
         glowView = null
@@ -1017,5 +1291,12 @@ internal class AgentRuntimeOverlayHost(
         /** 注入点击只是一个点，目标控件常贴着胶囊边缘，判定范围向外多留一点。 */
         const val CAPSULE_CLEARANCE_SLOP_DP = 8
         const val FALLBACK_SCREEN_CORNER_DP = 28
+        // 虚拟屏执行浮窗尺寸（对齐 aura-notify CapsuleService）
+        const val VD_CAPSULE_WIDTH_DP = 105
+        const val VD_CAPSULE_HEIGHT_DP = 156
+        const val VD_TAB_WINDOW_WIDTH_DP = 22
+        const val VD_TAB_HEIGHT_DP = 104
+        const val KEY_VD_PANEL_W = "vd_panel_w"
+        const val KEY_VD_PANEL_H = "vd_panel_h"
     }
 }

@@ -854,6 +854,7 @@ private fun SettingsPageContent(
     val thinkingTitle = stringResource(R.string.ui_deep_thinking_enabled_by_default_c032d6)
     val autoCompactionTitle = stringResource(R.string.settings_auto_compaction)
     val conversationTitleSettingsTitle = stringResource(R.string.conversation_title_settings_title)
+    val armorSettingsTitle = stringResource(R.string.route_armor_prompt)
     val memoryTitle = stringResource(R.string.ui_memory_b55ff5)
     val skillsTitle = stringResource(R.string.route_skills)
     val pluginsTitle = stringResource(R.string.route_plugins)
@@ -865,6 +866,8 @@ private fun SettingsPageContent(
     val webToolsTitle = stringResource(R.string.web_tools_settings_title)
     val imageGenTitle = stringResource(R.string.image_gen_settings_title)
     val virtualDisplayTitle = stringResource(R.string.settings_virtual_display_title)
+    val runtimeInspectTitle = stringResource(R.string.settings_runtime_inspect_title)
+    val runtimeInspectSummary = stringResource(R.string.settings_runtime_inspect_summary)
     val linuxEnvTitle = stringResource(R.string.ui_linux_tool_environment_314d22)
     val appearanceTitle = stringResource(R.string.appearance_title)
     val speechTitle = stringResource(R.string.speech_settings_title)
@@ -992,6 +995,13 @@ private fun SettingsPageContent(
                             onClick = { onNavigate(AppRoute.ConversationTitleSettings) },
                         )
                     },
+                    SettingsRowSpec(listOf(armorSettingsTitle)) {
+                        ArrowPreference(
+                            title = armorSettingsTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.Security) },
+                            onClick = { onNavigate(AppRoute.ArmorSettings) },
+                        )
+                    },
                     SettingsRowSpec(listOf(memoryTitle)) {
                         ArrowPreference(
                             title = memoryTitle,
@@ -1085,6 +1095,17 @@ private fun SettingsPageContent(
                             title = virtualDisplayTitle,
                             key = Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED,
                             icon = Icons.Rounded.PictureInPictureAlt,
+                            history = enhancementHistory,
+                        )
+                    },
+                    SettingsRowSpec(listOf(runtimeInspectTitle, runtimeInspectSummary)) {
+                        SwitchPref(
+                            context = context,
+                            prefs = agentPrefs,
+                            title = runtimeInspectTitle,
+                            summary = runtimeInspectSummary,
+                            key = Prefs.Keys.AGENT_RUNTIME_INSPECT,
+                            icon = Icons.Rounded.Security,
                             history = enhancementHistory,
                         )
                     },

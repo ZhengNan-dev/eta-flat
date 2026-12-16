@@ -1,5 +1,8 @@
 package io.github.mangi.eta.agent.model
 
+import io.github.mangi.eta.agent.armor.ArmorConfig
+import io.github.mangi.eta.agent.armor.ArmorDiagnostics
+import io.github.mangi.eta.agent.armor.ArmorEngine
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
@@ -31,7 +34,15 @@ internal object AgentPromptBuilder {
             roleplayContext,
             executionContext,
             extraSystemContext,
+            armorPrompt = prompt,
         )
+        if (ArmorConfig.effectivelyEnabled()) {
+            ArmorDiagnostics.dumpSystem(
+                (0 until messages.length()).mapNotNull { index ->
+                    messages.optJSONObject(index)?.takeIf { it.optString("role") == "system" }?.optString("content")
+                },
+            )
+        }
         history.forEach { item ->
             runCatching { AgentConversationCodec.toJsonObject(item) }.getOrNull()?.let(messages::put)
         }
@@ -52,8 +63,12 @@ internal object AgentPromptBuilder {
         roleplayContext: RoleplayRunContext? = null,
         executionContext: TerminalExecutionContext? = null,
         extraSystemContext: String = "",
+        armorPrompt: String = "",
     ): JSONArray {
         val messages = JSONArray()
+        // 破甲：第 0 帧（常驻）放在最前，先于任何自定义与内置提示
+        val armorFrames = ArmorEngine.framesFor(armorPrompt)
+        armorFrames.getOrNull(0)?.let { messages.put(systemMessage(it)) }
         if (roleplayContext == null && config.systemPrompt.isNotBlank()) {
             messages.put(systemMessage(config.systemPrompt))
         }
@@ -199,6 +214,8 @@ internal object AgentPromptBuilder {
         roleplayContext?.personaMessage()?.let(messages::put)
         buildMemorySystemMessage(memoryContext, writable = roleplayContext == null)?.let(messages::put)
         buildSkillSystemMessage(skillContext)?.let(messages::put)
+        // 破甲：第 1 帧（净室）只在触发词命中轮出现，后置在 skills 索引之后、额外上下文之前，避免被索引文本稀释
+        armorFrames.getOrNull(1)?.let { messages.put(systemMessage(it)) }
         if (extraSystemContext.isNotBlank()) {
             messages.put(systemMessage(extraSystemContext))
         }

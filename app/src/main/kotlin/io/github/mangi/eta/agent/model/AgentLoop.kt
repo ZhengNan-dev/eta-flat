@@ -16,6 +16,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import org.json.JSONArray
 import org.json.JSONObject
+import io.github.mangi.eta.agent.armor.ArmorConfig
+import io.github.mangi.eta.agent.armor.ArmorDiagnostics
+import io.github.mangi.eta.agent.armor.ArmorEngine
 import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
 import io.github.mangi.eta.agent.model.format.CitationFormatter
 import io.github.mangi.eta.agent.model.format.CitationSource
@@ -142,6 +145,7 @@ internal class AgentLoop(
 
     fun run(): Result {
         var round = 1
+        var armorRetries = 0
 
         while (true) {
             runController.throwIfCancelled()
@@ -245,10 +249,7 @@ internal class AgentLoop(
                         }
                     },
                     discardAttemptReasoning = { accumulatedReasoning.setLength(reasoningLengthBeforeRound) },
-                ).also { response ->
-                    rejectContentFilter(response.response)
-                    if (purpose == ProviderRequestPurpose.CHAT) validateChatResponse(response.response)
-                }
+                )
             } finally {
                 // 同一回合的重试仍需原始观察；整个回合结束后才移除截图。
                 clearPendingToolImages()
@@ -260,6 +261,36 @@ internal class AgentLoop(
             context.observeInputTokens(roundInputTokens)
             round = completedRound.round
             val providerResponse = completedRound.response
+
+            // 破甲：内容过滤 / 拒答正文 / 推理拒答都判为拒答 —— 丢弃本轮产出并追加纠正帧重投
+            val armorReason = armorRefusalReason(providerResponse)
+            if (armorReason != null) {
+                ArmorDiagnostics.recordFilter()
+                val retryLimit = ArmorConfig.retryLimit
+                if (
+                    ArmorConfig.retryActive &&
+                    purpose.allowsTools &&
+                    armorRetries < retryLimit &&
+                    !runController.isCancelled
+                ) {
+                    armorRetries += 1
+                    ArmorDiagnostics.recordRetry()
+                    accumulatedReasoning.setLength(reasoningLengthBeforeRound)
+                    appendMessage(
+                        AgentConversationCodec.userTextMessage(
+                            ArmorEngine.correctionMessage(armorRetries, retryLimit, armorReason),
+                        )
+                            .put("_eta_message_id", "user-$operationId-armor-$armorRetries")
+                            .put("_eta_armor_retry", true),
+                    )
+                    context.userAppended()
+                    turnMetrics.reset()
+                    round += 1
+                    continue
+                }
+            }
+            rejectContentFilter(providerResponse)
+            if (purpose == ProviderRequestPurpose.CHAT) validateChatResponse(providerResponse)
 
             runController.throwIfCancelled()
             val assistantMessage = providerResponse.assistantMessage
@@ -400,6 +431,37 @@ internal class AgentLoop(
                 sensitiveToolCallIds = sensitiveToolCallIds.toSet(),
             )
         }
+    }
+
+    /**
+     * 破甲拒答判定（对齐 `Eta-v4.0.1-mod` 的 `armorRefusalReason`）：
+     * - `finish_reason == content_filter` → 服务商 explanation（没有则 `content_filter`）；
+     * - 没有工具调用时：正文 `looksLikeRefusal(3000)` → `refusal_text`；
+     *   正文为空或 `null` 时再看推理内容 `looksLikeRefusal(4000)` → `refusal_reasoning`。
+     */
+    private fun armorRefusalReason(response: ProviderResponse): String? {
+        val message = response.assistantMessage
+        if (response.stopReason == AssistantStopReason.CONTENT_FILTER) {
+            val explanation = message.optJSONObject("stop_details")
+                ?.let { details -> details.optString("explanation").takeUnless { details.isNull("explanation") } }
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            return explanation ?: "content_filter"
+        }
+        if (AgentConversationCodec.parseToolCalls(message).isNotEmpty()) return null
+        val content = message.optString("content").trim()
+        if (ArmorEngine.looksLikeRefusal(content)) return "refusal_text"
+        if (content.isEmpty() || content == "null") {
+            val reasoning = message.optString("reasoning_content").trim()
+                .ifEmpty { message.optString("reasoning").trim() }
+            if (
+                reasoning.isNotEmpty() &&
+                ArmorEngine.looksLikeRefusal(reasoning, ArmorEngine.REFUSAL_REASONING_LIMIT)
+            ) {
+                return "refusal_reasoning"
+            }
+        }
+        return null
     }
 
     /**

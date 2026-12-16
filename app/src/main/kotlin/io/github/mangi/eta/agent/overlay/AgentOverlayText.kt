@@ -89,6 +89,7 @@ internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "update_task_list" -> R.string.tool_update_task_list
     "ask_user_question" -> R.string.tool_ask_user_question
     "terminal" -> R.string.tool_terminal
+    "runtime_inspect" -> R.string.tool_runtime_inspect_name
     "terminal_job" -> R.string.tool_terminal_job
     "terminal_daemon" -> R.string.tool_terminal_daemon
     "run_command" -> R.string.tool_run_command

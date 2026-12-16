@@ -103,10 +103,13 @@ internal class AgentExecutionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
         ensureForeground(force = true)
-        if (intent?.action == ACTION_STOP) {
-            stopTasks()
-        } else {
-            refreshNotification()
+        when (intent?.action) {
+            ACTION_STOP -> stopTasks()
+            ACTION_TOGGLE_PAUSE -> {
+                AgentRuntimeService.togglePauseFromNotification()
+                refreshNotification()
+            }
+            else -> refreshNotification()
         }
         return START_NOT_STICKY
     }
@@ -175,8 +178,16 @@ internal class AgentExecutionService : Service() {
             this, 1, Intent(this, AgentExecutionService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val togglePause = PendingIntent.getService(
+            this, 3, Intent(this, AgentExecutionService::class.java).setAction(ACTION_TOGGLE_PAUSE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val taskCount = if (activeRunCount > 0) activeRunCount else leases.count()
-        val content = ExecutionNotificationContent.of(resources, status, taskCount, currentTaskTitle, backgroundCommandLabels)
+        val content = ExecutionNotificationContent.of(
+            resources, status, taskCount, currentTaskTitle, backgroundCommandLabels,
+            outputText = currentOutputText,
+            paused = currentPaused,
+        )
         val tap = if (content.kind == ExecutionNotificationContent.Kind.BACKGROUND_COMMANDS) {
             PendingIntent.getActivity(
                 this, 2,
@@ -207,7 +218,11 @@ internal class AgentExecutionService : Service() {
 
         when (content.kind) {
             ExecutionNotificationContent.Kind.AGENT_RUN -> {
+                val pauseLabel = getString(
+                    if (content.paused) R.string.execution_action_resume else R.string.execution_action_pause,
+                )
                 builder
+                    .addAction(0, pauseLabel, togglePause)
                     .addAction(0, getString(R.string.execution_action_open), open)
                     .addAction(0, getString(R.string.execution_action_stop), stop)
                 if (startedAtSnapshot > 0L) {
@@ -221,12 +236,22 @@ internal class AgentExecutionService : Service() {
             ExecutionNotificationContent.Kind.TASKS -> builder.addAction(0, getString(R.string.execution_stop), stop)
         }
 
-        // 只有 Agent run 在跑、且当前未由 GUI 悬浮窗接管顶部视觉位时才申请提升为 Live Update；
-        // GUI 运行或虚拟屏微缩镜显示期间退回普通前台通知，避免顶部同时出现两个胶囊冲突。
-        // 不设置 Style：标准模板满足提升条件，标题、正文、胶囊与计时器由各 ROM 按字段自行取用。
+        // 顶部胶囊已取消：Agent run 在跑时直接把执行通知提升为 Live Update，
+        // 并附加 HyperOS 超级岛参数（参考 aura-notify 的 focusParam 模板）；标题、正文、胶囊与计时器
+        // 由各 ROM 按字段自行取用，不设置 Style 也能满足提升条件。
         val chipText = content.chipText
         if (chipText != null && !suppressLiveUpdate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             builder.setShortCriticalText(chipText).setRequestPromotedOngoing(true)
+            if (content.kind == ExecutionNotificationContent.Kind.AGENT_RUN) {
+                HyperOsIslandNotification.attach(
+                    context = this,
+                    builder = builder,
+                    iconRes = R.drawable.ic_notification,
+                    title = if (lockScreenRedacted) content.publicTitle else content.title,
+                    content = if (lockScreenRedacted) content.publicText else content.text,
+                    chip = chipText,
+                )
+            }
         }
         return builder.setPublicVersion(publicBuilder.build()).build()
     }
@@ -235,6 +260,7 @@ internal class AgentExecutionService : Service() {
         private const val CHANNEL = "eta_execution"
         private const val NOTIFICATION_ID = 1107
         private const val ACTION_STOP = "io.github.mangi.eta.action.STOP_USER_EXECUTION"
+        private const val ACTION_TOGGLE_PAUSE = "io.github.mangi.eta.action.TOGGLE_PAUSE_USER_EXECUTION"
         private const val BRAND_COLOR = 0xFF4285F4.toInt()
         private val leases = ExecutionLeaseRegistry()
         private val ownerSequence = AtomicLong()
@@ -247,6 +273,8 @@ internal class AgentExecutionService : Service() {
         private var currentArchivedKey: String = ""
         private var currentStartedAtEpochMs: Long = 0L
         private var currentTaskTitle: String = ""
+        private var currentOutputText: String = ""
+        private var currentPaused: Boolean = false
         private var backgroundCommandLabels: List<String> = emptyList()
         private var suppressLiveUpdate: Boolean = false
         private var publishedSignature: String? = null
@@ -264,6 +292,8 @@ internal class AgentExecutionService : Service() {
             archivedKey: String = "",
             startedAtEpochMs: Long = 0L,
             taskTitle: String = "",
+            outputText: String = "",
+            paused: Boolean = false,
             suppressLiveUpdate: Boolean = false,
         ) {
             mainHandler.post {
@@ -274,9 +304,15 @@ internal class AgentExecutionService : Service() {
                 currentArchivedKey = archivedKey
                 currentStartedAtEpochMs = startedAtEpochMs
                 currentTaskTitle = taskTitle
+                currentOutputText = outputText
+                currentPaused = paused
                 this.suppressLiveUpdate = suppressLiveUpdate
                 val count = if (activeRunCount > 0) activeRunCount else leases.count()
-                val content = ExecutionNotificationContent.of(context.resources, status, count, taskTitle, backgroundCommandLabels)
+                val content = ExecutionNotificationContent.of(
+                    context.resources, status, count, taskTitle, backgroundCommandLabels,
+                    outputText = outputText,
+                    paused = paused,
+                )
                 val signature = listOf(
                     content, conversationId, archivedSource, archivedKey, startedAtEpochMs, suppressLiveUpdate,
                 ).joinToString("|")

@@ -134,7 +134,8 @@ class AgentRuntimeScreenOnTest {
             val guiControl = guiCoordinator.openRun(guiRun.runId, guiRun.session.controller)
             guiControl.withAction { }
             service.assertExecutionStatus(AgentOverlayStatus.GeneratingAnswer, 2)
-            assertTrue(executionSuppressed())
+            // 顶部胶囊已取消：GUI 操作期间同样由 Live Update / HyperOS 超级岛承载进度与控制。
+            assertFalse(executionSuppressed())
             assertEquals(guiRun.runId, guiCoordinator.state.value.ownerRunId)
             assertTrue(AgentRuntimeService.keepScreenOn.value)
             assertTrue(wakeLock.isHeld)
@@ -254,13 +255,14 @@ class AgentRuntimeScreenOnTest {
             guiControl = guiCoordinator.openRun(guiRun.runId, guiRun.session.controller)
             guiControl.withAction { }
             service.assertExecutionStatus(AgentOverlayStatus.GeneratingAnswer, 1)
-            assertTrue(executionSuppressed())
+            // 顶部胶囊已取消：GUI 操作与释放控制权后都由超级岛承载，直到目标 run 进入收尾提交。
+            assertFalse(executionSuppressed())
 
             // 模拟模型在最终回复前主动调用 release_gui，或 finally 在 session.complete 之前释放控制权
             guiControl.release()
             shadowOf(Looper.getMainLooper()).idle()
             service.assertExecutionStatus(AgentOverlayStatus.GeneratingAnswer, 1)
-            assertTrue(executionSuppressed())
+            assertFalse(executionSuppressed())
 
             guiRun.markFinalizing()
             service.assertExecutionStatus(AgentOverlayStatus.GeneratingAnswer, 1)
@@ -291,7 +293,7 @@ class AgentRuntimeScreenOnTest {
             guiControl = guiCoordinator.openRun(guiRun.runId, guiRun.session.controller)
             guiControl.withAction { }
             service.assertExecutionStatus(AgentOverlayStatus.GeneratingAnswer, 2)
-            assertTrue(executionSuppressed())
+            assertFalse(executionSuppressed())
 
             guiControl.release()
             shadowOf(Looper.getMainLooper()).idle()

@@ -167,6 +167,7 @@ internal object AgentModelClient {
             roleplayContext,
             executionContext,
             extraSystemContext,
+            armorPrompt = prompt,
         ).length()
         fun toolsFor(capabilities: AgentToolCapabilities): JSONArray {
             if (rewriteReply) return JSONArray()
@@ -180,6 +181,7 @@ internal object AgentModelClient {
                 skillGitHubInstall = true,
                 memoryTools = memoryContext.enabled,
                 memoryWritable = roleplayContext == null,
+                runtimeInspect = Prefs.isEnabled(Prefs.Keys.AGENT_RUNTIME_INSPECT),
                 capabilities = capabilities,
                 localWebSearch = !config.usesHostedWebSearch,
                 disabledTools = Prefs.disabledTools(),
@@ -213,6 +215,7 @@ internal object AgentModelClient {
                     roleplayContext,
                     executionContext,
                     extraSystemContext,
+                    armorPrompt = prompt,
                 )
                 for (index in 0 until systemMessages.length()) {
                     messages.put(index, systemMessages.getJSONObject(index))

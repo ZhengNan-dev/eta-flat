@@ -103,6 +103,7 @@ class AgentExecutionServiceTest {
             assertEquals(context.getString(R.string.execution_chip_running), notification.extras.getString("android.shortCriticalText"))
             assertEquals(
                 listOf(
+                    context.getString(R.string.execution_action_pause),
                     context.getString(R.string.execution_action_open),
                     context.getString(R.string.execution_action_stop),
                 ),

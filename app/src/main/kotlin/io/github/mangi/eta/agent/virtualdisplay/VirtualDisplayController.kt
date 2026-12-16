@@ -663,7 +663,8 @@ internal object VirtualDisplayController {
     }
 
     private fun createUiPreviewBitmap(source: Bitmap): Bitmap {
-        val maxTargetHeight = if (highFrequencyPreview) 1080 else 480
+        // 展开预览面板时提高到 1600 高（接近物理分辨率），避免在面板里被放大后发糊
+        val maxTargetHeight = if (highFrequencyPreview) 1600 else 480
         if (source.height <= maxTargetHeight) {
             return source.copy(Bitmap.Config.ARGB_8888, false)
         }
