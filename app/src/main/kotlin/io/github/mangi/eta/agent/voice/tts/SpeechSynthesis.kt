@@ -6,6 +6,7 @@ import io.github.mangi.eta.data.model.SpeechCredentials
 import io.github.mangi.eta.data.model.SpeechSettings
 import io.github.mangi.eta.data.model.TtsProvider
 import java.util.Base64
+import java.util.UUID
 import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -33,11 +34,15 @@ internal suspend fun synthesizeSpeech(settings: SpeechSettings, credentials: Spe
         TtsProvider.QWEN, TtsProvider.DOUBAO -> Unit
     }
     val qwen = settings.tts == TtsProvider.QWEN
+    val doubaoV3 = settings.tts == TtsProvider.DOUBAO &&
+        settings.doubaoTts.resourceId.trim() == DOUBAO_TTS_V3_RESOURCE_ID
     val request = if (qwen) {
         SpeechHttp.jsonRequest(speechBaseUrl(settings.qwenTts.endpoint()) + "/api/v1/services/aigc/multimodal-generation/generation",
             credentials.qwenTts, JSONObject().put("model", "qwen3-tts-flash")
                 .put("input", JSONObject().put("text", text).put("voice", settings.qwenVoice).put("language_type", "Auto")))
             .header("X-DashScope-SSE", "enable").build()
+    } else if (doubaoV3) {
+        doubaoV3Request(settings, credentials, text)
     } else {
         Request.Builder().url(speechBaseUrl(settings.doubaoTts.baseUrl) + "/api/v3/tts/unidirectional")
             .doubaoHeaders(settings.doubaoTts, credentials.doubaoTts, "seed-tts-2.0")
@@ -46,7 +51,7 @@ internal suspend fun synthesizeSpeech(settings: SpeechSettings, credentials: Spe
                 .toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
     }
     SpeechHttp.read(request) { response ->
-        val decoder = SpeechAudioStreamDecoder(qwen, onAudio)
+        val decoder = SpeechAudioStreamDecoder(qwen, onAudio, doubaoV3)
         val source = response.body.source()
         while (!source.exhausted() && !decoder.finished) {
             val line = try { source.readUtf8LineStrict(SpeechHttp.MAX_JSON_BYTES) } catch (error: java.io.EOFException) {
@@ -65,7 +70,11 @@ internal suspend fun synthesizeSpeech(settings: SpeechSettings, credentials: Spe
 }
 
 /** SSE 事件边界与 HTTP chunk 边界无关；豆包则每行一个 JSON 对象。 */
-internal class SpeechAudioStreamDecoder(private val qwen: Boolean, onAudio: (ByteArray) -> Unit) {
+internal class SpeechAudioStreamDecoder(
+    private val qwen: Boolean,
+    onAudio: (ByteArray) -> Unit,
+    private val doubaoV3: Boolean = false,
+) {
     private val sse = SpeechSseDecoder { _, value -> payload(value) }
     private val audio = SpeechSegmentAudio(onAudio)
     var finished = false
@@ -93,6 +102,23 @@ internal class SpeechAudioStreamDecoder(private val qwen: Boolean, onAudio: (Byt
             val output = message.getJSONObject("output")
             encoded = output.optJSONObject("audio")?.optString("data").orEmpty()
             finished = output.optString("finish_reason") == "stop"
+        } else if (doubaoV3) {
+            // 3.0 是 JSONL 事件流：ready / audio / final / error。
+            when (message.optString("event")) {
+                "audio" -> encoded = message.optString("audio")
+                "final" -> {
+                    finished = true
+                    return
+                }
+                "error" -> throw SpeechFailure(
+                    SpeechErrorCode.SERVER,
+                    AppStrings.get(
+                        R.string.voice_i18n_doubao_tts_stream_failed,
+                        "豆包语音合成失败，请检查音色和服务配置",
+                    ),
+                )
+                else -> return
+            }
         } else {
             when (message.getInt("code")) {
                 0 -> Unit
@@ -117,4 +143,30 @@ internal class SpeechAudioStreamDecoder(private val qwen: Boolean, onAudio: (Byt
         if (qwen && !finished) sse.end()
         audio.end(finished)
     }
+}
+
+/** 豆包语音合成 3.0 在设置里的资源 ID 标记；填了它就改走 3.0 的 HTTP 单向流式接口。 */
+internal const val DOUBAO_TTS_V3_RESOURCE_ID = "seed-tts-3.0"
+
+/**
+ * 豆包语音合成 3.0（HTTP 单向流式）请求：
+ * - 地址 `{base}/api/v3/text-to-speech/{voice}/streaming`，老域名自动换到 voice.cn-beijing.volces.com；
+ * - 头只有 `X-Api-Key` 与 `X-Request-Id`（没有 2.0 的 X-Api-Resource-Id / X-Api-Connect-Id）；
+ * - body 是顶层 `text` / `model_id=doubao-seed-tts-3.0` / `language_code` / `output_format`；
+ * - 响应是 JSONL：`{"event":"ready"}`、`{"event":"audio","audio":"<base64>"}`、`{"event":"final"}`、`{"event":"error"}`。
+ */
+private fun doubaoV3Request(settings: SpeechSettings, credentials: SpeechCredentials, text: String): Request {
+    val base = speechBaseUrl(settings.doubaoTts.baseUrl)
+        .replace("openspeech.bytedance.com", "voice.cn-beijing.volces.com")
+    val voice = settings.doubaoVoice.trim()
+    return Request.Builder().url("$base/api/v3/text-to-speech/$voice/streaming")
+        .header("X-Api-Key", credentials.doubaoTts.trim())
+        .header("X-Request-Id", UUID.randomUUID().toString())
+        .post(JSONObject()
+            .put("text", text)
+            .put("model_id", "doubao-seed-tts-3.0")
+            .put("language_code", "zh")
+            .put("output_format", JSONObject().put("format", "pcm").put("sample_rate", 24000))
+            .toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+        .build()
 }
