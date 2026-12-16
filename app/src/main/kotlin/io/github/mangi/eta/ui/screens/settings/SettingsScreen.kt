@@ -1108,7 +1108,7 @@ private fun SettingsPageContent(
                             icon = Icons.Rounded.Security,
                             history = enhancementHistory,
                         )
-                    }
+                    },
                     SettingsRowSpec(listOf(linuxEnvTitle)) {
                         ArrowPreference(
                             title = linuxEnvTitle,
