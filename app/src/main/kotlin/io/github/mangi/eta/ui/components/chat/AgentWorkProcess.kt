@@ -135,7 +135,9 @@ internal fun AgentWorkProcess(
             modifier
                 .fillMaxWidth()
                 .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 0.dp)
-                .clip(topJoinedShape)
+                // 不 clip：非均匀圆角 shape 的 clip 在极高容器上会触发 Compose 1.7 的命中测试 bug
+                // （issuetracker 372358960），长思考展开后卡片下部的点击全部失效。
+                // 背景仍按 topJoinedShape 绘制，内容本来就在 padding 内，观感不变。
                 .background(cardSurface, topJoinedShape)
                 .drawBehind {
                     val r = 18.dp.toPx()
