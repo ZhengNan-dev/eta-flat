@@ -1,0 +1,11 @@
+{
+  "version": "4.7.2",
+  "versionCode": 2026122003,
+  "publishedAt": "2026-12-20",
+  "changelog": "1. 【新增】自定义执行轮数预算：支持轻量 / 标准 / 重度工程预设与自定义上限（普通 6–120 轮、编排执行层 8–150 轮、单轮派发 1–20 次）\n2. 【优化】软提醒按约 65% 自动推导，并同步生效于主会话、普通子代理与双阶段编排全链路\n3. 【安全】无论轮数设置多高，连续 3 轮失败 / 连续 2 轮超时 / 重复失败 2 次仍强制暂停，防止异常死循环消耗额度（EtaDatabase 维持 v35 无损覆盖升级）",
+  "quarkUrl": "https://pan.quark.cn/s/402523643d68",
+  "quarkPasscode": "",
+  "baiduUrl": "https://pan.baidu.com/s/1zrte_j3EfO3IE7GxD2kMuQ?pwd=af50",
+  "baiduPasscode": "af50",
+  "homepage": "https://github.com/ZhengNan-dev/eta-flat/blob/release-meta/CHANGELOG.md"
+}
