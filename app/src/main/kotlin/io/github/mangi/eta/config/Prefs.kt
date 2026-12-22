@@ -62,6 +62,8 @@ internal object Prefs {
         const val AGENT_CONVERSATION_ORCHESTRATOR_JSON = "agent_conversation_orchestrator_json"
         const val AGENT_RUNTIME_CONFIG_JSON = "agent_runtime_config_json"
         const val AGENT_DISABLED_TOOLS_JSON = "agent_disabled_tools_json"
+        const val AGENT_PURGE_ENABLED = "agent_purge_enabled"
+        const val AGENT_PURGE_GROUP_PREFIX = "agent_purge_group_"
 
         /** 全部布尔开关及其默认值。 */
         val BOOLEAN_DEFAULTS: Map<String, Boolean> = mapOf(
@@ -84,6 +86,7 @@ internal object Prefs {
             AGENT_APP_INSPECT_ADVANCED_RISK_ACCEPTED to false,
             AGENT_APP_INSPECT_ALLOW_SECURE_WINDOW to false,
             AGENT_APP_INSPECT_REDACT_SENSITIVE_FIELDS to true,
+            AGENT_PURGE_ENABLED to false,
         )
 
         /** 由 Eta Runtime 最终裁决、不要求 Xposed 框架在线的开关。 */
@@ -103,6 +106,7 @@ internal object Prefs {
             AGENT_APP_INSPECT_ADVANCED_RISK_ACCEPTED,
             AGENT_APP_INSPECT_ALLOW_SECURE_WINDOW,
             AGENT_APP_INSPECT_REDACT_SENSITIVE_FIELDS,
+            AGENT_PURGE_ENABLED,
         )
 
         val LOCAL_AGENT_STRING_DEFAULTS: Map<String, String> = mapOf(
