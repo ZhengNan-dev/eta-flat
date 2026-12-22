@@ -32,11 +32,11 @@ class BrowserAddressTargetTest {
     }
 
     @Test
-    fun searchTermsAreEncodedAsOneGoogleQuery() {
+    fun searchTermsAreEncodedAsOneBingQuery() {
         for (query in listOf("天气", "Kotlin 协程", "C++ & Compose #1", "site:github.com Eta")) {
             val target = Uri.parse(resolveBrowserAddress(" $query "))
             assertEquals("https", target.scheme)
-            assertEquals("www.google.com", target.host)
+            assertEquals("cn.bing.com", target.host)
             assertEquals("/search", target.path)
             assertEquals(setOf("q"), target.queryParameterNames)
             assertEquals(query, target.getQueryParameter("q"))
