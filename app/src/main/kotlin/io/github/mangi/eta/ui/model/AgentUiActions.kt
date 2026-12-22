@@ -45,6 +45,7 @@ sealed interface AgentHomeAction {
 
 sealed interface PermissionHealthAction {
     data class OpenItemAction(val itemId: String) : PermissionHealthAction
+    data object RootGrantAll : PermissionHealthAction
     data object NavigateBack : PermissionHealthAction
 }
 
