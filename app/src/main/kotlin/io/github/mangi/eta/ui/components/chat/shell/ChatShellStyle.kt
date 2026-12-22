@@ -18,7 +18,7 @@ internal enum class ChatShellMode {
     MiuixGlass,
 }
 
-internal val LocalChatShellMode = staticCompositionLocalOf { ChatShellMode.FlatMinimal }
+internal val LocalChatShellMode = staticCompositionLocalOf { ChatShellMode.MiuixGlass }
 
 @Immutable
 internal data class FlatChatPalette(
@@ -47,8 +47,8 @@ internal fun rememberFlatChatPalette(): FlatChatPalette {
         FlatChatPalette(
             isDark = isDark,
             pageBackground = if (pureBlack) Color.Black else colors.background,
-            surfaceElevated = colors.surfaceContainerHigh,
-            surfaceMuted = colors.surfaceContainer,
+            surfaceElevated = colors.surfaceContainerHigh.copy(alpha = if (isDark) 0.82f else 0.88f),
+            surfaceMuted = colors.surfaceContainer.copy(alpha = if (isDark) 0.72f else 0.80f),
             borderSubtle = colors.outline.copy(alpha = if (isDark) 0.35f else 0.45f),
             shadowColor = Color.Black.copy(alpha = if (isDark) 0.42f else 0.10f),
             textPrimary = colors.onSurface,
