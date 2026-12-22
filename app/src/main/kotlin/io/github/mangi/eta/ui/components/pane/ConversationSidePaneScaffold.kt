@@ -53,6 +53,8 @@ import io.github.mangi.eta.ui.model.ConversationSummaryUi
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.mangi.eta.ui.components.captureGlassBackdrop
+import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import io.github.mangi.eta.ui.components.TopLayerHost
 import io.github.mangi.eta.ui.components.TopLayerState
 import androidx.compose.runtime.getValue
@@ -152,6 +154,8 @@ fun ConversationSidePaneScaffold(
             }
         }
         val panelListState = rememberLazyListState()
+        // 侧栏毛玻璃采样聊天页（兄弟层，不自采样）；仅展开时录制省内存。
+        val paneGlassBackdrop = rememberGlassBackdrop(MiuixTheme.colorScheme.background)
         val scope = rememberCoroutineScope()
         val focusManager = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
@@ -261,6 +265,7 @@ fun ConversationSidePaneScaffold(
                         onOpenScheduledTasks = onOpenScheduledTasks,
                         onOpenCharacters = onOpenCharacters,
                         onOpenPermissions = onOpenPermissions,
+                        backdrop = paneGlassBackdrop,
                         modifier = Modifier
                             .focusProperties { onEnter = { if (!isRevealed) cancelFocusChange() } }
                             .focusGroup()
@@ -277,6 +282,7 @@ fun ConversationSidePaneScaffold(
                     ) {
                         Box(
                             modifier = Modifier
+                                .captureGlassBackdrop(if (isRevealed) paneGlassBackdrop else null)
                                 .focusProperties {
                                     onEnter = { if (isRevealed) cancelFocusChange() }
                                 }

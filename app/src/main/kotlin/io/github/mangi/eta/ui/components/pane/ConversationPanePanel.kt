@@ -115,7 +115,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import io.github.mangi.eta.ui.components.CharacterAvatar
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.TopLayer
-import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
+import top.yukonga.miuix.kmp.blur.Backdrop
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.chatBubbleGlass
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
@@ -165,6 +165,7 @@ internal fun ConversationPanePanel(
     onOpenScheduledTasks: () -> Unit = {},
     onOpenCharacters: () -> Unit,
     onOpenPermissions: () -> Unit,
+    backdrop: Backdrop? = null,
     modifier: Modifier = Modifier,
 ) {
     // state.conversations 已由 AgentAppState 按标题、预览与消息内容过滤。
@@ -247,11 +248,12 @@ internal fun ConversationPanePanel(
             .width(width)
             .fillMaxHeight()
             .chatBubbleGlass(
-                backdrop = LocalChatWallpaperBackdrop.current,
+                backdrop = backdrop,
                 cornerRadius = 28.dp,
                 isDark = containerColor.luminance() < 0.5f,
-                tintColor = containerColor.copy(alpha = 0.62f),
+                tintColor = containerColor.copy(alpha = 0.85f),
                 shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+                tintOverlayFraction = 0.85f,
             ),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {

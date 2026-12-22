@@ -63,6 +63,7 @@ internal fun Modifier.chatBubbleGlass(
     isDark: Boolean,
     tintColor: Color,
     shape: Shape,
+    tintOverlayFraction: Float = 0.45f,
 ): Modifier {
     if (backdrop == null || !isRuntimeShaderSupported()) {
         return background(tintColor, shape)
@@ -80,7 +81,7 @@ internal fun Modifier.chatBubbleGlass(
         shadow = GlassShadows.Regular,
         shading = false,
         fallback = Modifier.background(tintColor, shape),
-    ).background(tintColor.copy(alpha = tintColor.alpha * 0.45f), shape)
+    ).background(tintColor.copy(alpha = tintColor.alpha * tintOverlayFraction), shape)
 }
 
 /**
