@@ -154,7 +154,8 @@ fun ConversationSidePaneScaffold(
             }
         }
         val panelListState = rememberLazyListState()
-        // 侧栏毛玻璃采样聊天页（兄弟层，不自采样）；仅展开时录制省内存。
+        // 侧栏毛玻璃采样聊天页（兄弟层，不自采样）。常驻录制预热：
+        // 若展开瞬间才挂 layerBackdrop，首帧采样为空/旧纹理，背景会闪一下。
         val paneGlassBackdrop = rememberGlassBackdrop(MiuixTheme.colorScheme.background)
         val scope = rememberCoroutineScope()
         val focusManager = LocalFocusManager.current
@@ -282,7 +283,7 @@ fun ConversationSidePaneScaffold(
                     ) {
                         Box(
                             modifier = Modifier
-                                .captureGlassBackdrop(if (isRevealed) paneGlassBackdrop else null)
+                                .captureGlassBackdrop(paneGlassBackdrop)
                                 .focusProperties {
                                     onEnter = { if (isRevealed) cancelFocusChange() }
                                 }
@@ -319,13 +320,15 @@ fun ConversationSidePaneScaffold(
                         val scale = 1f - 0.12f * motion.progress
                         scaleX = scale
                         scaleY = scale
-                        clip = motion.progress > 0f
+                        // clip 恒开（progress=0 时圆角 0 等价无裁剪），避免展开首帧
+                        // 图层裁剪开关切换导致背景闪烁。
+                        clip = true
                         shape = RoundedCornerShape((36f * motion.progress).dp)
                         shadowElevation = 36f * motion.progress
                     }
                     panel.placeWithLayer(motion.panelOffset.fastRoundToInt(), 0) {
                         shadowElevation = 24f * motion.progress
-                        clip = motion.progress > 0f
+                        clip = true
                         shape = RoundedCornerShape(
                             topEnd = (28f * motion.progress).dp,
                             bottomEnd = (28f * motion.progress).dp,
