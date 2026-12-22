@@ -253,9 +253,9 @@ internal fun ConversationPanePanel(
                 // tint 别压太深：采样的是下方场景（壁纸+聊天页），tint 太重会把
                 // 压在侧栏下面的聊天文字整段吞掉、整块发黑；0.62*0.62 透出模糊
                 // 场景的同时侧栏自身白字仍可读。
-                tintColor = containerColor.copy(alpha = 0.62f),
+                tintColor = containerColor.copy(alpha = 0.30f),
                 shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
-                tintOverlayFraction = 0.62f,
+                tintOverlayFraction = 0.45f,
             ),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -523,7 +523,7 @@ internal fun ConversationPanePanel(
                                 selectionMode = false
                                 selectedIds = emptySet()
                             },
-                            modifier = Modifier.background(containerColor.copy(alpha = 0.55f)),
+                            modifier = Modifier.background(containerColor.copy(alpha = 0.22f)),
                         )
                         FlatPaneBottomBar(
                             query = state.searchQuery,
@@ -547,7 +547,7 @@ internal fun ConversationPanePanel(
                                     showBatchDeleteConfirm = true
                                 }
                             },
-                            modifier = Modifier.background(containerColor.copy(alpha = 0.55f)),
+                            modifier = Modifier.background(containerColor.copy(alpha = 0.22f)),
                         )
                     } else {
                         ConversationPaneTopBar(

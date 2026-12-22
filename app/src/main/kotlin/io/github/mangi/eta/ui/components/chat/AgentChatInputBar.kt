@@ -596,7 +596,7 @@ internal fun AgentChatInputBar(
                         // 毛玻璃之上叠 tint，避免壁纸颜色（蓝天等）整块透出显得突兀；
                         // 只去加号/发送的圆形底，输入框本身的背景保留。
                         .background(
-                            flatPalette.surfaceElevated.copy(alpha = if (isDark) 0.45f else 0.55f),
+                            flatPalette.surfaceElevated.copy(alpha = if (isDark) 0.16f else 0.24f),
                             liquidInputShape,
                         )
                         .then(
@@ -646,7 +646,7 @@ internal fun AgentChatInputBar(
                                 ),
                         )
                         .background(
-                            inputBg.copy(alpha = if (isDark) 0.45f else 0.55f),
+                            inputBg.copy(alpha = if (isDark) 0.16f else 0.24f),
                             inputShape,
                         )
                         .then(
