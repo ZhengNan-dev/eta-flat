@@ -108,7 +108,7 @@ internal fun FlatAttachmentPopup(
                 )
                 .clip(shape)
                 .background(
-                    palette.surfaceElevated.copy(alpha = if (palette.isDark) 0.97f else 0.98f),
+                    palette.surfaceElevated.copy(alpha = if (palette.isDark) 0.88f else 0.92f),
                     shape,
                 )
                 .border(0.75.dp, palette.borderSubtle, shape)
@@ -264,7 +264,7 @@ internal fun <T> FlatSelectionPopup(
                         spotColor = palette.shadowColor,
                     )
                     .clip(shape)
-                    .background(palette.surfaceElevated, shape)
+                    .background(palette.surfaceElevated.copy(alpha = if (palette.isDark) 0.88f else 0.92f), shape)
                     .border(0.5.dp, palette.borderSubtle, shape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
