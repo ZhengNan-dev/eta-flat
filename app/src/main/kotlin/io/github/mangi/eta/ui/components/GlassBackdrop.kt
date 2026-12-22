@@ -68,20 +68,26 @@ internal fun Modifier.chatBubbleGlass(
     if (backdrop == null || !isRuntimeShaderSupported()) {
         return background(tintColor, shape)
     }
-    return glassPanel(
-        backdrop = backdrop,
-        shape = GlassShape(cornerRadius),
-        style = GlassDefaults.style(isDark),
-        material = GlassMaterials.puredThinGlass(isDark),
-        stroke = GlassEdgeStrokes.forTheme(
-            isDark = isDark,
-            light = GlassEdgeStrokes.SmallLight,
-            dark = GlassEdgeStrokes.SmallDark,
-        ),
-        shadow = GlassShadows.Regular,
-        shading = false,
-        fallback = Modifier.background(tintColor, shape),
-    ).background(tintColor.copy(alpha = tintColor.alpha * tintOverlayFraction), shape)
+    // 底板必须画在玻璃层之外：气泡高于一屏时 glassPanel 的采样层会被
+    // backdrop/屏幕边界裁掉，玻璃底边会出现在正文中间，底部一段文字
+    // 脱离气泡裸露在壁纸上。外层底板按整卡实际高度铺满，玻璃正常
+    // 覆盖的区域仍显示毛玻璃，被裁掉的区域由底板兜底不脱节。
+    return background(tintColor.copy(alpha = tintColor.alpha * 0.8f), shape)
+        .glassPanel(
+            backdrop = backdrop,
+            shape = GlassShape(cornerRadius),
+            style = GlassDefaults.style(isDark),
+            material = GlassMaterials.puredThinGlass(isDark),
+            stroke = GlassEdgeStrokes.forTheme(
+                isDark = isDark,
+                light = GlassEdgeStrokes.SmallLight,
+                dark = GlassEdgeStrokes.SmallDark,
+            ),
+            shadow = GlassShadows.Regular,
+            shading = false,
+            fallback = Modifier.background(tintColor, shape),
+        )
+        .background(tintColor.copy(alpha = tintColor.alpha * tintOverlayFraction), shape)
 }
 
 /**

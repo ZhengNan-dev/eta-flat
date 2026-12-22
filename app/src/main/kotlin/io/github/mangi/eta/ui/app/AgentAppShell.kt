@@ -52,6 +52,7 @@ import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.progressiveTopBarBackdrop
+import io.github.mangi.eta.ui.components.rememberCompositeBackdrop
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.FlatCircleIconButton
@@ -173,6 +174,13 @@ internal fun AgentAppShell(
         val ownWallpaperBackdrop = rememberGlassBackdrop(containerColor = Color.Transparent)
         val wallpaperBackdrop = externalWallpaperBackdrop
             ?: ownWallpaperBackdrop.takeIf { useLiquidGlassHome && hasCustomHomeBg }
+        // 性能：液态玻璃首页已有壁纸层 + 消息层两层录制，顶栏/弹窗直接
+        // 组合采样这两层即可，不再整屏录制一遍页面（嵌套录制每帧多一遍
+        // 全屏离屏重绘）。模糊效果不变，下方文字仍透进玻璃。
+        val externalChatBackdrop = LocalChatContentBackdrop.current
+        val compositePageBackdrop = rememberCompositeBackdrop(wallpaperBackdrop, externalChatBackdrop)
+        val useCompositePageBackdrop = useLiquidGlassHome && externalChatBackdrop != null
+        val effectivePageBackdrop = if (useCompositePageBackdrop) compositePageBackdrop else pageBackdrop
         Box(modifier = Modifier.fillMaxSize()) {
             if (hasCustomHomeBg && !useLiquidGlassHome && externalWallpaperBackdrop == null) {
                 ChatBackgroundLayer(
@@ -197,7 +205,7 @@ internal fun AgentAppShell(
                         route = currentRoute,
                         isCurrentRoute = isCurrentRoute,
                         scrollBehavior = scrollBehavior,
-                        backdrop = pageBackdrop,
+                        backdrop = effectivePageBackdrop,
                         useLiquidGlassHome = useLiquidGlassHome,
                         hasCustomHomeBackground = hasCustomHomeBg,
                         onBack = onBack,
@@ -220,13 +228,13 @@ internal fun AgentAppShell(
             },
         ) { padding ->
             CompositionLocalProvider(
-                LocalGlassPageBackdrop provides pageBackdrop,
+                LocalGlassPageBackdrop provides effectivePageBackdrop,
                 LocalChatWallpaperBackdrop provides wallpaperBackdrop,
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .captureGlassBackdrop(pageBackdrop)
+                        .captureGlassBackdrop(if (useCompositePageBackdrop) null else pageBackdrop)
                         .then(
                             if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
                             else Modifier,
