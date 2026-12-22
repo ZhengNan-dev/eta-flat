@@ -61,7 +61,7 @@ internal fun CharacterPortraitCard(
         modifier = modifier
             .aspectRatio(CharacterPortraitAspect)
             .squircleClip(CharacterPortraitCorner)
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+            .background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f))
             .clickable(onClick = onClick),
     ) {
         CharacterAvatar(
@@ -164,7 +164,7 @@ internal fun CharacterAddTile(
         modifier = modifier
             .aspectRatio(CharacterPortraitAspect)
             .squircleClip(CharacterPortraitCorner)
-            .background(colors.surfaceContainer)
+            .background(colors.surfaceContainer.copy(alpha = 0.85f))
             .squircleBorder(0.5.dp, colors.outline.copy(alpha = 0.5f), CharacterPortraitCorner),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
