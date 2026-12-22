@@ -252,16 +252,24 @@ fun ConversationSidePaneScaffold(
                     settings = appearance.chatBackground,
                     modifier = Modifier
                         .fillMaxSize()
+                        // 录制必须在视差 offset/缩放外层：渐进模糊、气泡与侧栏
+                        // 采样到的纹理须与屏幕上实际显示的壁纸逐像素对齐。
+                        // 若在 graphicsLayer 内层录制，纹理是未缩放原图，采样
+                        // 坐标却按窗口位置映射，顶栏渐进模糊带底边会出现
+                        // 背景错位断层。
+                        .captureGlassBackdrop(wallpaperBackdrop)
                         .offset {
                             val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
                             IntOffset(motion.backgroundOffset.fastRoundToInt(), 0)
                         }
                         .graphicsLayer {
-                            // 放大一点盖住视差露出的边缘。
-                            scaleX = 1.08f
-                            scaleY = 1.08f
-                        }
-                        .captureGlassBackdrop(wallpaperBackdrop),
+                            // 仅随展开进度放大盖住视差边缘；静止时保持 1 倍，
+                            // 避免常驻缩放让采样纹理与可见壁纸错位。
+                            val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
+                            val scale = 1f + 0.08f * motion.progress
+                            scaleX = scale
+                            scaleY = scale
+                        },
                 )
                 // 控件层：气泡/输入框/顶栏等随展开明显右移缩放，背景只轻微跟随。
                 Box(
