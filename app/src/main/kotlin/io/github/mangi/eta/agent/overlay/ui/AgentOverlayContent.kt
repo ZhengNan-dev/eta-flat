@@ -15,8 +15,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,18 +37,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.Path
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
-import androidx.compose.material.icons.rounded.ContentCopy
+import top.yukonga.miuix.kmp.basic.IconButton
 import kotlinx.coroutines.launch
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.AnnotatedString
@@ -94,6 +88,11 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.agent.overlay.AgentOverlayPhase
 import io.github.mangi.eta.agent.overlay.AgentOverlayState
@@ -279,9 +278,8 @@ internal fun OverlaySupplementInput(
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val surfaceStyle = rememberAgentOverlaySurfaceStyle()
     val textColor = MiuixTheme.colorScheme.onSurface
-    val inputShape = RoundedCornerShape(14.dp)
+    val fieldBg = MiuixTheme.colorScheme.surfaceContainer
 
     LaunchedEffect(Unit) {
         delay(180)
@@ -297,9 +295,8 @@ internal fun OverlaySupplementInput(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 44.dp, max = 112.dp)
-                .clip(inputShape)
-                .background(surfaceStyle.controlFill)
-                .border(0.65.dp, surfaceStyle.controlBorderColor, inputShape)
+                .clip(RoundedCornerShape(14.dp))
+                .background(fieldBg)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             contentAlignment = Alignment.TopStart,
         ) {
@@ -416,27 +413,20 @@ internal fun AgentResultCard(
             exit = slideOutVertically(tween(ResultCardExitMs)) { it } + fadeOut(tween(ResultCardExitMs)),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            val surfaceStyle = rememberAgentOverlaySurfaceStyle()
             val cardShape = RoundedCornerShape(ResultCardCorner)
+            val cardBg = MiuixTheme.colorScheme.surface
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 420.dp)
                     .graphicsLayer { translationY = settledOffset }
                     .shadow(
-                        elevation = surfaceStyle.resultCardShadowElevation,
+                        elevation = 16.dp,
                         shape = cardShape,
-                        ambientColor = surfaceStyle.capsuleShadowColor,
-                        spotColor = surfaceStyle.capsuleShadowColor,
+                        ambientColor = Color.Black.copy(alpha = 0.18f),
                     )
                     .clip(cardShape)
-                    .background(surfaceStyle.resultCardFill, cardShape)
-                    .then(
-                        surfaceStyle.capsuleSheenBrush?.let {
-                            Modifier.background(it, cardShape)
-                        } ?: Modifier,
-                    )
-                    .border(surfaceStyle.capsuleBorderWidth, surfaceStyle.resultCardBorderBrush, cardShape)
+                    .background(cardBg, cardShape)
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             awaitPointerEvent(PointerEventPass.Initial)
@@ -479,7 +469,7 @@ internal fun AgentResultCard(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = if (isFailed) Icons.Rounded.Close else Icons.Rounded.Check,
+                            painter = rememberSymbolPainter(if (isFailed) MiuixIcons.Symbol.Close1 else MiuixIcons.Symbol.Ok),
                             contentDescription = null,
                             modifier = Modifier.size(13.dp),
                             tint = accent,
@@ -511,7 +501,7 @@ internal fun AgentResultCard(
                                 .height(28.dp)
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color.Transparent, surfaceStyle.resultCardFill.copy(alpha = 0.96f)),
+                                        listOf(Color.Transparent, cardBg),
                                     ),
                                 ),
                         )
@@ -520,7 +510,6 @@ internal fun AgentResultCard(
 
                 ResultCardActions(
                     content = content,
-                    surfaceStyle = surfaceStyle,
                     onOpenEta = onOpenEta,
                     onDone = ::close,
                     hasVirtualDisplayApp = hasVirtualDisplayApp,
@@ -534,7 +523,6 @@ internal fun AgentResultCard(
 @Composable
 private fun ResultCardActions(
     content: String,
-    surfaceStyle: AgentOverlaySurfaceStyle,
     onOpenEta: () -> Unit,
     onDone: () -> Unit,
     hasVirtualDisplayApp: Boolean = false,
@@ -554,23 +542,18 @@ private fun ResultCardActions(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // 复制是图标按钮，主次两个文字按钮分别是"完成"（留在当前应用）与"回到 Eta"或"打开画面"。
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(surfaceStyle.controlFill, CircleShape)
-                .border(0.6.dp, surfaceStyle.controlBorderColor, CircleShape)
-                .clickable(
-                    role = Role.Button,
-                    onClick = {
-                        clipboard.setText(AnnotatedString(content))
-                        copied = true
-                    },
-                ),
-            contentAlignment = Alignment.Center,
+        IconButton(
+            onClick = {
+                clipboard.setText(AnnotatedString(content))
+                copied = true
+            },
+            backgroundColor = MiuixTheme.colorScheme.secondaryContainer,
+            minWidth = 44.dp,
+            minHeight = 44.dp,
+            cornerRadius = 22.dp,
         ) {
             Icon(
-                imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                painter = rememberSymbolPainter(if (copied) MiuixIcons.Symbol.Ok else MiuixIcons.Symbol.Copy),
                 contentDescription = stringResource(if (copied) R.string.copy_copied else R.string.ui_copy_4edd1d),
                 modifier = Modifier.size(18.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
