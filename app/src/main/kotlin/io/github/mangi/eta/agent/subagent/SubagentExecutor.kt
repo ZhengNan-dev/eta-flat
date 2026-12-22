@@ -3,7 +3,6 @@ package io.github.mangi.eta.agent.subagent
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
-import io.github.mangi.eta.agent.model.AgentLoopGuard
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentModelExecutionException
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
@@ -34,7 +33,6 @@ internal class SubagentExecutor(
     private val deviceProfile: AgentDeviceProfile? = null,
     private val onProgress: (AgentEvent.SubagentProgress) -> Unit,
     private val nanoTime: () -> Long = System::nanoTime,
-    private val loopGuardConfig: AgentLoopGuard.Config = AgentLoopGuard.Config(),
 ) {
     fun execute(
         parentRound: Int,
@@ -182,7 +180,6 @@ internal class SubagentExecutor(
                 operationId = "${toolCall.id}-$subagentId",
                 deviceProfile = deviceProfile,
                 toolFilter = profile::filterTools,
-                loopGuardConfig = loopGuardConfig,
                 onEvent = { childEvent ->
                     val force = tracker.onChildEvent(childEvent)
                     publishSnapshot(force = force)

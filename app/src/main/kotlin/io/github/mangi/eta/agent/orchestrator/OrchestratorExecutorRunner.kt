@@ -3,7 +3,6 @@ package io.github.mangi.eta.agent.orchestrator
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.model.AgentLoop
-import io.github.mangi.eta.agent.model.AgentLoopGuard
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentModelExecutionException
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
@@ -27,7 +26,7 @@ import org.json.JSONObject
  * 在独立空历史上下文中按冻结计划高速执行，并通过：
  * 1. `SubagentProgress` 复用现有实时活动卡片与详情抽屉；
  * 2. 合成 `update_task_list` 事件实时驱动底部 `LiveTaskProgressBar`；
- * 3. `earlyStopToolName = report_to_planner`、`externalSteeringPending` 与 `emitLoopGuardHardStopToUser = false`
+ * 3. `earlyStopToolName = report_to_planner` 与 `externalSteeringPending`
  *    实现异常、插话或验收完成时精准交回 Planner 复审。
  */
 internal class OrchestratorExecutorRunner(
@@ -43,8 +42,6 @@ internal class OrchestratorExecutorRunner(
     private val baseExtraSystemContext: String = "",
     private val deviceProfile: AgentDeviceProfile? = null,
     private val onParentEvent: (AgentEvent) -> Unit,
-    private val maxCycles: Int = OrchestratorPlannerPolicy.MAX_ORCHESTRATION_CYCLES,
-    private val executorGuardConfig: AgentLoopGuard.Config = DEFAULT_EXECUTOR_GUARD_CONFIG,
     private val nanoTime: () -> Long = System::nanoTime,
     private val completeRunner: (ExecutorCompleteArgs) -> AgentModelClient.ModelResponse.Text =
         ::defaultCompleteRunner,
@@ -64,8 +61,6 @@ internal class OrchestratorExecutorRunner(
         val extraSystemContext: String,
         val deviceProfile: AgentDeviceProfile?,
         val toolFilter: (JSONArray) -> JSONArray,
-        val loopGuardConfig: AgentLoopGuard.Config,
-        val emitLoopGuardHardStopToUser: Boolean,
         val externalSteeringPending: () -> Boolean,
         val earlyStopToolName: String,
         val onLoopStopMeta: (AgentLoop.StopMeta) -> Unit,
@@ -84,13 +79,8 @@ internal class OrchestratorExecutorRunner(
                 code = "INVALID_ARGUMENTS",
                 message = "handoff_to_executor 需要提供非空的 goal、plan（以及建议 2–8 条 steps）。",
             )
+        // 派发次数不设上限：cycleIndex 仅作序号标识。
         val cycleIndex = cycleCounter.incrementAndGet()
-        if (cycleIndex > maxCycles) {
-            return errorResult(
-                code = "ORCHESTRATION_CYCLE_LIMIT",
-                message = "已达本轮最大编排次数（$maxCycles 次），不再派发新执行。请直接汇总已有发现或调用 ask_user_question 请用户拍板。",
-            )
-        }
 
         val executorConfig = runCatching { executorConfigProvider() }.getOrElse { throwable ->
             return errorResult(
@@ -202,7 +192,7 @@ internal class OrchestratorExecutorRunner(
 
         val combinedExtraSystem = listOf(
             baseExtraSystemContext.trim(),
-            spec.toFrozenSystemPrompt(cycleIndex, maxCycles),
+            spec.toFrozenSystemPrompt(cycleIndex),
         ).filter { it.isNotBlank() }.joinToString("\n\n")
 
         val promptText = "请严格按照系统提示中的 <frozen_execution_plan> 执行任务「${spec.goal}」。" +
@@ -226,8 +216,6 @@ internal class OrchestratorExecutorRunner(
                     extraSystemContext = combinedExtraSystem,
                     deviceProfile = deviceProfile,
                     toolFilter = OrchestratorPlannerPolicy::filterExecutorTools,
-                    loopGuardConfig = executorGuardConfig,
-                    emitLoopGuardHardStopToUser = false,
                     externalSteeringPending = { parentController.hasPendingSteering },
                     earlyStopToolName = AgentOrchestratorToolCatalog.REPORT_TOOL_NAME,
                     onLoopStopMeta = { meta -> stopMeta = meta },
@@ -276,28 +264,6 @@ internal class OrchestratorExecutorRunner(
                         model = modelLabel,
                     )
                 }
-                AgentLoop.StopKind.LOOP_GUARD -> {
-                    val headline = response.content
-                        .replace(
-                            "请在下方选择下一步，或在「其他」中直接补充准确路径或纠偏说明。",
-                            "已自动交回规划层，请基于下方断点进度仅派发未完成部分或直接汇总交付。",
-                        )
-                        .ifBlank { "执行层触发循环守卫，已交回规划层复审。" }
-                    val checkpointSummary = buildCheckpointSummary(
-                        headline = headline,
-                        latestSnapshot = latestTaskSnapshot.get(),
-                        tracker = tracker,
-                    )
-                    OrchestratorExecutorReport(
-                        status = OrchestratorExecutorReport.Status.GUARD_TRIGGERED,
-                        summary = checkpointSummary,
-                        changedFiles = tracker.modifiedFileHints(),
-                        blocker = headline.take(400).takeIf { it.isNotBlank() },
-                        toolCalls = toolCallsCount,
-                        guardReasonCode = meta.guardReasonCode,
-                        model = modelLabel,
-                    )
-                }
                 else -> OrchestratorExecutorReport(
                     status = OrchestratorExecutorReport.Status.COMPLETED,
                     summary = response.content.ifBlank { "执行已完成。" },
@@ -327,7 +293,7 @@ internal class OrchestratorExecutorRunner(
             val terminalSnapshot = publishSnapshot(force = true)
             val isSensitive = meta?.sensitiveToolCallIds?.isNotEmpty() == true
             AgentModelClient.ToolResult(
-                content = report.toPlannerToolResultJson(cycleIndex, maxCycles).toString(),
+                content = report.toPlannerToolResultJson(cycleIndex).toString(),
                 sensitive = isSensitive,
                 command = terminalSnapshot,
             )
@@ -363,7 +329,7 @@ internal class OrchestratorExecutorRunner(
                 model = modelLabel,
             )
             AgentModelClient.ToolResult(
-                content = report.toPlannerToolResultJson(cycleIndex, maxCycles).toString(),
+                content = report.toPlannerToolResultJson(cycleIndex).toString(),
                 sensitive = sensitive,
                 command = terminalSnapshot,
             )
@@ -421,15 +387,6 @@ internal class OrchestratorExecutorRunner(
         const val EXECUTOR_TYPE_LABEL = "executor"
         private const val PROGRESS_THROTTLE_NANOS = 200_000_000L
 
-        val DEFAULT_EXECUTOR_GUARD_CONFIG = AgentLoopGuard.Config(
-            softReminderRound = 18,
-            hardStopRound = 28,
-            softConsecutiveFailures = 2,
-            hardConsecutiveFailures = 3,
-            hardConsecutiveTimeouts = 2,
-            hardRepeatedFailureSignature = 2,
-        )
-
         private fun defaultCompleteRunner(args: ExecutorCompleteArgs): AgentModelClient.ModelResponse.Text =
             AgentModelClient.complete(
                 config = args.config,
@@ -448,8 +405,6 @@ internal class OrchestratorExecutorRunner(
                 deviceProfile = args.deviceProfile,
                 toolFilter = args.toolFilter,
                 onEvent = args.onEvent,
-                loopGuardConfig = args.loopGuardConfig,
-                emitLoopGuardHardStopToUser = args.emitLoopGuardHardStopToUser,
                 externalSteeringPending = args.externalSteeringPending,
                 earlyStopToolName = args.earlyStopToolName,
                 onLoopStopMeta = args.onLoopStopMeta,

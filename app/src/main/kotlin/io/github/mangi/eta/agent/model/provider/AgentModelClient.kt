@@ -32,7 +32,6 @@ import org.json.JSONObject
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.AgentLoop
-import io.github.mangi.eta.agent.model.AgentLoopGuard
 import io.github.mangi.eta.agent.model.AgentMessage
 import io.github.mangi.eta.agent.model.AgentPromptBuilder
 import io.github.mangi.eta.agent.model.AgentToolBatchRecovery
@@ -146,8 +145,6 @@ internal object AgentModelClient {
         toolFilter: ((JSONArray) -> JSONArray)? = null,
         onContextSnapshot: (AgentContextSnapshot) -> Unit = {},
         onTranscript: (List<ConversationMessage>) -> Unit = {},
-        loopGuardConfig: AgentLoopGuard.Config? = null,
-        emitLoopGuardHardStopToUser: Boolean = true,
         externalSteeringPending: (() -> Boolean)? = null,
         earlyStopToolName: String? = null,
         onLoopStopMeta: ((AgentLoop.StopMeta) -> Unit)? = null,
@@ -311,12 +308,6 @@ internal object AgentModelClient {
             roleplayContext = roleplayContext,
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
-            loopGuard = when {
-                rewriteReply || activeProfile == AgentToolProfile.PURE_CHAT -> null
-                loopGuardConfig != null -> AgentLoopGuard(loopGuardConfig)
-                else -> AgentLoopGuard()
-            },
-            emitLoopGuardHardStopToUser = emitLoopGuardHardStopToUser,
             externalSteeringPending = externalSteeringPending,
             earlyStopToolName = earlyStopToolName,
         )

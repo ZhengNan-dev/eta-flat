@@ -10,12 +10,8 @@ import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.ProviderRequest
 import io.github.mangi.eta.agent.model.provider.ProviderResponse
 import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
-import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.runtime.AgentRunController
-import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentLoopOrchestratorHooksTest {
@@ -104,8 +100,9 @@ class AgentLoopOrchestratorHooksTest {
     }
 
     @Test
-    fun loopGuardWithoutUserPromptReturnsStopMetaWithoutSyntheticQuestionEvent() {
-        val events = mutableListOf<AgentEvent>()
+    fun toolRoundsHaveNoLocalLimit() {
+        // 连续失败远超旧守卫阈值也不暂停：轮数/次数限制已真正移除，
+        // 只由模型自然结束、取消或错误终止。
         var round = 0
         val provider = object : AgentProviderClient {
             override val id = "fake"
@@ -116,13 +113,19 @@ class AgentLoopOrchestratorHooksTest {
                 onEvent: (ProviderEvent) -> Unit,
             ): ProviderResponse {
                 round += 1
-                return ProviderResponse(
-                    AgentMessage.assistant(
-                        toolCalls = listOf(AgentModelClient.ToolCall("tc-$round", "terminal", """{"command":"bad-$round"}""")),
-                        stopReason = AssistantStopReason.TOOL_USE,
-                        rawStopReason = "tool_calls",
-                    ),
-                )
+                return if (round <= 200) {
+                    ProviderResponse(
+                        AgentMessage.assistant(
+                            toolCalls = listOf(AgentModelClient.ToolCall("tc-$round", "terminal", "{\"command\":\"bad-$round\"}")),
+                            stopReason = AssistantStopReason.TOOL_USE,
+                            rawStopReason = "tool_calls",
+                        ),
+                    )
+                } else {
+                    ProviderResponse(
+                        AgentMessage.assistant(content = "完成", stopReason = AssistantStopReason.END_TURN, rawStopReason = "stop"),
+                    )
+                }
             }
         }
         val loop = AgentLoop(
@@ -130,18 +133,15 @@ class AgentLoopOrchestratorHooksTest {
             messages = mutableListOf(AgentMessage.userText("修")),
             tools = listOf(AgentToolDefinition("terminal", "terminal", "{}")),
             provider = provider,
-            toolExecutor = AgentModelClient.ToolExecutor { AgentModelClient.ToolResult("""{"ok":false,"exit_code":1}""") },
+            toolExecutor = AgentModelClient.ToolExecutor { AgentModelClient.ToolResult("{\"ok\":false,\"exit_code\":1}") },
             runController = AgentRunController(),
             traceFormatter = AgentTraceFormatter(),
-            onEvent = events::add,
-            loopGuard = AgentLoopGuard(AgentLoopGuard.Config(hardConsecutiveFailures = 2, hardRepeatedFailureSignature = 10)),
-            emitLoopGuardHardStopToUser = false,
+            onEvent = {},
         )
         val result = loop.run()
-        assertEquals(AgentLoop.StopKind.LOOP_GUARD, result.stopMeta.stopKind)
-        assertEquals(AgentLoopGuard.REASON_CONSECUTIVE_FAILURES, result.stopMeta.guardReasonCode)
-        assertFalse(events.any { it is AgentEvent.ToolFinished && it.name == AgentUserQuestionToolCatalog.TOOL_NAME })
-        assertTrue(events.any { it is AgentEvent.RunFinished })
+        assertEquals(201, round)
+        assertEquals(AgentLoop.StopKind.COMPLETED, result.stopMeta.stopKind)
+        assertEquals("完成", result.content)
     }
 
     private fun testConfig() = AgentModelClient.ModelConfig(

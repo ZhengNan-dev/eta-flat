@@ -72,8 +72,8 @@ internal data class OrchestratorPlanSpec(
      * 拼装进入 Executor 系统提示词头部（`0 until systemCount`）的冻结计划，
      * 使其天然免疫长任务自动历史压缩折叠。
      */
-    fun toFrozenSystemPrompt(cycleIndex: Int, maxCycles: Int): String = buildString {
-        appendLine("<frozen_execution_plan cycle=\"$cycleIndex/$maxCycles\">")
+    fun toFrozenSystemPrompt(cycleIndex: Int): String = buildString {
+        appendLine("<frozen_execution_plan cycle=\"$cycleIndex\">")
         appendLine("核心目标：$goal")
         appendLine()
         appendLine("有序步骤：")
@@ -178,14 +178,12 @@ internal data class OrchestratorExecutorReport(
     val verificationResult: String? = null,
     val blocker: String? = null,
     val toolCalls: Int = 0,
-    val guardReasonCode: String? = null,
     val model: String = "",
 ) {
     enum class Status(val wireValue: String) {
         COMPLETED("completed"),
         NEEDS_DECISION("needs_decision"),
         BLOCKED("blocked"),
-        GUARD_TRIGGERED("guard_triggered"),
         STEERING_INTERRUPTED("steering_interrupted"),
         FAILED("failed"),
         CANCELLED("cancelled"),
@@ -203,25 +201,20 @@ internal data class OrchestratorExecutorReport(
         }
     }
 
-    fun toPlannerToolResultJson(cycleIndex: Int, maxCycles: Int): JSONObject {
+    fun toPlannerToolResultJson(cycleIndex: Int): JSONObject {
         val nextAction = when (status) {
             Status.COMPLETED -> "核对结果与验收信息是否满足用户需求；若已满足，直接用清晰人话向用户总结交付。仅当仍有遗漏或明确待办时才发起下一次交接。"
             Status.STEERING_INTERRUPTED -> "用户在执行过程中发来了补充指令。下一轮你将收到最新用户补充指令，请结合当前进度重新规划并决定是否继续交接或直接回应。"
             Status.NEEDS_DECISION,
             Status.BLOCKED,
-            Status.GUARD_TRIGGERED,
             Status.FAILED,
-            -> if (cycleIndex >= maxCycles) {
-                "已达本轮最大编排次数（$cycleIndex/$maxCycles）。不要继续派发执行，请基于已有发现直接总结现状，或调用 ask_user_question 请用户拍板。"
-            } else {
-                "执行层已回交（第 $cycleIndex/$maxCycles 次）。请基于真实报错/卡点重新评估：若可修正剩余方案则再调 handoff_to_executor；若前提缺失或需用户选择则调 ask_user_question 或直接汇报。"
-            }
+            -> "执行层已回交（第 $cycleIndex 次）。请基于真实报错/卡点重新评估：若可修正剩余方案则再调 handoff_to_executor；若前提缺失或需用户选择则调 ask_user_question 或直接汇报。派发次数不设上限。"
             Status.CANCELLED -> "执行已被取消，请停止并简洁说明当前状态。"
         }
         return JSONObject()
             .put("ok", status.isOk)
             .put("status", status.wireValue)
-            .put("cycle", "$cycleIndex/$maxCycles")
+            .put("cycle", cycleIndex)
             .put("tool_calls", toolCalls)
             .put("summary", summary)
             .apply {
@@ -229,7 +222,6 @@ internal data class OrchestratorExecutorReport(
                 if (changedFiles.isNotEmpty()) put("changed_files", JSONArray(changedFiles))
                 verificationResult?.takeIf { it.isNotBlank() }?.let { put("verification_result", it) }
                 blocker?.takeIf { it.isNotBlank() }?.let { put("blocker", it) }
-                guardReasonCode?.takeIf { it.isNotBlank() }?.let { put("guard_reason_code", it) }
                 put("planner_next_action", nextAction)
             }
     }

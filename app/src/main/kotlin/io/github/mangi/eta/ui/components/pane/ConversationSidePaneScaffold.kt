@@ -30,9 +30,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -67,7 +67,6 @@ import androidx.compose.runtime.getValue
 private object ConversationPaneMetrics {
     val PaneMaxWidth = 300.dp
     val PaneWidthFraction = 0.72f
-    const val ChatScrimAlpha = 0.05f
     const val SettleDampingRatio = 0.9f
     const val SettleStiffness = 120f
     const val SettleVisibilityThresholdPx = 0.5f
@@ -286,14 +285,11 @@ fun ConversationSidePaneScaffold(
                             scaleY = scale
                             clip = true
                             shape = RoundedCornerShape((36f * motion.progress).dp)
-                            // 不给控件层加 shadowElevation：缩放后图层底边的
-                            // 投影会在输入框下方形成一条横贯全宽的黑条。
-                            // 层次感由上层侧栏自身的阴影提供。
-                        }
-                        .drawWithContent {
-                            drawContent()
-                            val progress = conversationPaneMotion(paneDragState.offset, paneWidthPx).progress
-                            drawRect(Color.Black, alpha = ConversationPaneMetrics.ChatScrimAlpha * progress)
+                            // 缩放锚定底边：控件层底边始终贴屏幕底，输入胶囊的
+                            // 玻璃阴影自然延伸到屏底，不会被缩放图层底边横切成
+                            // 一条悬空黑条。不给控件层加 shadowElevation，也不叠
+                            // 任何压暗层，背景保持清晰，层次由侧栏自身阴影提供。
+                            transformOrigin = TransformOrigin(0.5f, 1f)
                         },
                 ) {
                     Box(
