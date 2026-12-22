@@ -120,8 +120,8 @@ android {
         }
         create("coexist") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".coexist"
-            versionNameSuffix = "-coexist" + buildMetadataSuffix
+            applicationIdSuffix = ".X"
+            versionNameSuffix = "-X" + buildMetadataSuffix
             matchingFallbacks += listOf("release")
         }
     }
