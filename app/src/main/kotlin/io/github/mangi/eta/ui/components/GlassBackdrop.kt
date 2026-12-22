@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.components
 
 import android.os.Handler
 import android.os.Looper
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -174,6 +175,15 @@ internal class DemandSceneBackdrop(
     @Volatile
     private var delegateAttached: Boolean = false
 
+    // 绘制期只读 volatile 镜像，避免订阅 snapshot 状态导致每帧重绘；
+    // isActive 仍供组合期决定是否挂载录制层。
+    @Volatile
+    private var activeVolatile: Boolean = false
+
+    // inactive -> active 的投递只允许一次：连续绘制时 CAS 失败直接跳过，
+    // 不再每帧 Handler.post 入队；投递执行后复位，idle 后可再次激活。
+    private val activationPosted = AtomicBoolean(false)
+
     var isActive by mutableStateOf(false)
         private set
 
@@ -191,7 +201,8 @@ internal class DemandSceneBackdrop(
     }
 
     fun refreshIdleState(nowNanos: Long = System.nanoTime()) {
-        if (isActive && nowNanos - lastSampledNanos > IDLE_TIMEOUT_NANOS) {
+        if (activeVolatile && nowNanos - lastSampledNanos > IDLE_TIMEOUT_NANOS) {
+            activeVolatile = false
             isActive = false
         }
     }
@@ -203,9 +214,13 @@ internal class DemandSceneBackdrop(
         downscaleFactor: Float,
     ) {
         lastSampledNanos = System.nanoTime()
-        if (!isActive) {
+        if (!activeVolatile && activationPosted.compareAndSet(false, true)) {
             mainHandler.post {
-                if (!isActive) isActive = true
+                activationPosted.set(false)
+                if (!activeVolatile) {
+                    activeVolatile = true
+                    isActive = true
+                }
             }
         }
         if (!delegateAttached) {

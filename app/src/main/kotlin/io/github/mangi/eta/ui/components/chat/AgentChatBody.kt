@@ -264,6 +264,11 @@ internal fun AgentChatBody(
             message is AgentMessageUi && message.content.isBlank()
         }
     }
+    // 流式 delta 只改正文内容时结构签名不变，下面依赖结构（id/类型/工具名/
+    // 流式标记）的全表投影可直接复用，不必每 delta 重扫整份消息列表。
+    val messageStructureKey = remember(visibleMessages) {
+        visibleMessages.messageStructureKey()
+    }
     val initialScrollIndex = remember {
         visibleMessages.toTimelineEntries().size + if (hasEarlierMessages) 1 else 0
     }
@@ -283,7 +288,7 @@ internal fun AgentChatBody(
         )
     }
     val currentBrowserMessageId = remember(
-        visibleMessages,
+        messageStructureKey,
         browserSnapshot.available,
         browserSnapshot.lastAgentRunId,
         browserSnapshot.lastAgentToolCallId,
@@ -340,10 +345,10 @@ internal fun AgentChatBody(
         }
     }
 
-    val lastUserMessageIndex = remember(visibleMessages) {
+    val lastUserMessageIndex = remember(messageStructureKey) {
         visibleMessages.indexOfLast { it is UserMessageUi }
     }
-    val answeredQuestionMessageIds = remember(visibleMessages, lastUserMessageIndex) {
+    val answeredQuestionMessageIds = remember(messageStructureKey, lastUserMessageIndex) {
         if (lastUserMessageIndex <= 0) {
             emptySet()
         } else {
@@ -740,6 +745,9 @@ internal fun AgentConversationMessages(
     val timelineEntries = remember(visibleMessages) {
         visibleMessages.toTimelineEntries(previous = timelineCache.entries)
     }
+    val messageStructureKey = remember(visibleMessages) {
+        visibleMessages.messageStructureKey()
+    }
     SideEffect { timelineCache.entries = timelineEntries }
     val activeWorkProcessKey = if (isStreaming) {
         (timelineEntries.lastOrNull() as? AgentTimelineEntry.WorkProcess)?.key
@@ -748,17 +756,17 @@ internal fun AgentConversationMessages(
     }
     // 复制按钮只出现在每轮对话的最终结果上，中间步骤的过渡文本不提供复制入口。
     // 流式进行中当前这一轮尚未收尾，此时的“最后一条正文”只是中间步骤，不标记。
-    val finalResultMessageIds = remember(visibleMessages, isStreaming) {
+    val finalResultMessageIds = remember(messageStructureKey, isStreaming) {
         resolveFinalResultMessageIds(visibleMessages, isStreaming = isStreaming)
     }
-    val branchMessageIds = remember(visibleMessages, isStreaming) {
+    val branchMessageIds = remember(messageStructureKey, isStreaming) {
         ConversationBranchBoundary.eligibleMessageIds(visibleMessages.branchMessageOutline(), running = isStreaming)
     }
     // 流式消息的渲染会话按 id 提升到列表层持有：item 滚出视口被 LazyColumn 销毁后，
     // 滑回时复用同一解析会话与打字机进度，避免整段内容重新解析并重放显现动画。
     val streamingMarkdownCache = remember { StreamingMarkdownStateCache() }
     val streamingMarkdownStates = streamingMarkdownCache.states
-    val streamingMessageIds = remember(visibleMessages) {
+    val streamingMessageIds = remember(messageStructureKey) {
         visibleMessages.mapNotNullTo(mutableSetOf()) { message ->
             when (message) {
                 is AgentMessageUi -> message.id.takeIf { message.isStreaming }
@@ -1405,6 +1413,47 @@ private fun AgentChatMessageUi.isWorkProcessMessage(): Boolean =
         (this is ToolActivityMessageUi &&
             toolName != ImageGenToolCatalog.TOOL_NAME &&
             toolName != AgentUserQuestionToolCatalog.TOOL_NAME)
+
+/**
+ * 消息列表结构签名：只混入 id、类型、工具名、流式标记、系统通知码与
+ * 正文是否为空，不含正文内容。流式输出每 delta 只改正文时签名不变，
+ * 依赖结构的投影（已答问题/最终结果/分支资格/流式 id）可复用缓存；
+ * 新增消息、工具状态切换类型、流式结束都会改变签名触发重算。
+ */
+private fun List<AgentChatMessageUi>.messageStructureKey(): Long {
+    var hash = 0xcbf29ce484222325uL.toLong()
+    fun mix(value: Int) {
+        hash = (hash xor value.toLong()) * 0x100000001b3L
+    }
+    mix(size)
+    for (message in this) {
+        mix(message.id.hashCode())
+        when (message) {
+            is UserMessageUi -> mix(1)
+            is AgentMessageUi -> {
+                mix(2)
+                mix(if (message.isStreaming) 1 else 0)
+                mix(if (message.content.isBlank()) 1 else 0)
+            }
+            is ThinkingMessageUi -> {
+                mix(3)
+                mix(if (message.isStreaming) 1 else 0)
+            }
+            is ToolActivityMessageUi -> {
+                mix(4)
+                mix(message.toolName.hashCode())
+                mix(message.status.ordinal)
+            }
+            is SystemNoticeMessageUi -> {
+                mix(5)
+                mix(message.code.ordinal)
+            }
+            is ToolSummaryMessageUi -> mix(6)
+            else -> mix(7)
+        }
+    }
+    return hash
+}
 
 /**
  * 一轮对话（两条用户消息之间）里最后一条终态结果（Agent 正文或停止/报错等系统结果提示）

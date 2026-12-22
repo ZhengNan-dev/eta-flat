@@ -714,29 +714,34 @@ private fun UserMessageBubble(
                     bgCardSurface != null -> if (isDarkSurface) Color(0xFF282B33).copy(alpha = bgCardSurface.alpha) else Color(0xFFF0F2F6).copy(alpha = bgCardSurface.alpha)
                     else -> MiuixTheme.colorScheme.surfaceContainerHigh
                 }
+                // 玻璃是统一 22dp 圆角，气泡右下 4dp 利角处底板/描边会
+                // 超出玻璃露出一只小脚；有玻璃时底板与描边统一 22dp，
+                // 无玻璃（浮层/纯色）保留原利角形状。
+                val bubbleBackdrop = if (assistantOverlay) null else LocalChatWallpaperBackdrop.current
+                val bubbleSurfaceShape = if (bubbleBackdrop != null) RoundedCornerShape(22.dp) else bubbleShape
                 Column(
                     modifier = Modifier
                         .widthIn(max = 316.dp)
-                        .clip(bubbleShape)
+                        .clip(bubbleSurfaceShape)
                         .chatBubbleGlass(
-                            backdrop = if (assistantOverlay) null else LocalChatWallpaperBackdrop.current,
+                            backdrop = bubbleBackdrop,
                             cornerRadius = 22.dp,
                             isDark = isDarkSurface,
                             tintColor = bgColor,
-                            shape = bubbleShape,
+                            shape = bubbleSurfaceShape,
                         )
                         .then(
                             if (isEditing) {
                                 Modifier.border(
                                     width = 1.dp,
                                     color = MiuixTheme.colorScheme.primary,
-                                    shape = bubbleShape,
+                                    shape = bubbleSurfaceShape,
                                 )
                             } else if (bgCardSurface != null) {
                                 Modifier.border(
                                     width = 0.5.dp,
                                     color = resolveChatMessageCardBorder(chatBg, isDarkSurface),
-                                    shape = bubbleShape,
+                                    shape = bubbleSurfaceShape,
                                 )
                             } else {
                                 Modifier
