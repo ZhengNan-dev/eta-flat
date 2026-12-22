@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -31,36 +32,42 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
-import io.github.mangi.eta.ui.components.chat.shell.FlatCircleIconButton
 import io.github.mangi.eta.ui.components.chat.shell.FlatChatPalette
 import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
+import io.github.mangi.eta.ui.components.chatBubbleGlass
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.glass.Close
+import top.yukonga.miuix.kmp.icon.glass.NewMessage
+import top.yukonga.miuix.kmp.icon.glass.Search
+import top.yukonga.miuix.kmp.icon.glass.SecurityStatus
+import top.yukonga.miuix.kmp.icon.glass.SettingsFill
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -78,6 +85,8 @@ internal data class FlatPaneNavEntry(
  */
 @Composable
 internal fun FlatPaneHeader(
+    onNewConversation: () -> Unit = {},
+    backdrop: Backdrop? = null,
     selectionMode: Boolean = false,
     selectedCount: Int = 0,
     allSelected: Boolean = false,
@@ -102,17 +111,44 @@ internal fun FlatPaneHeader(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (!selectionMode) {
-            Text(
-                text = stringResource(R.string.flat_pane_brand_title),
-                style = MiuixTheme.textStyles.title1.copy(
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = palette.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            // 顶部 Eta 做成与底部同款的 Miuix 玻璃胶囊控件，点击开新聊天；
+            // 新消息图标明示可点，高度/圆角/tint 与底部搜索和圆钮统一。
+            val newChatDescription = stringResource(R.string.action_new_conversation)
+            Row(
+                modifier = Modifier
+                    .height(42.dp)
+                    .clip(CircleShape)
+                    .chatBubbleGlass(
+                        backdrop = backdrop,
+                        cornerRadius = 21.dp,
+                        isDark = palette.isDark,
+                        tintColor = palette.surfaceMuted,
+                        shape = CircleShape,
+                    )
+                    .semantics { contentDescription = newChatDescription }
+                    .clickable(role = Role.Button, onClick = onNewConversation)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.flat_pane_brand_title),
+                    style = MiuixTheme.textStyles.title1.copy(
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = MiuixIcons.Glass.NewMessage,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = palette.textPrimary,
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
         } else {
             Text(
                 text = stringResource(R.string.conversation_batch_selected_count, selectedCount),
@@ -183,65 +219,63 @@ private fun HeaderTextChip(
 private fun SearchField(
     query: String,
     palette: FlatChatPalette,
+    backdrop: Backdrop?,
     onSearchChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val hint = stringResource(R.string.flat_pane_search_hint)
-    Row(
+    // Miuix InputField + 与顶部 Eta 胶囊同款玻璃底，顶底控件统一风格。
+    InputField(
+        query = query,
+        onQueryChange = onSearchChange,
+        onSearch = {},
+        expanded = false,
+        onExpandedChange = {},
+        label = stringResource(R.string.flat_pane_search_hint),
+        color = Color.Transparent,
+        textStyle = MiuixTheme.textStyles.body2.copy(
+            fontSize = 14.sp,
+            color = palette.textPrimary,
+        ),
         modifier = modifier
-            .heightIn(min = 42.dp)
+            .height(42.dp)
             .clip(CircleShape)
-            .background(palette.surfaceMuted, CircleShape)
-            .border(0.5.dp, palette.borderSubtle, CircleShape)
-            .padding(start = 13.dp, end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Search,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = palette.textSecondary,
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Box(modifier = Modifier.weight(1f)) {
-            if (query.isEmpty()) {
-                Text(
-                    text = hint,
-                    style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp),
-                    color = palette.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onSearchChange,
-                singleLine = true,
-                textStyle = MiuixTheme.textStyles.body2.copy(
-                    fontSize = 14.sp,
-                    color = palette.textPrimary,
-                ),
-                cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (query.isNotEmpty()) {
-            Box(
+            .chatBubbleGlass(
+                backdrop = backdrop,
+                cornerRadius = 21.dp,
+                isDark = palette.isDark,
+                tintColor = palette.surfaceMuted,
+                shape = CircleShape,
+            ),
+        leadingIcon = {
+            Icon(
+                imageVector = MiuixIcons.Glass.Search,
+                contentDescription = null,
                 modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .clickable { onSearchChange("") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.page_clear_84fcd7),
-                    modifier = Modifier.size(15.dp),
-                    tint = palette.textSecondary,
-                )
+                    .padding(start = 12.dp, end = 6.dp)
+                    .size(20.dp),
+                tint = palette.textSecondary,
+            )
+        },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable { onSearchChange("") },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = MiuixIcons.Glass.Close,
+                        contentDescription = stringResource(R.string.page_clear_84fcd7),
+                        modifier = Modifier.size(18.dp),
+                        tint = palette.textSecondary,
+                    )
+                }
             }
-        }
-    }
+        },
+    )
 }
 
 /**
@@ -487,6 +521,7 @@ internal fun FlatConversationRow(
  */
 @Composable
 internal fun FlatPaneBottomBar(
+    backdrop: Backdrop? = null,
     query: String,
     onSearchChange: (String) -> Unit,
     hasPermissionAttention: Boolean,
@@ -597,13 +632,14 @@ internal fun FlatPaneBottomBar(
         SearchField(
             query = query,
             palette = palette,
+            backdrop = backdrop,
             onSearchChange = onSearchChange,
             modifier = Modifier.weight(1f),
         )
 
-        FlatCircleIconButton(
-            onClick = onOpenPermissions,
-            size = 42.dp,
+        // 权限/设置换 Miuix GlassIconButton，与顶部胶囊、搜索框同玻璃同高度。
+        PaneGlassIconButton(
+            icon = MiuixIcons.Glass.SecurityStatus,
             contentDescription = stringResource(
                 if (hasPermissionAttention) {
                     R.string.conversation_permission_attention
@@ -611,30 +647,12 @@ internal fun FlatPaneBottomBar(
                     R.string.route_permissions
                 },
             ),
-            palette = palette,
-            modifier = Modifier.size(42.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Security,
-                contentDescription = null,
-                modifier = Modifier.size(19.dp),
-                tint = palette.textPrimary,
-            )
-            if (hasPermissionAttention) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 8.dp, end = 8.dp)
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(MiuixTheme.colorScheme.error, CircleShape),
-                )
-            }
-        }
-
-        FlatCircleIconButton(
-            onClick = onOpenSettings,
-            size = 42.dp,
+            showBadge = hasPermissionAttention,
+            backdrop = backdrop,
+            onClick = onOpenPermissions,
+        )
+        PaneGlassIconButton(
+            icon = MiuixIcons.Glass.SettingsFill,
             contentDescription = stringResource(
                 if (hasUpdateAttention) {
                     R.string.conversation_settings_update_attention
@@ -642,25 +660,44 @@ internal fun FlatPaneBottomBar(
                     R.string.route_settings
                 },
             ),
-            palette = palette,
+            showBadge = hasUpdateAttention,
+            backdrop = backdrop,
+            onClick = onOpenSettings,
+        )
+    }
+}
+
+@Composable
+private fun PaneGlassIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    showBadge: Boolean,
+    backdrop: Backdrop?,
+    onClick: () -> Unit,
+) {
+    Box(modifier = Modifier.size(42.dp)) {
+        GlassIconButton(
+            onClick = onClick,
+            backdrop = backdrop,
+            size = 42.dp,
             modifier = Modifier.size(42.dp),
         ) {
             Icon(
-                imageVector = Icons.Rounded.Settings,
-                contentDescription = null,
-                modifier = Modifier.size(19.dp),
-                tint = palette.textPrimary,
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(26.dp),
+                tint = MiuixTheme.colorScheme.onSurface,
             )
-            if (hasUpdateAttention) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 8.dp, end = 8.dp)
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(MiuixTheme.colorScheme.error, CircleShape),
-                )
-            }
+        }
+        if (showBadge) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 7.dp, end = 7.dp)
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(MiuixTheme.colorScheme.error, CircleShape),
+            )
         }
     }
 }

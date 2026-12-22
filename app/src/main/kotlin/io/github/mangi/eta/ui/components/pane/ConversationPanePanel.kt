@@ -505,6 +505,8 @@ internal fun ConversationPanePanel(
                     }
                     if (isFlatShell) {
                         FlatPaneHeader(
+                            onNewConversation = onNewConversation,
+                            backdrop = backdrop,
                             selectionMode = selectionMode,
                             selectedCount = effectiveSelectedIds.size,
                             allSelected = selectableAllIds.isNotEmpty() && effectiveSelectedIds.size == selectableAllIds.size,
@@ -536,6 +538,7 @@ internal fun ConversationPanePanel(
                             ),
                         )
                         FlatPaneBottomBar(
+                            backdrop = backdrop,
                             query = state.searchQuery,
                             onSearchChange = onSearchChange,
                             hasPermissionAttention = hasPermissionAttention,
