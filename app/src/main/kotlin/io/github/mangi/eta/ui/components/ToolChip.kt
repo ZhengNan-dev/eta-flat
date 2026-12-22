@@ -19,7 +19,7 @@ fun ToolChip(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+            .background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)),
     ) {
         Text(
             text = text,
