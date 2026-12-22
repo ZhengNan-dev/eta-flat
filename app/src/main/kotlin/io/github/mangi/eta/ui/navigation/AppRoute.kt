@@ -46,6 +46,9 @@ sealed interface AppRoute : NavKey {
     data object ScheduledTasks : AppRoute
 
     @Serializable
+    data object Purge : AppRoute
+
+    @Serializable
     data class ScheduledTaskDetail(val taskId: String) : AppRoute
 
     @Serializable

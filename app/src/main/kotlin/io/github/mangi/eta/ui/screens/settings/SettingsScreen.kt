@@ -832,6 +832,7 @@ private fun SettingsPageContent(
     val subagentsTitle = stringResource(R.string.ui_misc_route_subagents)
     val charactersTitle = stringResource(R.string.conversation_dock_characters)
     val scheduledTasksTitle = stringResource(R.string.route_scheduled_tasks)
+    val purgeTitle = stringResource(R.string.route_purge)
     val toolsListTitle = stringResource(R.string.settings_tools_list)
     val webToolsTitle = stringResource(R.string.web_tools_settings_title)
     val imageGenTitle = stringResource(R.string.image_gen_settings_title)
@@ -1031,6 +1032,13 @@ private fun SettingsPageContent(
                             title = scheduledTasksTitle,
                             startAction = { SettingsIcon(Icons.Rounded.Schedule) },
                             onClick = { onNavigate(AppRoute.ScheduledTasks) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(purgeTitle)) {
+                        ArrowPreference(
+                            title = purgeTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.Security) },
+                            onClick = { onNavigate(AppRoute.Purge) },
                         )
                     },
                 ),

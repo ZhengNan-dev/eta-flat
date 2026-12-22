@@ -1178,6 +1178,11 @@ fun AgentAppRoot(
                             onBack = ::popRoute,
                         )
                     }
+                    entry<AppRoute.Purge>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.mangi.eta.ui.screens.purge.PurgeSettingsScreen(
+                            onBack = ::popRoute,
+                        )
+                    }
                     entry<AppRoute.ScheduledTaskDetail>(swipeDismiss = activeSwipeDismiss) { route ->
                         ScheduledTaskDetailScreen(
                             taskId = route.taskId,

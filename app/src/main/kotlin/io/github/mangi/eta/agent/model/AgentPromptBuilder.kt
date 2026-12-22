@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.model
 
+import io.github.mangi.eta.agent.purge.PurgeRuntime
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.agent.inspect.AppInspectToolCatalog
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
@@ -209,6 +210,12 @@ internal object AgentPromptBuilder {
         val skillsVisible = visibleToolNames == null || "skills_read" in visibleToolNames
         if (skillsVisible) {
             buildSkillSystemMessage(skillContext)?.let(::add)
+        }
+        if (PurgeRuntime.enabled) {
+            PurgeRuntime.prompt?.takeIf { it.isNotBlank() }?.let {
+                add(AgentMessage.system(PurgeRuntime.applyCleanRules(it)))
+            }
+            PurgeRuntime.injectText?.takeIf { it.isNotBlank() }?.let { add(AgentMessage.system(it)) }
         }
         if (extraSystemContext.isNotBlank()) {
             add(AgentMessage.system(extraSystemContext))

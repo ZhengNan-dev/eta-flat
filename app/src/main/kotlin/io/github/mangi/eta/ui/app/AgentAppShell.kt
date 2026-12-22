@@ -699,6 +699,7 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.PluginDetail -> stringResource(R.string.route_plugin_detail)
     is AppRoute.PluginPanel -> stringResource(R.string.route_plugin_panel)
     is AppRoute.ScheduledTasks -> stringResource(R.string.route_scheduled_tasks)
+    is AppRoute.Purge -> stringResource(R.string.route_purge)
     is AppRoute.ScheduledTaskDetail -> stringResource(R.string.route_scheduled_task_detail)
     is AppRoute.ScheduledTaskEditor -> stringResource(
         if (route.taskId.isNullOrBlank()) R.string.route_scheduled_task_new else R.string.route_scheduled_task_edit,
