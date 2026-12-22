@@ -58,7 +58,6 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeClient
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.data.model.AppearanceSettings
-import io.github.mangi.eta.data.model.ChatChromeStyle
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.MainActivity
 import io.github.mangi.eta.ui.conversationHandoffStartMode
@@ -357,14 +356,16 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         if (windowView != null) return
         val generation = entryGeneration
         val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+        val blurBehindSupported = isCrossWindowBlurSupported(wm)
         val view = createComposeView {
             val appearance by AppearanceSettingsRepository.settingsFlow()
                 .collectAsStateWithLifecycle(initialValue = AppearanceSettings())
-            val blurBehindSheet = uiState.messages.isNotEmpty() &&
-                appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
-                !handoffExitRequested
-            LaunchedEffect(blurBehindSheet) {
-                updateWindowBlurBehind(blurBehindSheet)
+            // 呼出即模糊：不再等有消息/液态玻璃样式。Overlay 是独立窗口，
+            // Miuix backdrop 采不到其他窗口内容，只能用系统跨窗口模糊
+            // (FLAG_BLUR_BEHIND) 模糊窗口背后的桌面/应用，胶囊半透明表面透出毛玻璃。
+            val blurBehind = !handoffExitRequested
+            LaunchedEffect(blurBehind) {
+                updateWindowBlurBehind(blurBehind)
             }
             AgentAppTheme(
                 appearance = appearance,
@@ -425,6 +426,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                             },
                         handoffRunning = handoffInProgress,
                         exitRequested = handoffExitRequested,
+                        blurBehindActive = blurBehindSupported && !handoffExitRequested,
                         onOpenConversation = ::openConversation,
                     )
                 }
@@ -453,6 +455,11 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             title = "EtaAssistantOverlay"
+            // 首帧就带模糊，避免呼出后先清晰再变糊。
+            if (blurBehindSupported) {
+                flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                blurBehindRadius = blurBehindRadiusPx()
+            }
         }
         runCatching { wm.addView(view, params) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("eta_assistant_overlay_add_failed") {
@@ -463,6 +470,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         windowManager = wm
         windowView = view
         windowParams = params
+        lastAppliedBlurRadiusPx = if (blurBehindSupported) blurBehindRadiusPx() else 0
         registerSystemBackCallback(view)
         view.requestFocus()
     }
@@ -756,14 +764,20 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         runCatching { wm.updateViewLayout(view, params) }
     }
 
+    private fun isCrossWindowBlurSupported(wm: WindowManager): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
+
+    private fun blurBehindRadiusPx(): Int =
+        (32f * resources.displayMetrics.density).toInt()
+
     private fun updateWindowBlurBehind(enabled: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val wm = windowManager ?: return
         val view = windowView ?: return
         val params = windowParams ?: return
-        val crossWindowBlurSupported = runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
-        val targetRadiusPx = if (enabled && crossWindowBlurSupported) {
-            (24f * resources.displayMetrics.density).toInt()
+        val targetRadiusPx = if (enabled && isCrossWindowBlurSupported(wm)) {
+            blurBehindRadiusPx()
         } else {
             0
         }

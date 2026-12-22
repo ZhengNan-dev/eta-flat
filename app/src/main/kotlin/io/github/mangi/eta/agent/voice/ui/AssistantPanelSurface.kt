@@ -199,11 +199,16 @@ internal fun resolveEtaVoicePanelColors(
 }
 
 @Composable
-internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
+internal fun rememberEtaVoicePanelColors(
+    // 系统跨窗口模糊已生效时强制液态玻璃半透明表面，让模糊透出来；
+    // 模糊不可用时保持原不透明度，避免纯透明透字。
+    forceLiquidGlass: Boolean = false,
+): EtaVoicePanelColors {
     val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val accent = MiuixTheme.colorScheme.primary
     val destructive = MiuixTheme.colorScheme.error
-    val liquidGlass = LocalAppearanceSettings.current.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS
+    val liquidGlass = forceLiquidGlass ||
+        LocalAppearanceSettings.current.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS
     return remember(dark, accent, destructive, liquidGlass) {
         resolveEtaVoicePanelColors(
             dark = dark,
