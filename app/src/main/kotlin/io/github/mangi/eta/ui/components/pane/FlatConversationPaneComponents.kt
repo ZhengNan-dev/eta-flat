@@ -158,7 +158,7 @@ private fun HeaderTextChip(
     bgColor: Color,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(18.dp)
     Box(
         modifier = Modifier
             .clip(shape)
@@ -265,7 +265,7 @@ internal fun FlatPaneNavSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 46.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .clickable(
                         interactionSource = interaction,
                         indication = null,
@@ -328,7 +328,7 @@ internal fun FlatConversationRow(
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberFlatChatPalette()
-    val rowShape = RoundedCornerShape(14.dp)
+    val rowShape = RoundedCornerShape(18.dp)
     val hasMeta = !subtitle.isNullOrBlank() || !statusText.isNullOrBlank()
     val rowBg = when {
         selectionMode && checked -> MiuixTheme.colorScheme.primary.copy(alpha = if (palette.isDark) 0.16f else 0.10f)

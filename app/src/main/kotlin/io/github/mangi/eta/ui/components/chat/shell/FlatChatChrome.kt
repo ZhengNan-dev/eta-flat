@@ -169,7 +169,7 @@ internal fun Modifier.flatInputContainer(
     palette: FlatChatPalette,
     borderColor: Color = palette.borderSubtle,
     borderWidth: Dp = 0.75.dp,
-    cornerRadius: Dp = 26.dp,
+    cornerRadius: Dp = 28.dp,
     chatBackground: ChatBackgroundSettings = ChatBackgroundSettings(),
     useHighlightBorder: Boolean = false,
 ): Modifier {
