@@ -936,6 +936,7 @@ fun AgentAppRoot(
                             onAction = { action ->
                                 when (action) {
                                     PermissionHealthAction.NavigateBack -> popRoute()
+                                    PermissionHealthAction.RootGrantAll -> permissionHealth.rootGrantAll()
                                     is PermissionHealthAction.OpenItemAction -> {
                                         when (action.itemId) {
                                             LOCAL_NETWORK_PERMISSION_ITEM_ID -> requestLocalNetworkPermission()
