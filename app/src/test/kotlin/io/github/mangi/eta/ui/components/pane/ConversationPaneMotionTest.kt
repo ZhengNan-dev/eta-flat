@@ -9,11 +9,11 @@ class ConversationPaneMotionTest {
     fun closedAndOpenPositionsMatchTheViewportEdges() {
         val closed = conversationPaneMotion(0f, 320f)
         assertEquals(0f, closed.foregroundOffset, 0f)
-        assertEquals(-320f * 0.28f, closed.panelOffset, 0.001f)
+        assertEquals(-320f, closed.panelOffset, 0.001f)
         assertEquals(0f, closed.progress, 0f)
 
         val open = conversationPaneMotion(320f, 320f)
-        assertEquals(320f, open.foregroundOffset, 0f)
+        assertEquals(320f * 0.38f, open.foregroundOffset, 0.001f)
         assertEquals(0f, open.panelOffset, 0f)
         assertEquals(1f, open.progress, 0f)
     }
@@ -24,13 +24,13 @@ class ConversationPaneMotionTest {
             val positions = listOf(0f, 0.1f, 0.5f, 0.6f, 40f, width / 2f, width)
             val opening = positions.map { conversationPaneMotion(it, width) }
             opening.forEach { motion ->
-                assertEquals(-width * 0.28f * (1f - motion.progress), motion.panelOffset, 0.001f)
+                assertEquals(motion.progress * width - width, motion.panelOffset, 0.001f)
             }
             assertTrue(opening[3].progress < 0.01f)
             opening.zipWithNext().forEach { (before, after) ->
                 assertTrue(after.progress >= before.progress)
                 assertEquals(
-                    (after.foregroundOffset - before.foregroundOffset) * 0.28f,
+                    (after.foregroundOffset - before.foregroundOffset) / 0.38f,
                     after.panelOffset - before.panelOffset,
                     0.001f,
                 )

@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -308,6 +309,10 @@ internal fun AgentAttachmentPickerButton(
             MiuixIcons.Glass.Edit,
         )
     }
+    val addRotation by animateFloatAsState(
+        targetValue = if (showPopup) 45f else 0f,
+        label = "addRotation",
+    )
     Box(modifier = modifier) {
         IconButton(
             onClick = { showPopup = true },
@@ -333,13 +338,13 @@ internal fun AgentAttachmentPickerButton(
             Icon(
                 imageVector = MiuixIcons.Glass.Add,
                 contentDescription = stringResource(R.string.ui_add_attachment_dba9e8),
-                modifier = if (isFlatShell && glassBackdrop == null) {
+                modifier = (if (isFlatShell && glassBackdrop == null) {
                     Modifier.size(23.dp)
                 } else {
                     Modifier
                         .size(23.dp)
                         .glassPopupAnchorContent(popupAnchor)
-                },
+                }).graphicsLayer { rotationZ = addRotation },
                 tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
             )
         }

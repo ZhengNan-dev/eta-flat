@@ -13,8 +13,8 @@ internal fun conversationPaneMotion(offset: Float, paneWidth: Float): Conversati
     val progress = if (width > 0f) displacement / width else 0f
     return ConversationPaneMotion(
         progress = progress,
-        foregroundOffset = displacement,
-        // Operit 式视差：侧栏以慢于主界面的速度从左露出，而非与主界面等速并排推移。
-        panelOffset = -width * 0.28f * (1f - progress),
+        foregroundOffset = displacement * 0.38f,
+        // Operit 式层级：侧栏在上层从左滑入覆盖，聊天页在下层右移缩小。
+        panelOffset = displacement - width,
     )
 }

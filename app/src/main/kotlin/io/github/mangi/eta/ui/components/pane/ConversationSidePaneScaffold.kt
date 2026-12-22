@@ -308,8 +308,7 @@ fun ConversationSidePaneScaffold(
                     // 物理左侧是会话区；不随 RTL 改变两个槽位的关系。
                     val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
                     val offset = motion.foregroundOffset.fastRoundToInt()
-                    panel.placeWithLayer(motion.panelOffset.fastRoundToInt(), 0)
-                    // Operit 式展开：主界面整体右移的同时缩小并带圆角，背景/侧栏从左侧露出。
+                    // 先放聊天页（下层），再放侧栏（上层滑入覆盖）。
                     page.placeWithLayer(offset, 0) {
                         val scale = 1f - 0.12f * motion.progress
                         scaleX = scale
@@ -317,6 +316,14 @@ fun ConversationSidePaneScaffold(
                         clip = motion.progress > 0f
                         shape = RoundedCornerShape((36f * motion.progress).dp)
                         shadowElevation = 36f * motion.progress
+                    }
+                    panel.placeWithLayer(motion.panelOffset.fastRoundToInt(), 0) {
+                        shadowElevation = 24f * motion.progress
+                        clip = motion.progress > 0f
+                        shape = RoundedCornerShape(
+                            topEnd = (28f * motion.progress).dp,
+                            bottomEnd = (28f * motion.progress).dp,
+                        )
                     }
                 }
             }
