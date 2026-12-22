@@ -286,7 +286,9 @@ fun ConversationSidePaneScaffold(
                             scaleY = scale
                             clip = true
                             shape = RoundedCornerShape((36f * motion.progress).dp)
-                            shadowElevation = 36f * motion.progress
+                            // 不给控件层加 shadowElevation：缩放后图层底边的
+                            // 投影会在输入框下方形成一条横贯全宽的黑条。
+                            // 层次感由上层侧栏自身的阴影提供。
                         }
                         .drawWithContent {
                             drawContent()
