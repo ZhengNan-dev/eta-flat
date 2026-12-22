@@ -11,8 +11,8 @@ class ChatChromeStyleTest {
 
     @Test
     fun persistedValueFallbacksToFlatMinimal() {
-        assertEquals(ChatChromeStyle.FLAT_MINIMAL, ChatChromeStyle.fromPersistedValue(null))
-        assertEquals(ChatChromeStyle.FLAT_MINIMAL, ChatChromeStyle.fromPersistedValue("unknown"))
+        assertEquals(ChatChromeStyle.LIQUID_GLASS, ChatChromeStyle.fromPersistedValue(null))
+        assertEquals(ChatChromeStyle.LIQUID_GLASS, ChatChromeStyle.fromPersistedValue("unknown"))
         assertEquals(ChatChromeStyle.FLAT_MINIMAL, ChatChromeStyle.fromPersistedValue("flat_minimal"))
         assertEquals(ChatChromeStyle.LIQUID_GLASS, ChatChromeStyle.fromPersistedValue("liquid_glass"))
     }

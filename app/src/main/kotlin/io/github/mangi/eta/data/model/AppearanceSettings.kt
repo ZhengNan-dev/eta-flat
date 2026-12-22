@@ -49,7 +49,7 @@ enum class ChatChromeStyle(val persistedValue: String) {
 
     companion object {
         fun fromPersistedValue(value: String?): ChatChromeStyle =
-            entries.firstOrNull { it.persistedValue == value } ?: FLAT_MINIMAL
+            entries.firstOrNull { it.persistedValue == value } ?: LIQUID_GLASS
     }
 }
 
@@ -97,7 +97,7 @@ data class AppearanceSettings(
     val showMessageTimestamp: Boolean = false,
     val enterToSendEnabled: Boolean = false,
     val interfaceScale: Float = DEFAULT_INTERFACE_SCALE,
-    val chatChromeStyle: ChatChromeStyle = ChatChromeStyle.FLAT_MINIMAL,
+    val chatChromeStyle: ChatChromeStyle = ChatChromeStyle.LIQUID_GLASS,
     val chatBackground: ChatBackgroundSettings = ChatBackgroundSettings(),
     val startupConversationMode: StartupConversationMode = StartupConversationMode.LAST_CONVERSATION,
     val emptyStateSuggestionMode: EmptyStateSuggestionMode = EmptyStateSuggestionMode.SMART,

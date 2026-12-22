@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -307,8 +308,16 @@ fun ConversationSidePaneScaffold(
                     // 物理左侧是会话区；不随 RTL 改变两个槽位的关系。
                     val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
                     val offset = motion.foregroundOffset.fastRoundToInt()
-                    panel.placeWithLayer(offset - panel.width, 0)
-                    page.placeWithLayer(offset, 0)
+                    panel.placeWithLayer(motion.panelOffset.fastRoundToInt(), 0)
+                    // Operit 式展开：主界面整体右移的同时缩小并带圆角，背景/侧栏从左侧露出。
+                    page.placeWithLayer(offset, 0) {
+                        val scale = 1f - 0.08f * motion.progress
+                        scaleX = scale
+                        scaleY = scale
+                        clip = motion.progress > 0f
+                        shape = RoundedCornerShape((28f * motion.progress).dp)
+                        shadowElevation = 24f * motion.progress
+                    }
                 }
             }
         }

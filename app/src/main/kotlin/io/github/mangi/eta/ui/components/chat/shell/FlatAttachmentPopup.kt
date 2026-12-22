@@ -88,7 +88,7 @@ internal fun FlatAttachmentPopup(
     val palette = rememberFlatChatPalette()
     val density = LocalDensity.current
     val liftUp = with(density) { (-44).dp.roundToPx() }
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(28.dp)
 
     Popup(
         alignment = Alignment.BottomStart,
@@ -99,18 +99,21 @@ internal fun FlatAttachmentPopup(
         Column(
             modifier = modifier
                 .padding(horizontal = 4.dp)
-                .widthIn(min = 240.dp, max = 284.dp)
+                .widthIn(min = 268.dp, max = 316.dp)
                 .shadow(
-                    elevation = 10.dp,
+                    elevation = 18.dp,
                     shape = shape,
                     ambientColor = palette.shadowColor,
                     spotColor = palette.shadowColor,
                 )
                 .clip(shape)
-                .background(palette.surfaceElevated, shape)
-                .border(0.5.dp, palette.borderSubtle, shape)
-                .padding(vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp),
+                .background(
+                    palette.surfaceElevated.copy(alpha = if (palette.isDark) 0.84f else 0.90f),
+                    shape,
+                )
+                .border(0.75.dp, palette.borderSubtle, shape)
+                .padding(horizontal = 6.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             if (headerContent != null) {
                 headerContent(palette)
@@ -138,28 +141,31 @@ private fun AttachmentRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 50.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .heightIn(min = 54.dp)
+            .clip(RoundedCornerShape(16.dp))
             .clickable {
                 // 先收起再执行，避免动作触发导航后菜单还挂在旧锚点上。
                 onDismiss()
                 item.onClick()
             }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(palette.surfaceMuted, CircleShape),
+                .size(40.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    MiuixTheme.colorScheme.primary.copy(alpha = if (palette.isDark) 0.16f else 0.10f),
+                    RoundedCornerShape(14.dp),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = item.icon,
                 contentDescription = null,
-                modifier = Modifier.size(19.dp),
-                tint = palette.textPrimary,
+                modifier = Modifier.size(20.dp),
+                tint = MiuixTheme.colorScheme.primary,
             )
         }
         Spacer(modifier = Modifier.width(12.dp))

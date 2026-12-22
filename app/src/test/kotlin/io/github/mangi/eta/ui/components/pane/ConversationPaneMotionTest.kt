@@ -9,7 +9,7 @@ class ConversationPaneMotionTest {
     fun closedAndOpenPositionsMatchTheViewportEdges() {
         val closed = conversationPaneMotion(0f, 320f)
         assertEquals(0f, closed.foregroundOffset, 0f)
-        assertEquals(-320f, closed.panelOffset, 0f)
+        assertEquals(-320f * 0.28f, closed.panelOffset, 0.001f)
         assertEquals(0f, closed.progress, 0f)
 
         val open = conversationPaneMotion(320f, 320f)
@@ -19,20 +19,20 @@ class ConversationPaneMotionTest {
     }
 
     @Test
-    fun panesStayAdjacentWithoutOverlapOrGapsThroughoutEitherDirection() {
+    fun panelParallaxMovesSlowerThanForegroundThroughoutEitherDirection() {
         for (width in listOf(280f, 320f, 340f)) {
             val positions = listOf(0f, 0.1f, 0.5f, 0.6f, 40f, width / 2f, width)
             val opening = positions.map { conversationPaneMotion(it, width) }
             opening.forEach { motion ->
-                assertEquals(motion.foregroundOffset, motion.panelOffset + width, 0.0001f)
+                assertEquals(-width * 0.28f * (1f - motion.progress), motion.panelOffset, 0.001f)
             }
             assertTrue(opening[3].progress < 0.01f)
             opening.zipWithNext().forEach { (before, after) ->
                 assertTrue(after.progress >= before.progress)
                 assertEquals(
-                    after.foregroundOffset - before.foregroundOffset,
+                    (after.foregroundOffset - before.foregroundOffset) * 0.28f,
                     after.panelOffset - before.panelOffset,
-                    0.0001f,
+                    0.001f,
                 )
             }
             val closing = positions.reversed().map { conversationPaneMotion(it, width) }

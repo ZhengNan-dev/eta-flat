@@ -91,6 +91,7 @@ import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -504,8 +505,8 @@ private fun ToolProfileSegmentedSection(
         AgentToolProfile.FOCUS_DEV to stringResource(R.string.tool_profile_focus_dev_short),
         AgentToolProfile.PURE_CHAT to stringResource(R.string.tool_profile_pure_chat_short),
     )
-    val trackShape = RoundedCornerShape(14.dp)
-    val pillShape = RoundedCornerShape(11.dp)
+    val trackShape = RoundedCornerShape(16.dp)
+    val pillShape = RoundedCornerShape(13.dp)
 
     Column(
         modifier = Modifier
@@ -539,8 +540,8 @@ private fun ToolProfileSegmentedSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(trackShape)
-                .background(palette.surfaceMuted, trackShape)
-                .padding(3.dp),
+                .background(palette.surfaceMuted.copy(alpha = 0.72f), trackShape)
+                .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             segments.forEach { (profile, label) ->
@@ -559,13 +560,13 @@ private fun ToolProfileSegmentedSection(
                             },
                         )
                         .clickable(role = Role.RadioButton) { onSelect(profile) }
-                        .padding(vertical = 7.dp),
+                        .padding(vertical = 9.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = label,
                         style = MiuixTheme.textStyles.footnote1.copy(
-                            fontSize = 13.sp,
+                            fontSize = 14.sp,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                         ),
                         color = if (isSelected) palette.textPrimary else palette.textSecondary,
@@ -586,8 +587,7 @@ private fun OrchestratorToggleRow(
 ) {
     val active = checked && enabled
     val primary = MiuixTheme.colorScheme.primary
-    val rowShape = RoundedCornerShape(12.dp)
-    val trackColor = if (active) primary else palette.surfaceMuted
+    val rowShape = RoundedCornerShape(16.dp)
     val contentAlpha = if (enabled) 1f else 0.45f
     Row(
         modifier = Modifier
@@ -604,16 +604,24 @@ private fun OrchestratorToggleRow(
                 shape = rowShape,
             )
             .clickable(enabled = enabled, role = Role.Switch) { onToggle(!checked) }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(
-            imageVector = Icons.Rounded.AccountTree,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = (if (active) primary else palette.textSecondary).copy(alpha = contentAlpha),
-        )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(primary.copy(alpha = if (active) 0.16f else 0.08f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AccountTree,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = (if (active) primary else palette.textSecondary).copy(alpha = contentAlpha),
+            )
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.orchestrator_mode_label),
@@ -635,22 +643,11 @@ private fun OrchestratorToggleRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Box(
-            modifier = Modifier
-                .size(width = 34.dp, height = 20.dp)
-                .clip(CircleShape)
-                .background(trackColor.copy(alpha = if (enabled) 1f else 0.5f), CircleShape)
-                .padding(2.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .align(if (active) Alignment.CenterEnd else Alignment.CenterStart)
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .background(palette.surfaceElevated, CircleShape)
-                    .border(0.5.dp, palette.borderSubtle, CircleShape),
-            )
-        }
+        Switch(
+            checked = checked,
+            onCheckedChange = { next -> if (enabled) onToggle(next) },
+            enabled = enabled,
+        )
     }
 }
 
