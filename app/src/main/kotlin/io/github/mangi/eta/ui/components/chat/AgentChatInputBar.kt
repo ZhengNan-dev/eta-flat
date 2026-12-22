@@ -593,6 +593,12 @@ internal fun AgentChatInputBar(
                             shadow = GlassShadows.Float,
                             shading = false,
                         )
+                        // 毛玻璃之上叠 tint，避免壁纸颜色（蓝天等）整块透出显得突兀；
+                        // 只去加号/发送的圆形底，输入框本身的背景保留。
+                        .background(
+                            flatPalette.surfaceElevated.copy(alpha = if (isDark) 0.72f else 0.78f),
+                            liquidInputShape,
+                        )
                         .then(
                             if (isHoldingSpeech) {
                                 Modifier.border(inputBorderWidth, inputBorderColor, liquidInputShape)
@@ -638,6 +644,10 @@ internal fun AgentChatInputBar(
                                     color = inputBorderColor,
                                     cornerRadius = 24.dp,
                                 ),
+                        )
+                        .background(
+                            inputBg.copy(alpha = if (isDark) 0.72f else 0.78f),
+                            inputShape,
                         )
                         .then(
                             if (isHoldingSpeech && glassBackdrop != null && isRuntimeShaderSupported()) {
