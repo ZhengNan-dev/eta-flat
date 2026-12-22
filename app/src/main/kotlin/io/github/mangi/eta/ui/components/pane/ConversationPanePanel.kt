@@ -523,7 +523,17 @@ internal fun ConversationPanePanel(
                                 selectionMode = false
                                 selectedIds = emptySet()
                             },
-                            modifier = Modifier.background(containerColor.copy(alpha = 0.22f)),
+                            // 顶/底栏与侧栏整块同款毛玻璃：采样同一场景 backdrop、
+                            // 同 tint，滚到栏下的列表文字被模糊遮住，不再是两条
+                            // 半透明色带压在整块玻璃上。
+                            modifier = Modifier.chatBubbleGlass(
+                                backdrop = backdrop,
+                                cornerRadius = 0.dp,
+                                isDark = containerColor.luminance() < 0.5f,
+                                tintColor = containerColor.copy(alpha = 0.30f),
+                                shape = RoundedCornerShape(topEnd = 28.dp),
+                                tintOverlayFraction = 0.45f,
+                            ),
                         )
                         FlatPaneBottomBar(
                             query = state.searchQuery,
@@ -547,7 +557,14 @@ internal fun ConversationPanePanel(
                                     showBatchDeleteConfirm = true
                                 }
                             },
-                            modifier = Modifier.background(containerColor.copy(alpha = 0.22f)),
+                            modifier = Modifier.chatBubbleGlass(
+                                backdrop = backdrop,
+                                cornerRadius = 0.dp,
+                                isDark = containerColor.luminance() < 0.5f,
+                                tintColor = containerColor.copy(alpha = 0.30f),
+                                shape = RoundedCornerShape(bottomEnd = 28.dp),
+                                tintOverlayFraction = 0.45f,
+                            ),
                         )
                     } else {
                         ConversationPaneTopBar(
