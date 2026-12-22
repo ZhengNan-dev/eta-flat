@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="ui_permission_root_grant_all">Root 一鍵授權</string>
+  <string name="ui_permission_root_granting">Root 授權中…</string>
+  <string name="ui_permission_root_grant_summary">透過 Root 一次授予下方全部權限；無法這樣授予的項目會列出，請手動開啟。</string>
+  <string name="ui_permission_root_grant_all_done">全部權限已授權。</string>
+  <string name="ui_permission_root_grant_partial">仍未授權：%1$s，請點對應項手動開啟。</string>
+  <string name="ui_permission_root_grant_failed">Root 授權失敗，請確認已授予 Root，或手動開啟各項權限。</string>
+</resources>
