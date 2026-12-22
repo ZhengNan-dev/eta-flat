@@ -3,7 +3,6 @@ package io.github.mangi.eta.ui.components.pane
 import androidx.compose.ui.util.fastCoerceIn
 internal data class ConversationPaneMotion(
     val progress: Float,
-    val foregroundOffset: Float,
     val panelOffset: Float,
 )
 
@@ -13,8 +12,7 @@ internal fun conversationPaneMotion(offset: Float, paneWidth: Float): Conversati
     val progress = if (width > 0f) displacement / width else 0f
     return ConversationPaneMotion(
         progress = progress,
-        foregroundOffset = displacement * 0.38f,
-        // Operit 式层级：侧栏在上层从左滑入覆盖，聊天页在下层右移缩小。
+        // 背景（聊天页）静止不动，只有侧栏在上层从左滑入覆盖，不带着背景滑动/缩放。
         panelOffset = displacement - width,
     )
 }

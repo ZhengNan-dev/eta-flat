@@ -157,10 +157,9 @@ fun ConversationSidePaneScaffold(
             }
         }
         val panelListState = rememberLazyListState()
-        // 侧栏毛玻璃采样全屏场景层（壁纸 + 右移缩小的聊天页，见下方根容器首个子层）：
-        // 场景层本身全屏静止、坐标恒定，聊天页的位移/缩放发生在场景内部，
-        // 故侧栏任意位置都有纹理（无黑块/亮条），且压在侧栏下面的聊天文字能模糊透出，
-        // 不会像只采样壁纸时那样整段消失。侧栏在场景层之外，不自采样。
+        // 侧栏毛玻璃采样全屏场景层（壁纸 + 静止的聊天页，见下方根容器首个子层）：
+        // 场景层全屏静止、坐标恒定，故侧栏任意位置都有纹理（无黑块/亮条），
+        // 且压在侧栏下面的聊天文字能模糊透出，不会整段消失。侧栏在场景层之外，不自采样。
         val paneGlassBackdrop = rememberGlassBackdrop(MiuixTheme.colorScheme.background)
         val appearance = LocalAppearanceSettings.current
         val scope = rememberCoroutineScope()
@@ -237,8 +236,8 @@ fun ConversationSidePaneScaffold(
                 ),
             contentAlignment = AbsoluteAlignment.TopLeft,
         ) {
-            // 全屏场景采样层：壁纸 + 聊天页。聊天页右移/缩放/圆角/压暗都在场景内完成，
-            // 侧栏（场景外上层）采样到的就是其下方真实画面，文字模糊透出而非消失。
+            // 全屏场景采样层：壁纸 + 静止聊天页。侧栏（场景外上层）采样到的就是
+            // 其下方真实画面，文字模糊透出而非消失；展开时背景不滑动。
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -248,24 +247,10 @@ fun ConversationSidePaneScaffold(
                     settings = appearance.chatBackground,
                     modifier = Modifier.fillMaxSize(),
                 )
+                // 聊天页静止：展开侧栏时不右移、不缩放、不带背景滑动，仅侧栏滑入覆盖。
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .offset {
-                            val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
-                            IntOffset(motion.foregroundOffset.fastRoundToInt(), 0)
-                        }
-                        .graphicsLayer {
-                            val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
-                            val scale = 1f - 0.12f * motion.progress
-                            scaleX = scale
-                            scaleY = scale
-                            // clip 恒开（progress=0 时圆角 0 等价无裁剪），避免展开首帧
-                            // 图层裁剪开关切换导致背景闪烁。
-                            clip = true
-                            shape = RoundedCornerShape((36f * motion.progress).dp)
-                            shadowElevation = 36f * motion.progress
-                        }
                         .drawWithContent {
                             drawContent()
                             val progress = conversationPaneMotion(paneDragState.offset, paneWidthPx).progress
