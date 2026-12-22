@@ -47,7 +47,9 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.app.LocalTopLayer
+import io.github.mangi.eta.ui.components.chat.shell.ChatBackgroundLayer
 import io.github.mangi.eta.ui.model.ConversationPaneUiState
 import io.github.mangi.eta.ui.model.ConversationSummaryUi
 import kotlinx.coroutines.flow.collectLatest
@@ -154,9 +156,12 @@ fun ConversationSidePaneScaffold(
             }
         }
         val panelListState = rememberLazyListState()
-        // 侧栏毛玻璃采样聊天页（兄弟层，不自采样）。常驻录制预热：
-        // 若展开瞬间才挂 layerBackdrop，首帧采样为空/旧纹理，背景会闪一下。
+        // 侧栏毛玻璃只采样静态全屏壁纸层（见下方根容器首个子层），不采样聊天页：
+        // 聊天页展开时会右移+缩放，采样纹理左边界落在侧栏中间，边界外无纹理变纯黑、
+        // 边界处出现亮条且随动画闪烁，采样到的聊天文字还会透进侧栏成黑块。
+        // 静态壁纸层全屏常驻，侧栏任意位置都有纹理，坐标不随展开动画变化。
         val paneGlassBackdrop = rememberGlassBackdrop(MiuixTheme.colorScheme.background)
+        val appearance = LocalAppearanceSettings.current
         val scope = rememberCoroutineScope()
         val focusManager = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
@@ -231,6 +236,14 @@ fun ConversationSidePaneScaffold(
                 ),
             contentAlignment = AbsoluteAlignment.TopLeft,
         ) {
+            // 静态壁纸采样层：全屏铺在最底层供侧栏毛玻璃采样，坐标恒定。
+            // 聊天页收起时不透明底色盖住它；展开时露出的区域也是壁纸，与侧栏模糊一致。
+            ChatBackgroundLayer(
+                settings = appearance.chatBackground,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .captureGlassBackdrop(paneGlassBackdrop),
+            )
             // 两个槽位并排测量和放置，由同一位移推移；不在聊天内容下面叠放侧栏。
             // 侧栏保留组合，避免每次起手重新创建列表和搜索框。
             Layout(
@@ -283,7 +296,6 @@ fun ConversationSidePaneScaffold(
                     ) {
                         Box(
                             modifier = Modifier
-                                .captureGlassBackdrop(paneGlassBackdrop)
                                 .focusProperties {
                                     onEnter = { if (isRevealed) cancelFocusChange() }
                                 }

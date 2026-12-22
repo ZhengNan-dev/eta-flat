@@ -250,9 +250,11 @@ internal fun ConversationPanePanel(
                 backdrop = backdrop,
                 cornerRadius = 28.dp,
                 isDark = containerColor.luminance() < 0.5f,
-                tintColor = containerColor.copy(alpha = 0.85f),
+                // tint 别压太深：采样的是静态壁纸，0.85*0.85 会把整块侧栏压成黑块；
+                // 0.80*0.80 透出模糊壁纸的同时白字仍可读。
+                tintColor = containerColor.copy(alpha = 0.80f),
                 shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
-                tintOverlayFraction = 0.85f,
+                tintOverlayFraction = 0.80f,
             ),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
