@@ -49,6 +49,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
 import io.github.mangi.eta.ui.app.LocalTopLayer
 import io.github.mangi.eta.ui.components.chat.shell.ChatBackgroundLayer
 import io.github.mangi.eta.ui.model.ConversationPaneUiState
@@ -114,7 +115,8 @@ fun ConversationSidePaneScaffold(
     val fallbackTopLayer = if (existingTopLayer == null) remember { TopLayerState() } else null
     val activeTopLayer = existingTopLayer ?: fallbackTopLayer!!
 
-    CompositionLocalProvider(LocalTopLayer provides activeTopLayer) {
+    val wallpaperBackdrop = rememberGlassBackdrop(Color.Transparent)
+    CompositionLocalProvider(LocalTopLayer provides activeTopLayer, LocalChatWallpaperBackdrop provides wallpaperBackdrop) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val paneWidth = minOf(maxWidth * ConversationPaneMetrics.PaneWidthFraction, ConversationPaneMetrics.PaneMaxWidth)
@@ -157,9 +159,8 @@ fun ConversationSidePaneScaffold(
             }
         }
         val panelListState = rememberLazyListState()
-        // 侧栏毛玻璃采样全屏场景层（壁纸 + 静止的聊天页，见下方根容器首个子层）：
-        // 场景层全屏静止、坐标恒定，故侧栏任意位置都有纹理（无黑块/亮条），
-        // 且压在侧栏下面的聊天文字能模糊透出，不会整段消失。侧栏在场景层之外，不自采样。
+        // 侧栏毛玻璃采样全屏场景层（轻微视差的壁纸 + 位移更多的控件层）。
+        // 背景与控件分离：背景只动一点，气泡/输入框等控件动得多。
         val paneGlassBackdrop = rememberGlassBackdrop(MiuixTheme.colorScheme.background)
         val appearance = LocalAppearanceSettings.current
         val scope = rememberCoroutineScope()
@@ -236,8 +237,7 @@ fun ConversationSidePaneScaffold(
                 ),
             contentAlignment = AbsoluteAlignment.TopLeft,
         ) {
-            // 全屏场景采样层：壁纸 + 静止聊天页。侧栏（场景外上层）采样到的就是
-            // 其下方真实画面，文字模糊透出而非消失；展开时背景不滑动。
+            // 全屏场景采样层：背景轻微视差，控件层位移更多并轻微缩放。
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -245,18 +245,41 @@ fun ConversationSidePaneScaffold(
             ) {
                 ChatBackgroundLayer(
                     settings = appearance.chatBackground,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .offset {
+                            val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
+                            IntOffset(motion.backgroundOffset.fastRoundToInt(), 0)
+                        }
+                        .graphicsLayer {
+                            // 放大一点盖住视差露出的边缘。
+                            scaleX = 1.08f
+                            scaleY = 1.08f
+                        }
+                        .captureGlassBackdrop(wallpaperBackdrop),
                 )
-                // 聊天页静止：展开侧栏时不右移、不缩放、不带背景滑动，仅侧栏滑入覆盖。
+                // 控件层：气泡/输入框/顶栏等随展开明显右移缩放，背景只轻微跟随。
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .offset {
+                            val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
+                            IntOffset(motion.foregroundOffset.fastRoundToInt(), 0)
+                        }
+                        .graphicsLayer {
+                            val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
+                            val scale = 1f - 0.08f * motion.progress
+                            scaleX = scale
+                            scaleY = scale
+                            clip = true
+                            shape = RoundedCornerShape((36f * motion.progress).dp)
+                            shadowElevation = 36f * motion.progress
+                        }
                         .drawWithContent {
                             drawContent()
                             val progress = conversationPaneMotion(paneDragState.offset, paneWidthPx).progress
                             drawRect(Color.Black, alpha = ConversationPaneMetrics.ChatScrimAlpha * progress)
-                        }
-                        .background(MiuixTheme.colorScheme.background),
+                        },
                 ) {
                     Box(
                         modifier = Modifier

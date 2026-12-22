@@ -8,16 +8,21 @@ class ConversationPaneMotionTest {
     @Test
     fun closedAndOpenPositionsMatchTheViewportEdges() {
         val closed = conversationPaneMotion(0f, 320f)
+        assertEquals(0f, closed.backgroundOffset, 0f)
+        assertEquals(0f, closed.foregroundOffset, 0f)
         assertEquals(-320f, closed.panelOffset, 0.001f)
         assertEquals(0f, closed.progress, 0f)
 
         val open = conversationPaneMotion(320f, 320f)
+        assertEquals(320f * 0.08f, open.backgroundOffset, 0.001f)
+        assertEquals(320f * 0.38f, open.foregroundOffset, 0.001f)
+        assertTrue(open.foregroundOffset > open.backgroundOffset * 4f)
         assertEquals(0f, open.panelOffset, 0f)
         assertEquals(1f, open.progress, 0f)
     }
 
     @Test
-    fun panelSlidesOverStaticBackgroundThroughoutEitherDirection() {
+    fun backgroundParallaxIsSlightAndControlsMoveMore() {
         for (width in listOf(280f, 320f, 340f)) {
             val positions = listOf(0f, 0.1f, 0.5f, 0.6f, 40f, width / 2f, width)
             val opening = positions.map { conversationPaneMotion(it, width) }
@@ -25,6 +30,7 @@ class ConversationPaneMotionTest {
                 assertEquals(motion.progress * width - width, motion.panelOffset, 0.001f)
             }
             assertTrue(opening[3].progress < 0.01f)
+            opening.forEach { assertTrue(it.foregroundOffset >= it.backgroundOffset) }
             opening.zipWithNext().forEach { (before, after) ->
                 assertTrue(after.progress >= before.progress)
                 assertTrue(after.panelOffset >= before.panelOffset)

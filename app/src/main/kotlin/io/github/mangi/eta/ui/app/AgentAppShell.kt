@@ -169,13 +169,14 @@ internal fun AgentAppShell(
             useFlatHomeShell -> null
             else -> rememberGlassBackdrop()
         }
-        val wallpaperBackdrop = if (useLiquidGlassHome && hasCustomHomeBg) {
+        val externalWallpaperBackdrop = LocalChatWallpaperBackdrop.current
+        val wallpaperBackdrop = externalWallpaperBackdrop ?: if (useLiquidGlassHome && hasCustomHomeBg) {
             rememberGlassBackdrop(containerColor = Color.Transparent)
         } else {
             null
         }
         Box(modifier = Modifier.fillMaxSize()) {
-            if (hasCustomHomeBg && !useLiquidGlassHome) {
+            if (hasCustomHomeBg && !useLiquidGlassHome && externalWallpaperBackdrop == null) {
                 ChatBackgroundLayer(
                     settings = chatBg,
                     modifier = Modifier.fillMaxSize(),
@@ -184,6 +185,7 @@ internal fun AgentAppShell(
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = when {
+                    externalWallpaperBackdrop != null -> Color.Transparent
                     hasCustomHomeBg -> Color.Transparent
                     useFlatHomeShell -> flatPalette!!.pageBackground
                     else -> MiuixTheme.colorScheme.background
@@ -232,7 +234,7 @@ internal fun AgentAppShell(
                             else Modifier,
                         ),
                 ) {
-                    if (hasCustomHomeBg && useLiquidGlassHome) {
+                    if (hasCustomHomeBg && useLiquidGlassHome && externalWallpaperBackdrop == null) {
                         ChatBackgroundLayer(
                             settings = chatBg,
                             modifier = Modifier
