@@ -870,7 +870,7 @@ internal fun AgentChatInputBar(
                                             modifier = Modifier
                                                 .size(SendButtonVisualSize)
                                                 .clip(CircleShape)
-                                                .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+                                                .background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(
@@ -1094,7 +1094,7 @@ internal fun AgentChatInputBar(
                                     modifier = Modifier
                                         .size(SendButtonVisualSize)
                                         .clip(CircleShape)
-                                        .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+                                        .background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
@@ -1455,7 +1455,7 @@ private fun PendingImageStrip(
                         alpha = if (imagePreviewer?.isPresenting(PendingImagesGroupKey, index) == true) 0f else 1f
                     }
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MiuixTheme.colorScheme.surfaceContainer)
+                    .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f))
                     .border(
                         width = 0.5.dp,
                         color = MiuixTheme.colorScheme.outline.copy(alpha = 0.55f),
