@@ -798,7 +798,7 @@ private fun DistributionCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MiuixTheme.colorScheme.surfaceContainer)
+                    .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f))
                     .padding(3.dp),
             ) {
                 val tabs = listOf(
