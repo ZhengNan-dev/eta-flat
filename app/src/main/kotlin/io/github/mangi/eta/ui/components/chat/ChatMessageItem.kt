@@ -915,7 +915,7 @@ private fun UserMessageImageCard(
                     val shape = RoundedCornerShape(cornerRadius)
                     Modifier
                         .clip(shape)
-                        .background(MiuixTheme.colorScheme.surfaceContainer, shape)
+                        .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f), shape)
                         .border(borderWidth, borderColor, shape)
                 } else {
                     Modifier.squircleSurface(
@@ -1314,7 +1314,7 @@ private fun CandidateSwitcher(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(RoundedCornerShape(percent = 50))
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+            .background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f))
             .padding(horizontal = 2.dp),
     ) {
         AnswerActionButton(
@@ -1618,7 +1618,7 @@ private fun ToolSummaryInline(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(MiuixTheme.colorScheme.surface)
+                    .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.85f))
                     .border(
                         0.5.dp,
                         MiuixTheme.colorScheme.outline.copy(alpha = 0.5f),
@@ -1664,7 +1664,7 @@ private fun SuggestionChipsRow(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(MiuixTheme.colorScheme.surface)
+                    .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.85f))
                     .border(
                         0.5.dp,
                         MiuixTheme.colorScheme.outline.copy(alpha = 0.55f),
