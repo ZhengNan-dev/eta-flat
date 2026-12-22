@@ -11,7 +11,7 @@ internal val LocalAppearanceSettings = staticCompositionLocalOf { AppearanceSett
 internal val LocalPlatformDensity = staticCompositionLocalOf<Density?> { null }
 internal val LocalGlassSceneBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 internal val LocalGlassPageBackdrop = staticCompositionLocalOf<Backdrop?> { null }
-internal val LocalChatWallpaperBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+internal val LocalChatWallpaperBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 /** 聊天消息层 capture（只录消息列表）：侧栏/输入框组合采样它与壁纸层，避免嵌套录制丢文字。 */
 internal val LocalChatContentBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 internal val LocalTopLayer = staticCompositionLocalOf<TopLayerState?> { null }
