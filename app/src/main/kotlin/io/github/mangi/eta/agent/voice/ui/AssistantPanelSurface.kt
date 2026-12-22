@@ -109,8 +109,8 @@ internal fun resolveEtaVoicePanelColors(
         onAccent = Color.White,
         error = destructive,
         content = Color(0xC214171F),
-        input = Color(0x9E1A1E28),
-        focusedInput = Color(0xD6222734),
+        input = Color(0x7A1A1E28),
+        focusedInput = Color(0xA6222734),
         chipBackground = Color(0x991A1E28),
         controlSurface = Color(0x26FFFFFF),
         inputPrimary = Color(0xF2FFFFFF),
@@ -156,8 +156,8 @@ internal fun resolveEtaVoicePanelColors(
         onAccent = Color.White,
         error = destructive,
         content = Color(0xDCFAFBFD),
-        input = Color(0xCCFFFFFF),
-        focusedInput = Color(0xE8FFFFFF),
+        input = Color(0xA6FFFFFF),
+        focusedInput = Color(0xCCFFFFFF),
         chipBackground = Color(0xC7FFFFFF),
         controlSurface = Color(0x1411141A),
         inputPrimary = Color(0xEB11141A),
@@ -200,8 +200,8 @@ internal fun resolveEtaVoicePanelColors(
 
 @Composable
 internal fun rememberEtaVoicePanelColors(
-    // 系统跨窗口模糊已生效时强制液态玻璃半透明表面，让模糊透出来；
-    // 模糊不可用时保持原不透明度，避免纯透明透字。
+    // 悬浮窗强制液态玻璃半透明表面：只控件玻璃，背景不模糊、不压暗。
+    // 跨窗真模糊会糊整屏背景，故不用；控件靠半透底+高光描边呈现 Miuix 玻璃。
     forceLiquidGlass: Boolean = false,
 ): EtaVoicePanelColors {
     val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f

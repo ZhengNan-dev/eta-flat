@@ -34,7 +34,6 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -358,14 +357,9 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         val view = createComposeView {
             val appearance by AppearanceSettingsRepository.settingsFlow()
                 .collectAsStateWithLifecycle(initialValue = AppearanceSettings())
-            // 呼出即毛玻璃：HyperOS 上 isCrossWindowBlurEnabled 可能为 false 或
-            // FLAG_BLUR_BEHIND 被系统忽略（真机验证无变化），不能把效果门控在它上面。
-            // 方案：强制半透明玻璃表面，背景不压暗；
-            // FLAG_BLUR_BEHIND 保留尝试，系统支持时叠加真模糊。
-            val blurBehind = !handoffExitRequested
-            LaunchedEffect(blurBehind) {
-                updateWindowBlurBehind(blurBehind)
-            }
+            // 背景不要模糊：窗口全屏，系统跨窗模糊会把整屏背景糊掉。
+            // 只让控件（建议胶囊/输入框/内容卡）用半透明玻璃表面，
+            // 窗口本身不加跨窗模糊、不压暗，背景保持清晰。
             AgentAppTheme(
                 appearance = appearance,
                 applyInterfaceScale = false,
@@ -425,7 +419,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                             },
                         handoffRunning = handoffInProgress,
                         exitRequested = handoffExitRequested,
-                        blurBehindActive = !handoffExitRequested,
+                        glassControls = !handoffExitRequested,
                         onOpenConversation = ::openConversation,
                     )
                 }
@@ -453,11 +447,6 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             title = "EtaAssistantOverlay"
-            // 首帧就带模糊尝试，避免呼出后先清晰再变糊。
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                blurBehindRadius = blurBehindRadiusPx()
-            }
         }
         runCatching { wm.addView(view, params) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("eta_assistant_overlay_add_failed") {
@@ -758,27 +747,6 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             } else {
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
             }
-        runCatching { wm.updateViewLayout(view, params) }
-    }
-
-    private fun blurBehindRadiusPx(): Int =
-        (48f * resources.displayMetrics.density).toInt()
-
-    private fun updateWindowBlurBehind(enabled: Boolean) {
-        val wm = windowManager ?: return
-        val view = windowView ?: return
-        val params = windowParams ?: return
-        if (enabled) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                params.blurBehindRadius = blurBehindRadiusPx()
-            }
-        } else {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
-                params.blurBehindRadius = 0
-            }
-        }
         runCatching { wm.updateViewLayout(view, params) }
     }
 
