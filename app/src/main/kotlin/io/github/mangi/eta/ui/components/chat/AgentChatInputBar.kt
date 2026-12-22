@@ -838,7 +838,9 @@ internal fun AgentChatInputBar(
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(34.dp),
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(flatPalette.disabledBackground),
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Icon(
@@ -915,7 +917,9 @@ internal fun AgentChatInputBar(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(sendCircleSize),
+                                            .size(sendCircleSize)
+                                            .clip(CircleShape)
+                                            .background(sendButtonColor),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         AnimatedContent(
@@ -942,8 +946,8 @@ internal fun AgentChatInputBar(
                                                 },
                                                 modifier = Modifier.size(if (stopIcon) 12.dp else 17.dp),
                                                 tint = when {
-                                                    stopIcon -> flatPalette.textPrimary
-                                                    canSend -> flatPalette.accentBackground
+                                                    stopIcon -> flatPalette.accentForeground
+                                                    canSend -> flatPalette.accentForeground
                                                     else -> flatPalette.disabledForeground
                                                 },
                                             )
@@ -1116,7 +1120,7 @@ internal fun AgentChatInputBar(
                         val ink = MiuixTheme.colorScheme.onSurface.copy(alpha = 1f)
                         val sendButtonColor by animateColorAsState(
                             targetValue = when {
-                                showPrimaryStop -> MiuixTheme.colorScheme.onSurface
+                                showPrimaryStop -> MiuixTheme.colorScheme.primary
                                 canSend -> MiuixTheme.colorScheme.primary
                                 else -> ink.copy(alpha = if (isDark) 0.08f else 0.06f)
                             },
@@ -1149,7 +1153,9 @@ internal fun AgentChatInputBar(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(sendCircleSize),
+                                    .size(sendCircleSize)
+                                    .clip(CircleShape)
+                                    .background(sendButtonColor),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 AnimatedContent(
@@ -1177,7 +1183,7 @@ internal fun AgentChatInputBar(
                                         modifier = Modifier.size(if (stopIcon) 12.dp else 17.dp),
                                         tint = when {
                                             stopIcon -> MiuixTheme.colorScheme.surface
-                                            canSend -> MiuixTheme.colorScheme.primary
+                                            canSend -> MiuixTheme.colorScheme.onPrimary
                                             else -> ink.copy(alpha = if (isDark) 0.28f else 0.24f)
                                         },
                                     )
