@@ -18,7 +18,9 @@ internal enum class ChatShellMode {
     MiuixGlass,
 }
 
-internal val LocalChatShellMode = staticCompositionLocalOf { ChatShellMode.MiuixGlass }
+// 必须保持 FlatMinimal：自定义聊天背景层与附件弹窗分段按钮都挂在扁平壳上，
+// Miuix 覆盖靠调色板/液态玻璃 chrome 实现，壳层切到 MiuixGlass 会丢背景且弹窗退化为列表菜单。
+internal val LocalChatShellMode = staticCompositionLocalOf { ChatShellMode.FlatMinimal }
 
 @Immutable
 internal data class FlatChatPalette(
