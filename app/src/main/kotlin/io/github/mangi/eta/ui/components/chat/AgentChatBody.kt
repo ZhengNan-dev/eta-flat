@@ -104,6 +104,7 @@ import io.github.mangi.eta.data.model.EmptyStateSuggestionMode
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.ConversationBranchBoundary
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.app.LocalChatContentBackdrop
 import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
 import io.github.mangi.eta.ui.components.plugin.PluginInstallConfirmCard
 import io.github.mangi.eta.ui.state.AgentConversationRevisionReducer
@@ -171,7 +172,7 @@ import io.github.mangi.eta.ui.components.CharacterAvatar
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
-import io.github.mangi.eta.ui.components.rememberCompositeGlassBackdrop
+import io.github.mangi.eta.ui.components.rememberCompositeBackdrop
 import io.github.mangi.eta.ui.components.chatBubbleGlass
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
@@ -554,23 +555,31 @@ private fun AgentChatScaffold(
         appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
         isRuntimeShaderSupported()
     val wallpaperBackdrop = LocalChatWallpaperBackdrop.current
-    // 液态玻璃输入框采样复合 backdrop（壁纸 + 消息层）：只采样壁纸时，
-    // 压在输入框下面的消息文字会被 tint 整段吞掉、像消失了一样；
-    // 复合采样让下方文字模糊透出。无自定义背景时以页面底色兜底，避免采到透明黑。
+    // 消息层只录消息列表本身（单层 capture，内部不再嵌套 capture）；
+    // 输入框/侧栏组合采样壁纸层 + 消息层。miuix 会跳过祖先 capture /
+    // 正在录制的 layer，之前复合录制层里再嵌一层消息 capture，外层
+    // 录到的只有背景、根本没有文字。无自定义背景时以页面底色兜底。
     val liquidFallbackColor = if (appearance.chatBackground.type == ChatBackgroundType.NONE) {
         rememberFlatChatPalette().pageBackground
     } else {
         Color.Transparent
     }
-    val (chatBackdrop, chatCaptureModifier) = when {
-        useLiquidGlass -> rememberCompositeGlassBackdrop(wallpaperBackdrop, liquidFallbackColor)
-        !flatShell -> rememberGlassBackdrop() to Modifier
-        else -> null to Modifier
+    val externalChatBackdrop = LocalChatContentBackdrop.current
+    val ownChatBackdrop = when {
+        useLiquidGlass && externalChatBackdrop == null -> rememberGlassBackdrop(liquidFallbackColor)
+        !flatShell -> rememberGlassBackdrop()
+        else -> null
     }
-    val bodyCaptureModifier = when {
-        useLiquidGlass -> chatCaptureModifier
-        !flatShell -> Modifier.captureGlassBackdrop(chatBackdrop)
-        else -> Modifier
+    val chatBackdrop = externalChatBackdrop ?: ownChatBackdrop
+    val bodyCaptureModifier = if (chatBackdrop != null && (externalChatBackdrop != null || useLiquidGlass || !flatShell)) {
+        Modifier.captureGlassBackdrop(chatBackdrop)
+    } else {
+        Modifier
+    }
+    val inputGlassBackdrop = if (useLiquidGlass) {
+        rememberCompositeBackdrop(wallpaperBackdrop, chatBackdrop)
+    } else {
+        chatBackdrop
     }
     val activeTaskSnapshot = remember(visibleMessages, isStreaming) {
         if (!isStreaming) null else extractCurrentTurnTaskListSnapshot(visibleMessages)
@@ -603,7 +612,7 @@ private fun AgentChatScaffold(
                 focusInputOnSync = focusInputOnSync,
                 messageEdit = messageEdit,
                 quotedMessage = quotedMessage,
-                glassBackdrop = chatBackdrop,
+                glassBackdrop = inputGlassBackdrop,
                 onSubmit = onSubmit,
                 onInterruptAndSubmit = onInterruptAndSubmit,
                 onSteerQueuedMessage = onSteerQueuedMessage,
@@ -1023,23 +1032,12 @@ internal fun AgentConversationMessages(
         appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
         isRuntimeShaderSupported()
     val wallpaperBackdrop = LocalChatWallpaperBackdrop.current
-    // 同上：回到底部按钮采样复合 backdrop（壁纸 + 消息列表），
-    // 按钮下方文字模糊透出而非消失。
-    val messagesFallbackColor = if (appearance.chatBackground.type == ChatBackgroundType.NONE) {
-        rememberFlatChatPalette().pageBackground
-    } else {
-        Color.Transparent
-    }
-    val (messagesBackdrop, messagesCaptureModifier) = when {
-        useLiquidGlass -> rememberCompositeGlassBackdrop(wallpaperBackdrop, messagesFallbackColor)
-        !assistantOverlay && !flatShell -> rememberGlassBackdrop() to Modifier
-        else -> null to Modifier
-    }
-    val listCaptureModifier = when {
-        useLiquidGlass -> messagesCaptureModifier
-        !assistantOverlay && !flatShell -> Modifier.captureGlassBackdrop(messagesBackdrop)
-        else -> Modifier
-    }
+    // 液态玻璃下消息列表已被外层消息层 capture 录制，这里不能再嵌一层
+    // capture，否则输入框/侧栏采到的只有背景没有文字；回到底部按钮改采
+    // 壁纸层。非扁平壳无外层 capture，保留列表自身 capture 供按钮采样。
+    val messagesBackdrop = if (!assistantOverlay && !flatShell) rememberGlassBackdrop() else null
+    val listCaptureModifier = Modifier.captureGlassBackdrop(messagesBackdrop)
+    val scrollButtonBackdrop = if (useLiquidGlass) wallpaperBackdrop else messagesBackdrop
     val edgeFadeModifier = if (hasCustomBg && !useLiquidGlass) {
         Modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -1268,7 +1266,7 @@ internal fun AgentConversationMessages(
                     // 淡入淡出期间离屏层需通过 outsets 扩出阴影边界，避免 GlassShadows.Regular 被裁出方形四边。
                     GlassIconButton(
                         onClick = scrollToBottom,
-                        backdrop = messagesBackdrop,
+                        backdrop = scrollButtonBackdrop,
                         shadow = shadow,
                         size = 40.dp,
                         modifier = if (flatShell) {

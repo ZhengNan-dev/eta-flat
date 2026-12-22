@@ -110,6 +110,43 @@ internal fun rememberCompositeGlassBackdrop(
 }
 
 /**
+ * 组合多个已录制 layer 的 Backdrop：依次绘制各 delegate，不再新建录制层。
+ * miuix 会跳过祖先 capture / 正在录制的 layer，嵌套 layerBackdrop 时外层录制
+ * 拿不到内层 capture 里的内容（只剩背景、文字消失）；组合采样已有 layer
+ * （如壁纸层 + 消息层）可避开嵌套录制，让下方文字真正透进玻璃。
+ */
+@Stable
+internal class CompositeBackdrop(
+    private val delegates: List<Backdrop>,
+) : Backdrop {
+    override val isCoordinatesDependent: Boolean
+        get() = delegates.any { it.isCoordinatesDependent }
+    override val offsetResidualX: Float
+        get() = delegates.maxOfOrNull { it.offsetResidualX } ?: 0f
+    override val offsetResidualY: Float
+        get() = delegates.maxOfOrNull { it.offsetResidualY } ?: 0f
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+        downscaleFactor: Float,
+    ) {
+        delegates.forEach { delegate ->
+            with(delegate) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) }
+        }
+    }
+}
+
+@Composable
+internal fun rememberCompositeBackdrop(vararg delegates: Backdrop?): Backdrop? {
+    val present = delegates.filterNotNull()
+    if (present.isEmpty()) return null
+    if (present.size == 1) return present.single()
+    return remember(*delegates) { CompositeBackdrop(present) }
+}
+
+/**
  * 按需录制根场景的 Backdrop 代理：仅当弹窗、底部抽屉或气泡菜单实际采样时才将根容器
  * 挂载到 `layerBackdrop`，避免常态列表滚动与页面转场每帧额外重绘整屏离屏纹理。
  */

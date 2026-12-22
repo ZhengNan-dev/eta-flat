@@ -49,6 +49,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.app.LocalChatContentBackdrop
 import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
 import io.github.mangi.eta.ui.app.LocalTopLayer
 import io.github.mangi.eta.ui.components.chat.shell.ChatBackgroundLayer
@@ -56,8 +57,8 @@ import io.github.mangi.eta.ui.model.ConversationPaneUiState
 import io.github.mangi.eta.ui.model.ConversationSummaryUi
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
+import io.github.mangi.eta.ui.components.rememberCompositeBackdrop
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import io.github.mangi.eta.ui.components.TopLayerHost
 import io.github.mangi.eta.ui.components.TopLayerState
@@ -116,7 +117,14 @@ fun ConversationSidePaneScaffold(
     val activeTopLayer = existingTopLayer ?: fallbackTopLayer!!
 
     val wallpaperBackdrop = rememberGlassBackdrop(Color.Transparent)
-    CompositionLocalProvider(LocalTopLayer provides activeTopLayer, LocalChatWallpaperBackdrop provides wallpaperBackdrop) {
+    // 消息层 capture 由聊天页挂载（只录消息列表）；侧栏组合采样壁纸+消息，
+    // 不再录制整个场景——嵌套 layerBackdrop 时外层录制拿不到内层文字。
+    val chatContentBackdrop = rememberGlassBackdrop(Color.Transparent)
+    CompositionLocalProvider(
+        LocalTopLayer provides activeTopLayer,
+        LocalChatWallpaperBackdrop provides wallpaperBackdrop,
+        LocalChatContentBackdrop provides chatContentBackdrop,
+    ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val paneWidth = minOf(maxWidth * ConversationPaneMetrics.PaneWidthFraction, ConversationPaneMetrics.PaneMaxWidth)
@@ -159,9 +167,9 @@ fun ConversationSidePaneScaffold(
             }
         }
         val panelListState = rememberLazyListState()
-        // 侧栏毛玻璃采样全屏场景层（轻微视差的壁纸 + 位移更多的控件层）。
-        // 背景与控件分离：背景只动一点，气泡/输入框等控件动得多。
-        val paneGlassBackdrop = rememberGlassBackdrop(MiuixTheme.colorScheme.background)
+        // 侧栏毛玻璃组合采样壁纸层 + 消息层：下方聊天文字模糊透出，
+        // 而不是只透到背景。背景轻微视差、控件位移更多（见下方两层）。
+        val paneGlassBackdrop = rememberCompositeBackdrop(wallpaperBackdrop, chatContentBackdrop)
         val appearance = LocalAppearanceSettings.current
         val scope = rememberCoroutineScope()
         val focusManager = LocalFocusManager.current
@@ -237,12 +245,9 @@ fun ConversationSidePaneScaffold(
                 ),
             contentAlignment = AbsoluteAlignment.TopLeft,
         ) {
-            // 全屏场景采样层：背景轻微视差，控件层位移更多并轻微缩放。
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .captureGlassBackdrop(paneGlassBackdrop),
-            ) {
+            // 场景层：背景轻微视差，控件层位移更多并轻微缩放。
+            // 不在此录制整屏（嵌套 capture 会丢内层文字），侧栏组合采样已有 layer。
+            Box(modifier = Modifier.fillMaxSize()) {
                 ChatBackgroundLayer(
                     settings = appearance.chatBackground,
                     modifier = Modifier
