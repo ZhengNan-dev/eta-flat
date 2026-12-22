@@ -61,8 +61,8 @@ private object ConversationPaneMetrics {
     val PaneMaxWidth = 340.dp
     val PaneWidthFraction = 0.84f
     const val ChatScrimAlpha = 0.16f
-    const val SettleDampingRatio = 1f
-    const val SettleStiffness = 146f
+    const val SettleDampingRatio = 0.9f
+    const val SettleStiffness = 120f
     const val SettleVisibilityThresholdPx = 0.5f
     const val SettlePositionThresholdFraction = 0.5f
 }
@@ -311,12 +311,12 @@ fun ConversationSidePaneScaffold(
                     panel.placeWithLayer(motion.panelOffset.fastRoundToInt(), 0)
                     // Operit 式展开：主界面整体右移的同时缩小并带圆角，背景/侧栏从左侧露出。
                     page.placeWithLayer(offset, 0) {
-                        val scale = 1f - 0.08f * motion.progress
+                        val scale = 1f - 0.12f * motion.progress
                         scaleX = scale
                         scaleY = scale
                         clip = motion.progress > 0f
-                        shape = RoundedCornerShape((28f * motion.progress).dp)
-                        shadowElevation = 24f * motion.progress
+                        shape = RoundedCornerShape((36f * motion.progress).dp)
+                        shadowElevation = 36f * motion.progress
                     }
                 }
             }

@@ -108,7 +108,7 @@ internal fun FlatAttachmentPopup(
                 )
                 .clip(shape)
                 .background(
-                    palette.surfaceElevated.copy(alpha = if (palette.isDark) 0.84f else 0.90f),
+                    palette.surfaceElevated.copy(alpha = if (palette.isDark) 0.97f else 0.98f),
                     shape,
                 )
                 .border(0.75.dp, palette.borderSubtle, shape)

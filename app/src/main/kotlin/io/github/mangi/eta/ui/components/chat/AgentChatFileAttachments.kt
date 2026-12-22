@@ -87,6 +87,7 @@ import io.github.mangi.eta.ui.components.chat.shell.FlatAttachmentMenuItem
 import io.github.mangi.eta.ui.components.chat.shell.FlatAttachmentPopup
 import io.github.mangi.eta.ui.components.chat.shell.FlatChatPalette
 import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -314,7 +315,7 @@ internal fun AgentAttachmentPickerButton(
             minHeight = 34.dp,
             modifier = Modifier
                 .then(
-                    if (isFlatShell) {
+                    if (isFlatShell && glassBackdrop == null) {
                         Modifier
                     } else {
                         Modifier.glassPopupAnchor(
@@ -332,7 +333,7 @@ internal fun AgentAttachmentPickerButton(
             Icon(
                 imageVector = MiuixIcons.Glass.Add,
                 contentDescription = stringResource(R.string.ui_add_attachment_dba9e8),
-                modifier = if (isFlatShell) {
+                modifier = if (isFlatShell && glassBackdrop == null) {
                     Modifier.size(23.dp)
                 } else {
                     Modifier
@@ -342,7 +343,7 @@ internal fun AgentAttachmentPickerButton(
                 tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
             )
         }
-        if (isFlatShell) {
+        if (isFlatShell && glassBackdrop == null) {
             val menuItems = remember(options, optionIcons) {
                 options.mapIndexed { index, label ->
                     FlatAttachmentMenuItem(
@@ -398,13 +399,39 @@ internal fun AgentAttachmentPickerButton(
                         )
                     },
                 ) {
+                    if (isFlatShell) {
+                        // 真毛玻璃：backdrop 采样模糊背景，头部保留工作模式分段与编排开关。
+                        val palette = rememberFlatChatPalette()
+                        Column(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            ToolProfileSegmentedSection(
+                                selected = toolProfile,
+                                palette = palette,
+                                onSelect = { profile ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToolProfileSelected(profile)
+                                },
+                            )
+                            OrchestratorToggleRow(
+                                checked = orchestratorEnabled,
+                                enabled = toolProfile != AgentToolProfile.PURE_CHAT,
+                                palette = palette,
+                                onToggle = { next ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOrchestratorEnabledChange(next)
+                                },
+                            )
+                        }
+                    }
                     val sectionPrefix = stringResource(R.string.tool_profile_section_title)
                     val profileOptions = listOf(
                         Triple(AgentToolProfile.ALL, stringResource(R.string.tool_profile_all_label), Icons.Rounded.AutoAwesome),
                         Triple(AgentToolProfile.FOCUS_DEV, stringResource(R.string.tool_profile_focus_dev_label), Icons.Rounded.Terminal),
                         Triple(AgentToolProfile.PURE_CHAT, stringResource(R.string.tool_profile_pure_chat_label), Icons.Rounded.ChatBubbleOutline),
                     )
-                    profileOptions.forEach { (profile, label, icon) ->
+                    if (!isFlatShell) profileOptions.forEach { (profile, label, icon) ->
                         GlassPopupItem(
                             text = "$sectionPrefix · $label",
                             icon = icon,
@@ -415,7 +442,7 @@ internal fun AgentAttachmentPickerButton(
                             },
                         )
                     }
-                    if (toolProfile != AgentToolProfile.PURE_CHAT) {
+                    if (!isFlatShell && toolProfile != AgentToolProfile.PURE_CHAT) {
                         GlassPopupItem(
                             text = "$sectionPrefix · ${stringResource(R.string.orchestrator_mode_label)}",
                             icon = Icons.Rounded.AccountTree,
