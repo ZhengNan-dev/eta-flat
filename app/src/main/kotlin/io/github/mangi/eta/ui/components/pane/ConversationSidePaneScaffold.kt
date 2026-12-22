@@ -58,8 +58,8 @@ import io.github.mangi.eta.ui.components.TopLayerState
 import androidx.compose.runtime.getValue
 
 private object ConversationPaneMetrics {
-    val PaneMaxWidth = 340.dp
-    val PaneWidthFraction = 0.84f
+    val PaneMaxWidth = 300.dp
+    val PaneWidthFraction = 0.72f
     const val ChatScrimAlpha = 0.16f
     const val SettleDampingRatio = 0.9f
     const val SettleStiffness = 120f
