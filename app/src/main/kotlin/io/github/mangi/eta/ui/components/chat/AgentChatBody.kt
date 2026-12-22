@@ -106,7 +106,6 @@ import io.github.mangi.eta.data.repository.ConversationBranchBoundary
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
 import io.github.mangi.eta.ui.components.plugin.PluginInstallConfirmCard
-import io.github.mangi.eta.ui.components.rememberCompositeGlassBackdrop
 import io.github.mangi.eta.ui.state.AgentConversationRevisionReducer
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.FlatScrollToBottomButton
@@ -554,20 +553,14 @@ private fun AgentChatScaffold(
         appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
         isRuntimeShaderSupported()
     val wallpaperBackdrop = LocalChatWallpaperBackdrop.current
-    val liquidFallbackColor = if (appearance.chatBackground.type == ChatBackgroundType.NONE) {
-        rememberFlatChatPalette().pageBackground
+    // 液态玻璃直接采样静态壁纸层（与气泡/侧栏一致）：不再把整个聊天页录成复合
+    // backdrop，省一层全屏离屏录制，输入框也不会采到消息暗区变纯黑。
+    val nonFlatBackdrop = if (!flatShell) rememberGlassBackdrop() else null
+    val chatBackdrop: Backdrop? = if (useLiquidGlass) wallpaperBackdrop else nonFlatBackdrop
+    val bodyCaptureModifier = if (!flatShell) {
+        Modifier.captureGlassBackdrop(nonFlatBackdrop)
     } else {
-        Color.Transparent
-    }
-    val (chatBackdrop, chatCaptureModifier) = when {
-        useLiquidGlass -> rememberCompositeGlassBackdrop(wallpaperBackdrop, liquidFallbackColor)
-        !flatShell -> rememberGlassBackdrop() to Modifier
-        else -> null to Modifier
-    }
-    val bodyCaptureModifier = when {
-        useLiquidGlass -> chatCaptureModifier
-        !flatShell -> Modifier.captureGlassBackdrop(chatBackdrop)
-        else -> Modifier
+        Modifier
     }
     val activeTaskSnapshot = remember(visibleMessages, isStreaming) {
         if (!isStreaming) null else extractCurrentTurnTaskListSnapshot(visibleMessages)
@@ -777,6 +770,16 @@ internal fun AgentConversationMessages(
         }
     }
     val densityScale = LocalDensity.current.density
+    // 键盘弹起/输入框展开使 bottomInset 变大时，若正锚定底部则跟随上抬，
+    // 否则最后一行会被输入框和键盘遮住（跟底逻辑此前只在流式输出时生效）。
+    var previousBottomInset by remember { mutableStateOf(bottomInset) }
+    LaunchedEffect(bottomInset, keepBottomAnchored, isUserDragging) {
+        val grew = bottomInset > previousBottomInset
+        previousBottomInset = bottomInset
+        if (grew && keepBottomAnchored && !isUserDragging && isListMeasured) {
+            scrollState.requestScrollToItem(bottomItemIndex)
+        }
+    }
     val coroutineScope = rememberCoroutineScope()
     var expandSuppressVersion by remember { mutableIntStateOf(0) }
     var suppressAutoReanchor by remember { mutableStateOf(false) }
@@ -1010,20 +1013,21 @@ internal fun AgentConversationMessages(
         appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
         isRuntimeShaderSupported()
     val wallpaperBackdrop = LocalChatWallpaperBackdrop.current
-    val messagesFallbackColor = if (appearance.chatBackground.type == ChatBackgroundType.NONE) {
-        rememberFlatChatPalette().pageBackground
+    // 同上：回到底部按钮采样静态壁纸层，不再录制整个消息列表。
+    val nonFlatMessagesBackdrop = if (!assistantOverlay && !flatShell) {
+        rememberGlassBackdrop()
     } else {
-        Color.Transparent
+        null
     }
-    val (messagesBackdrop, messagesCaptureModifier) = when {
-        useLiquidGlass -> rememberCompositeGlassBackdrop(wallpaperBackdrop, messagesFallbackColor)
-        !assistantOverlay && !flatShell -> rememberGlassBackdrop() to Modifier
-        else -> null to Modifier
+    val messagesBackdrop: Backdrop? = if (useLiquidGlass) {
+        wallpaperBackdrop
+    } else {
+        nonFlatMessagesBackdrop
     }
-    val listCaptureModifier = when {
-        useLiquidGlass -> messagesCaptureModifier
-        !assistantOverlay && !flatShell -> Modifier.captureGlassBackdrop(messagesBackdrop)
-        else -> Modifier
+    val listCaptureModifier = if (!assistantOverlay && !flatShell) {
+        Modifier.captureGlassBackdrop(nonFlatMessagesBackdrop)
+    } else {
+        Modifier
     }
     val edgeFadeModifier = if (hasCustomBg && !useLiquidGlass) {
         Modifier
