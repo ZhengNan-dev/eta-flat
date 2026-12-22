@@ -730,9 +730,7 @@ internal fun AgentChatInputBar(
                             } else {
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(innerActionBg),
+                                        .size(36.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     AgentAttachmentPickerButton(
@@ -830,9 +828,7 @@ internal fun AgentChatInputBar(
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(34.dp)
-                                                    .clip(CircleShape)
-                                                    .background(flatPalette.disabledBackground),
+                                                    .size(34.dp),
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Icon(
@@ -909,9 +905,7 @@ internal fun AgentChatInputBar(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(sendCircleSize)
-                                            .clip(CircleShape)
-                                            .background(sendButtonColor),
+                                            .size(sendCircleSize),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         AnimatedContent(
@@ -938,8 +932,8 @@ internal fun AgentChatInputBar(
                                                 },
                                                 modifier = Modifier.size(if (stopIcon) 12.dp else 17.dp),
                                                 tint = when {
-                                                    stopIcon -> flatPalette.accentForeground
-                                                    canSend -> flatPalette.accentForeground
+                                                    stopIcon -> flatPalette.textPrimary
+                                                    canSend -> flatPalette.accentBackground
                                                     else -> flatPalette.disabledForeground
                                                 },
                                             )
@@ -1145,9 +1139,7 @@ internal fun AgentChatInputBar(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(sendCircleSize)
-                                    .clip(CircleShape)
-                                    .background(sendButtonColor),
+                                    .size(sendCircleSize),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 AnimatedContent(
@@ -1175,7 +1167,7 @@ internal fun AgentChatInputBar(
                                         modifier = Modifier.size(if (stopIcon) 12.dp else 17.dp),
                                         tint = when {
                                             stopIcon -> MiuixTheme.colorScheme.surface
-                                            canSend -> MiuixTheme.colorScheme.onPrimary
+                                            canSend -> MiuixTheme.colorScheme.primary
                                             else -> ink.copy(alpha = if (isDark) 0.28f else 0.24f)
                                         },
                                     )

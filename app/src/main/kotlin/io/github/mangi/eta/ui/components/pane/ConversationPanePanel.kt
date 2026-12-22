@@ -115,7 +115,9 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import io.github.mangi.eta.ui.components.CharacterAvatar
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.TopLayer
+import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
+import io.github.mangi.eta.ui.components.chatBubbleGlass
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
@@ -244,7 +246,13 @@ internal fun ConversationPanePanel(
         modifier = modifier
             .width(width)
             .fillMaxHeight()
-            .background(containerColor),
+            .chatBubbleGlass(
+                backdrop = LocalChatWallpaperBackdrop.current,
+                cornerRadius = 28.dp,
+                isDark = containerColor.luminance() < 0.5f,
+                tintColor = containerColor.copy(alpha = 0.62f),
+                shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+            ),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // 测量顶栏与底栏真实高度（含安全区与 IME），同步给滚动画布的 contentPadding，
@@ -255,7 +263,6 @@ internal fun ConversationPanePanel(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(containerColor)
                             .then(bodyCaptureModifier),
                     ) {
                         LazyColumn(
@@ -512,7 +519,7 @@ internal fun ConversationPanePanel(
                                 selectionMode = false
                                 selectedIds = emptySet()
                             },
-                            modifier = Modifier.background(containerColor),
+                            modifier = Modifier.background(containerColor.copy(alpha = 0.55f)),
                         )
                         FlatPaneBottomBar(
                             query = state.searchQuery,
@@ -536,7 +543,7 @@ internal fun ConversationPanePanel(
                                     showBatchDeleteConfirm = true
                                 }
                             },
-                            modifier = Modifier.background(containerColor.copy(alpha = 0.96f)),
+                            modifier = Modifier.background(containerColor.copy(alpha = 0.55f)),
                         )
                     } else {
                         ConversationPaneTopBar(
