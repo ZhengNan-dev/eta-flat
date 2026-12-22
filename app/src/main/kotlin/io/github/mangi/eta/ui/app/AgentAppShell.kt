@@ -170,11 +170,9 @@ internal fun AgentAppShell(
             else -> rememberGlassBackdrop()
         }
         val externalWallpaperBackdrop = LocalChatWallpaperBackdrop.current
-        val wallpaperBackdrop = externalWallpaperBackdrop ?: if (useLiquidGlassHome && hasCustomHomeBg) {
-            rememberGlassBackdrop(containerColor = Color.Transparent)
-        } else {
-            null
-        }
+        val ownWallpaperBackdrop = rememberGlassBackdrop(containerColor = Color.Transparent)
+        val wallpaperBackdrop = externalWallpaperBackdrop
+            ?: ownWallpaperBackdrop.takeIf { useLiquidGlassHome && hasCustomHomeBg }
         Box(modifier = Modifier.fillMaxSize()) {
             if (hasCustomHomeBg && !useLiquidGlassHome && externalWallpaperBackdrop == null) {
                 ChatBackgroundLayer(

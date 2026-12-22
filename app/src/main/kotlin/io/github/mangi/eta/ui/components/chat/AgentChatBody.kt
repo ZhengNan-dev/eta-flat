@@ -576,11 +576,9 @@ private fun AgentChatScaffold(
     } else {
         Modifier
     }
-    val inputGlassBackdrop = if (useLiquidGlass) {
+    val compositeInputBackdrop: Backdrop? =
         rememberCompositeBackdrop(wallpaperBackdrop, chatBackdrop)
-    } else {
-        chatBackdrop
-    }
+    val inputGlassBackdrop: Backdrop? = if (useLiquidGlass) compositeInputBackdrop else chatBackdrop
     val activeTaskSnapshot = remember(visibleMessages, isStreaming) {
         if (!isStreaming) null else extractCurrentTurnTaskListSnapshot(visibleMessages)
     }

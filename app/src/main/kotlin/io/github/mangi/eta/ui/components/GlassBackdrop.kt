@@ -140,10 +140,15 @@ internal class CompositeBackdrop(
 
 @Composable
 internal fun rememberCompositeBackdrop(vararg delegates: Backdrop?): Backdrop? {
-    val present = delegates.filterNotNull()
-    if (present.isEmpty()) return null
-    if (present.size == 1) return present.single()
-    return remember(*delegates) { CompositeBackdrop(present) }
+    val present: List<Backdrop> = delegates.filterNotNull()
+    val composite: Backdrop? = remember(present) {
+        when {
+            present.isEmpty() -> null
+            present.size == 1 -> present.single()
+            else -> CompositeBackdrop(present)
+        }
+    }
+    return composite
 }
 
 /**
