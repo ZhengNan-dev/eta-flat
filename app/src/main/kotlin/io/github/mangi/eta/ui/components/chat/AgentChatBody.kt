@@ -1540,8 +1540,6 @@ private fun AgentChatBottomBar(
     val appearance = LocalAppearanceSettings.current
     val hasCustomBg = flatShell &&
         appearance.chatBackground.type != ChatBackgroundType.NONE
-    val useLiquidGlassBottomFade = hasCustomBg &&
-        appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS
     val surface = flatPalette?.pageBackground ?: MiuixTheme.colorScheme.surface
     val bottomBarInsets = rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.navigationBars,
@@ -1559,20 +1557,9 @@ private fun AgentChatBottomBar(
                         .matchParentSize()
                         .background(surface),
                 )
-            } else if (useLiquidGlassBottomFade) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(34.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Transparent,
-                                1.0f to surface.copy(alpha = 0.36f),
-                            ),
-                        ),
-                )
             }
+            // 自定义背景时输入框下方不铺任何渐隐/压暗层，避免胶囊下方出现横贯全宽的黑条，
+            // 背景保持清晰，只有输入胶囊本身是玻璃。
         } else {
             // 底部以连续垂直渐隐承接悬浮输入胶囊，避免一整块不透明实心矩形把消息流生硬截断。
             Box(
