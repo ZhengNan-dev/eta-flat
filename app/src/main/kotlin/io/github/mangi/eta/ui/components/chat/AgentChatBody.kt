@@ -171,6 +171,7 @@ import io.github.mangi.eta.ui.components.CharacterAvatar
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
+import io.github.mangi.eta.ui.components.rememberCompositeGlassBackdrop
 import io.github.mangi.eta.ui.components.chatBubbleGlass
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
@@ -553,14 +554,23 @@ private fun AgentChatScaffold(
         appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
         isRuntimeShaderSupported()
     val wallpaperBackdrop = LocalChatWallpaperBackdrop.current
-    // 液态玻璃直接采样静态壁纸层（与气泡/侧栏一致）：不再把整个聊天页录成复合
-    // backdrop，省一层全屏离屏录制，输入框也不会采到消息暗区变纯黑。
-    val nonFlatBackdrop = if (!flatShell) rememberGlassBackdrop() else null
-    val chatBackdrop: Backdrop? = if (useLiquidGlass) wallpaperBackdrop else nonFlatBackdrop
-    val bodyCaptureModifier = if (!flatShell) {
-        Modifier.captureGlassBackdrop(nonFlatBackdrop)
+    // 液态玻璃输入框采样复合 backdrop（壁纸 + 消息层）：只采样壁纸时，
+    // 压在输入框下面的消息文字会被 tint 整段吞掉、像消失了一样；
+    // 复合采样让下方文字模糊透出。无自定义背景时以页面底色兜底，避免采到透明黑。
+    val liquidFallbackColor = if (appearance.chatBackground.type == ChatBackgroundType.NONE) {
+        rememberFlatChatPalette().pageBackground
     } else {
-        Modifier
+        Color.Transparent
+    }
+    val (chatBackdrop, chatCaptureModifier) = when {
+        useLiquidGlass -> rememberCompositeGlassBackdrop(wallpaperBackdrop, liquidFallbackColor)
+        !flatShell -> rememberGlassBackdrop() to Modifier
+        else -> null to Modifier
+    }
+    val bodyCaptureModifier = when {
+        useLiquidGlass -> chatCaptureModifier
+        !flatShell -> Modifier.captureGlassBackdrop(chatBackdrop)
+        else -> Modifier
     }
     val activeTaskSnapshot = remember(visibleMessages, isStreaming) {
         if (!isStreaming) null else extractCurrentTurnTaskListSnapshot(visibleMessages)
@@ -1013,21 +1023,22 @@ internal fun AgentConversationMessages(
         appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
         isRuntimeShaderSupported()
     val wallpaperBackdrop = LocalChatWallpaperBackdrop.current
-    // 同上：回到底部按钮采样静态壁纸层，不再录制整个消息列表。
-    val nonFlatMessagesBackdrop = if (!assistantOverlay && !flatShell) {
-        rememberGlassBackdrop()
+    // 同上：回到底部按钮采样复合 backdrop（壁纸 + 消息列表），
+    // 按钮下方文字模糊透出而非消失。
+    val messagesFallbackColor = if (appearance.chatBackground.type == ChatBackgroundType.NONE) {
+        rememberFlatChatPalette().pageBackground
     } else {
-        null
+        Color.Transparent
     }
-    val messagesBackdrop: Backdrop? = if (useLiquidGlass) {
-        wallpaperBackdrop
-    } else {
-        nonFlatMessagesBackdrop
+    val (messagesBackdrop, messagesCaptureModifier) = when {
+        useLiquidGlass -> rememberCompositeGlassBackdrop(wallpaperBackdrop, messagesFallbackColor)
+        !assistantOverlay && !flatShell -> rememberGlassBackdrop() to Modifier
+        else -> null to Modifier
     }
-    val listCaptureModifier = if (!assistantOverlay && !flatShell) {
-        Modifier.captureGlassBackdrop(nonFlatMessagesBackdrop)
-    } else {
-        Modifier
+    val listCaptureModifier = when {
+        useLiquidGlass -> messagesCaptureModifier
+        !assistantOverlay && !flatShell -> Modifier.captureGlassBackdrop(messagesBackdrop)
+        else -> Modifier
     }
     val edgeFadeModifier = if (hasCustomBg && !useLiquidGlass) {
         Modifier

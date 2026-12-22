@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,13 +33,13 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.lifecycle.Lifecycle
@@ -156,10 +157,10 @@ fun ConversationSidePaneScaffold(
             }
         }
         val panelListState = rememberLazyListState()
-        // 侧栏毛玻璃只采样静态全屏壁纸层（见下方根容器首个子层），不采样聊天页：
-        // 聊天页展开时会右移+缩放，采样纹理左边界落在侧栏中间，边界外无纹理变纯黑、
-        // 边界处出现亮条且随动画闪烁，采样到的聊天文字还会透进侧栏成黑块。
-        // 静态壁纸层全屏常驻，侧栏任意位置都有纹理，坐标不随展开动画变化。
+        // 侧栏毛玻璃采样全屏场景层（壁纸 + 右移缩小的聊天页，见下方根容器首个子层）：
+        // 场景层本身全屏静止、坐标恒定，聊天页的位移/缩放发生在场景内部，
+        // 故侧栏任意位置都有纹理（无黑块/亮条），且压在侧栏下面的聊天文字能模糊透出，
+        // 不会像只采样壁纸时那样整段消失。侧栏在场景层之外，不自采样。
         val paneGlassBackdrop = rememberGlassBackdrop(MiuixTheme.colorScheme.background)
         val appearance = LocalAppearanceSettings.current
         val scope = rememberCoroutineScope()
@@ -236,109 +237,103 @@ fun ConversationSidePaneScaffold(
                 ),
             contentAlignment = AbsoluteAlignment.TopLeft,
         ) {
-            // 静态壁纸采样层：全屏铺在最底层供侧栏毛玻璃采样，坐标恒定。
-            // 聊天页收起时不透明底色盖住它；展开时露出的区域也是壁纸，与侧栏模糊一致。
-            ChatBackgroundLayer(
-                settings = appearance.chatBackground,
+            // 全屏场景采样层：壁纸 + 聊天页。聊天页右移/缩放/圆角/压暗都在场景内完成，
+            // 侧栏（场景外上层）采样到的就是其下方真实画面，文字模糊透出而非消失。
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .captureGlassBackdrop(paneGlassBackdrop),
-            )
-            // 两个槽位并排测量和放置，由同一位移推移；不在聊天内容下面叠放侧栏。
-            // 侧栏保留组合，避免每次起手重新创建列表和搜索框。
-            Layout(
-                modifier = Modifier.fillMaxSize(),
-                content = {
-                    ConversationPanePanel(
-                        state = state,
-                        width = paneWidth,
-                        listState = panelListState,
-                        isRevealed = isRevealed,
-                        activeModelLabel = activeModelLabel,
-                        hasPermissionAttention = hasPermissionAttention,
-                        hasUpdateAttention = hasUpdateAttention,
-                        onSearchChange = onSearchChange,
-                        onNewConversation = onNewConversation,
-                        onConversationSelected = onConversationSelected,
-                        onConversationTogglePin = onConversationTogglePin,
-                        onConversationRename = onConversationRename,
-                        onConversationExport = onConversationExport,
-                        onConversationDelete = onConversationDelete,
-                        onConversationsBatchDelete = onConversationsBatchDelete,
-                        onCreateProject = onCreateProject,
-                        onProjectNewConversation = onProjectNewConversation,
-                        onProjectEdit = onProjectEdit,
-                        onProjectDelete = onProjectDelete,
-                        onConversationMoveToProject = onConversationMoveToProject,
-                        onConversationRemoveFromProject = onConversationRemoveFromProject,
-                        onConversationsMoveToProject = onConversationsMoveToProject,
-                        onOpenSettings = onOpenSettings,
-                        onOpenModelProviders = onOpenModelProviders,
-                        onOpenTools = onOpenTools,
-                        onOpenSkills = onOpenSkills,
-                        onOpenScheduledTasks = onOpenScheduledTasks,
-                        onOpenCharacters = onOpenCharacters,
-                        onOpenPermissions = onOpenPermissions,
-                        backdrop = paneGlassBackdrop,
-                        modifier = Modifier
-                            .focusProperties { onEnter = { if (!isRevealed) cancelFocusChange() } }
-                            .focusGroup()
-                            .then(if (!isRevealed) Modifier.clearAndSetSemantics {} else Modifier),
-                    )
+            ) {
+                ChatBackgroundLayer(
+                    settings = appearance.chatBackground,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .offset {
+                            val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
+                            IntOffset(motion.foregroundOffset.fastRoundToInt(), 0)
+                        }
+                        .graphicsLayer {
+                            val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
+                            val scale = 1f - 0.12f * motion.progress
+                            scaleX = scale
+                            scaleY = scale
+                            // clip 恒开（progress=0 时圆角 0 等价无裁剪），避免展开首帧
+                            // 图层裁剪开关切换导致背景闪烁。
+                            clip = true
+                            shape = RoundedCornerShape((36f * motion.progress).dp)
+                            shadowElevation = 36f * motion.progress
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            val progress = conversationPaneMotion(paneDragState.offset, paneWidthPx).progress
+                            drawRect(Color.Black, alpha = ConversationPaneMetrics.ChatScrimAlpha * progress)
+                        }
+                        .background(MiuixTheme.colorScheme.background),
+                ) {
                     Box(
-                        modifier = Modifier.fillMaxSize()
-                            .drawWithContent {
-                                drawContent()
-                                val progress = conversationPaneMotion(paneDragState.offset, paneWidthPx).progress
-                                drawRect(Color.Black, alpha = ConversationPaneMetrics.ChatScrimAlpha * progress)
+                        modifier = Modifier
+                            .focusProperties {
+                                onEnter = { if (isRevealed) cancelFocusChange() }
                             }
-                            .background(MiuixTheme.colorScheme.background),
+                            .focusGroup()
+                            .then(if (isRevealed) Modifier.clearAndSetSemantics {} else Modifier),
                     ) {
+                        content()
+                    }
+                    if (isRevealed) {
                         Box(
-                            modifier = Modifier
-                                .focusProperties {
-                                    onEnter = { if (isRevealed) cancelFocusChange() }
-                                }
-                                .focusGroup()
-                                .then(if (isRevealed) Modifier.clearAndSetSemantics {} else Modifier),
-                        ) {
-                            content()
-                        }
-                        if (isRevealed) {
-                            Box(
-                                modifier = Modifier.fillMaxSize().clickable(
-                                    interactionSource = null,
-                                    indication = null,
-                                    onClickLabel = stringResource(R.string.action_close),
-                                    onClick = closePane,
-                                ),
-                            )
-                        }
+                            modifier = Modifier.fillMaxSize().clickable(
+                                interactionSource = null,
+                                indication = null,
+                                onClickLabel = stringResource(R.string.action_close),
+                                onClick = closePane,
+                            ),
+                        )
                     }
-                },
-            ) { measurables, constraints ->
-                val panel = measurables[0].measure(
-                    Constraints.fixed(paneWidthPx.fastRoundToInt(), constraints.maxHeight),
-                )
-                val page = measurables[1].measure(
-                    Constraints.fixed(constraints.maxWidth, constraints.maxHeight),
-                )
-                layout(constraints.maxWidth, constraints.maxHeight) {
-                    // 物理左侧是会话区；不随 RTL 改变两个槽位的关系。
-                    val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
-                    val offset = motion.foregroundOffset.fastRoundToInt()
-                    // 先放聊天页（下层），再放侧栏（上层滑入覆盖）。
-                    page.placeWithLayer(offset, 0) {
-                        val scale = 1f - 0.12f * motion.progress
-                        scaleX = scale
-                        scaleY = scale
-                        // clip 恒开（progress=0 时圆角 0 等价无裁剪），避免展开首帧
-                        // 图层裁剪开关切换导致背景闪烁。
-                        clip = true
-                        shape = RoundedCornerShape((36f * motion.progress).dp)
-                        shadowElevation = 36f * motion.progress
+                }
+            }
+            // 侧栏在场景层上层滑入覆盖；保留组合，避免每次起手重新创建列表和搜索框。
+            ConversationPanePanel(
+                state = state,
+                width = paneWidth,
+                listState = panelListState,
+                isRevealed = isRevealed,
+                activeModelLabel = activeModelLabel,
+                hasPermissionAttention = hasPermissionAttention,
+                hasUpdateAttention = hasUpdateAttention,
+                onSearchChange = onSearchChange,
+                onNewConversation = onNewConversation,
+                onConversationSelected = onConversationSelected,
+                onConversationTogglePin = onConversationTogglePin,
+                onConversationRename = onConversationRename,
+                onConversationExport = onConversationExport,
+                onConversationDelete = onConversationDelete,
+                onConversationsBatchDelete = onConversationsBatchDelete,
+                onCreateProject = onCreateProject,
+                onProjectNewConversation = onProjectNewConversation,
+                onProjectEdit = onProjectEdit,
+                onProjectDelete = onProjectDelete,
+                onConversationMoveToProject = onConversationMoveToProject,
+                onConversationRemoveFromProject = onConversationRemoveFromProject,
+                onConversationsMoveToProject = onConversationsMoveToProject,
+                onOpenSettings = onOpenSettings,
+                onOpenModelProviders = onOpenModelProviders,
+                onOpenTools = onOpenTools,
+                onOpenSkills = onOpenSkills,
+                onOpenScheduledTasks = onOpenScheduledTasks,
+                onOpenCharacters = onOpenCharacters,
+                onOpenPermissions = onOpenPermissions,
+                backdrop = paneGlassBackdrop,
+                modifier = Modifier
+                    .offset {
+                        val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
+                        IntOffset(motion.panelOffset.fastRoundToInt(), 0)
                     }
-                    panel.placeWithLayer(motion.panelOffset.fastRoundToInt(), 0) {
+                    .graphicsLayer {
+                        val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
                         shadowElevation = 24f * motion.progress
                         clip = true
                         shape = RoundedCornerShape(
@@ -346,8 +341,10 @@ fun ConversationSidePaneScaffold(
                             bottomEnd = (28f * motion.progress).dp,
                         )
                     }
-                }
-            }
+                    .focusProperties { onEnter = { if (!isRevealed) cancelFocusChange() } }
+                    .focusGroup()
+                    .then(if (!isRevealed) Modifier.clearAndSetSemantics {} else Modifier),
+            )
         }
         if (fallbackTopLayer != null) {
             TopLayerHost(fallbackTopLayer)
