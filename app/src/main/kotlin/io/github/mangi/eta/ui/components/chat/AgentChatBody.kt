@@ -172,6 +172,7 @@ import io.github.mangi.eta.ui.components.CharacterAvatar
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
+import io.github.mangi.eta.ui.components.chatBubbleGlass
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import androidx.compose.runtime.getValue
@@ -1951,7 +1952,13 @@ private fun FlatEmptyChatState(
             Modifier
                 .fillMaxWidth()
                 .clip(panelShape)
-                .background(emptyCardSurface, panelShape)
+                .chatBubbleGlass(
+                    backdrop = LocalChatWallpaperBackdrop.current,
+                    cornerRadius = 20.dp,
+                    isDark = palette.isDark,
+                    tintColor = emptyCardSurface,
+                    shape = panelShape,
+                )
                 .border(0.5.dp, cardBorder, panelShape)
                 .padding(horizontal = 18.dp, vertical = 16.dp)
         } else {

@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.components
 
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -11,10 +12,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.app.LocalGlassSceneBackdrop
 import top.yukonga.miuix.kmp.basic.TextFieldColors
@@ -23,6 +26,12 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassTextFieldDefaults
+import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
+import top.yukonga.miuix.kmp.material.GlassMaterials
+import top.yukonga.miuix.kmp.material.GlassShadows
+import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -39,6 +48,40 @@ internal fun rememberGlassBackdrop(
 
 internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =
     if (backdrop == null) this else layerBackdrop(backdrop)
+
+/**
+ * 聊天气泡毛玻璃：只采样壁纸层（与消息列表是兄弟层，不会自采样反馈），
+ * 气泡内部模糊、框外背景保持清晰；再叠一层随深浅色走的半透底色保证字迹可读。
+ * [backdrop] 为 null（非液态玻璃 / 无自定义背景 / 不支持 RuntimeShader）时
+ * 回退为原来的半透明底板。调用方须先 clip 到气泡实际形状；
+ * 拼接边（与相邻卡片合并的一侧）传 [cornerRadius] 0dp，靠外层 clip 收圆，
+ * 避免玻璃圆角在接缝处露出缺口。
+ */
+internal fun Modifier.chatBubbleGlass(
+    backdrop: Backdrop?,
+    cornerRadius: Dp,
+    isDark: Boolean,
+    tintColor: Color,
+    shape: Shape,
+): Modifier {
+    if (backdrop == null || !isRuntimeShaderSupported()) {
+        return background(tintColor, shape)
+    }
+    return glassPanel(
+        backdrop = backdrop,
+        shape = GlassShape(cornerRadius),
+        style = GlassDefaults.style(isDark),
+        material = GlassMaterials.puredThinGlass(isDark),
+        stroke = GlassEdgeStrokes.forTheme(
+            isDark = isDark,
+            light = GlassEdgeStrokes.SmallLight,
+            dark = GlassEdgeStrokes.SmallDark,
+        ),
+        shadow = GlassShadows.Regular,
+        shading = false,
+        fallback = Modifier.background(tintColor, shape),
+    ).background(tintColor.copy(alpha = tintColor.alpha * 0.45f), shape)
+}
 
 /**
  * 组合壁纸层与前景滚动层为单一 [LayerBackdrop]：仅用于主页液态玻璃模式，

@@ -107,6 +107,8 @@ import io.github.mangi.eta.agent.question.FormattedUserQuestionReply
 import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
+import io.github.mangi.eta.ui.components.chatBubbleGlass
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardBorder
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardSurface
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
@@ -716,8 +718,11 @@ private fun UserMessageBubble(
                     modifier = Modifier
                         .widthIn(max = 316.dp)
                         .clip(bubbleShape)
-                        .background(
-                            color = bgColor,
+                        .chatBubbleGlass(
+                            backdrop = if (assistantOverlay) null else LocalChatWallpaperBackdrop.current,
+                            cornerRadius = 22.dp,
+                            isDark = isDarkSurface,
+                            tintColor = bgColor,
                             shape = bubbleShape,
                         )
                         .then(
@@ -1028,7 +1033,13 @@ private fun AgentMessageBlock(
                 .fillMaxWidth()
                 .padding(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 4.dp)
                 .clip(bottomJoinedShape)
-                .background(cardSurface, bottomJoinedShape)
+                .chatBubbleGlass(
+                    backdrop = LocalChatWallpaperBackdrop.current,
+                    cornerRadius = 0.dp,
+                    isDark = isDark,
+                    tintColor = cardSurface,
+                    shape = bottomJoinedShape,
+                )
                 .drawBehind {
                     val r = 18.dp.toPx()
                     val stroke = 0.5.dp.toPx()
@@ -1057,7 +1068,13 @@ private fun AgentMessageBlock(
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 4.dp)
                 .clip(cardShape)
-                .background(cardSurface, cardShape)
+                .chatBubbleGlass(
+                    backdrop = LocalChatWallpaperBackdrop.current,
+                    cornerRadius = 22.dp,
+                    isDark = isDark,
+                    tintColor = cardSurface,
+                    shape = cardShape,
+                )
                 .border(0.5.dp, cardBorder, cardShape)
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         }
