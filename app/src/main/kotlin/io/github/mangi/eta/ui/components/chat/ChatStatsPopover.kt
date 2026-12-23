@@ -155,7 +155,7 @@ internal fun TurnStatsPill(
                 value = formatTurnsAndSteps(turns = 1, steps = steps),
             )
             StatsSectionDivider()
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (llmMs > 0L) {
                     StatsDetailRow(
                         label = stringResource(R.string.stats_llm_time),
@@ -210,7 +210,7 @@ internal fun TurnStatsPill(
                     backdrop = overlayBackdrop,
                     sizing = GlassPopupSizing(minWidth = 256.dp, maxWidth = 328.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                     anchorContent = { pillContent() },
                     content = statsBody,
                 )
@@ -264,7 +264,7 @@ internal fun ContextUsageStatsPopoverPopup(
                 value = if (stats.hasTokenUsage) "${formatExactTokenCount(stats.totalTokens)} tok" else null,
             )
             StatsSectionDivider()
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (usage.contextTokens != null && usage.contextWindow != null && usage.contextWindow > 0) {
                     StatsDetailRow(
                         label = stringResource(R.string.ui_contextual_usage_d12810),
@@ -275,7 +275,7 @@ internal fun ContextUsageStatsPopoverPopup(
                         text = detailText,
                         style = MiuixTheme.textStyles.footnote1.copy(
                             fontSize = 12.sp,
-                            lineHeight = 18.sp,
+                            lineHeight = 16.sp,
                         ),
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -377,14 +377,14 @@ internal fun ContextUsageStatsPopoverPopup(
             }
 
             if (stats.hasPerformanceStats) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
                 StatsSectionHeader(
                     icon = ChatActionIcons.Gauge,
                     title = stringResource(R.string.stats_session_title),
                     value = formatTurnsAndSteps(turns = stats.turns, steps = stats.steps),
                 )
                 StatsSectionDivider()
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     if (stats.llmMs > 0L) {
                         StatsDetailRow(
                             label = stringResource(R.string.stats_llm_time),
@@ -413,7 +413,7 @@ internal fun ContextUsageStatsPopoverPopup(
             }
 
             if (canCompact) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 val compactLabel = stringResource(R.string.context_compact_action)
                 TextButton(
                     text = compactLabel,
@@ -422,15 +422,15 @@ internal fun ContextUsageStatsPopoverPopup(
                         onCompact()
                     },
                     minWidth = 0.dp,
-                    minHeight = 34.dp,
-                    cornerRadius = 17.dp,
+                    minHeight = 32.dp,
+                    cornerRadius = 16.dp,
                     colors = ButtonDefaults.textButtonColorsPrimary(),
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 5.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
             if (onOpenTokenUsageDashboard != null) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 TextButton(
                     text = stringResource(R.string.token_usage_open_dashboard),
                     onClick = {
@@ -438,9 +438,9 @@ internal fun ContextUsageStatsPopoverPopup(
                         onOpenTokenUsageDashboard()
                     },
                     minWidth = 0.dp,
-                    minHeight = 32.dp,
-                    cornerRadius = 16.dp,
-                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                    minHeight = 30.dp,
+                    cornerRadius = 15.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -456,12 +456,12 @@ internal fun ContextUsageStatsPopoverPopup(
                 backdrop = overlayBackdrop,
                 gap = gap,
                 sizing = GlassPopupSizing(
-                    minWidth = 256.dp,
-                    maxWidth = 328.dp,
+                    minWidth = 240.dp,
+                    maxWidth = 300.dp,
                     maxHeight = maxHeight,
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 onMeasured = onMeasured,
                 anchorContent = anchorContent,
                 content = body,
@@ -486,7 +486,7 @@ internal fun ChatStatsPopoverPopup(
         properties = PopupProperties(focusable = true),
     ) {
         val cardModifier = Modifier
-            .widthIn(min = 256.dp, max = 328.dp)
+            .widthIn(min = 240.dp, max = 300.dp)
             .dropShadow(
                 shape = RoundedCornerShape(18.dp),
                 shadow = Shadow(radius = 16.dp, color = Color.Black, alpha = 0.12f),
@@ -502,7 +502,7 @@ internal fun ChatStatsPopoverPopup(
             )
 
         Column(
-            modifier = cardModifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = cardModifier.padding(horizontal = 14.dp, vertical = 12.dp),
             content = content,
         )
     }
@@ -535,7 +535,7 @@ private fun StatsSectionHeader(
                 text = title,
                 style = MiuixTheme.textStyles.footnote1.copy(
                     fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    lineHeight = 17.sp,
                     fontWeight = FontWeight.Medium,
                 ),
                 color = primaryColor,
@@ -549,7 +549,7 @@ private fun StatsSectionHeader(
                 text = value,
                 style = MiuixTheme.textStyles.footnote1.copy(
                     fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    lineHeight = 17.sp,
                     fontWeight = FontWeight.Medium,
                     fontFeatureSettings = "tnum",
                 ),
@@ -565,7 +565,7 @@ private fun StatsSectionDivider() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 10.dp)
+            .padding(top = 6.dp, bottom = 8.dp)
             .height(0.5.dp)
             .background(MiuixTheme.colorScheme.dividerLine),
     )
@@ -587,7 +587,7 @@ private fun StatsDetailRow(
             text = label,
             style = MiuixTheme.textStyles.footnote1.copy(
                 fontSize = 12.sp,
-                lineHeight = 18.sp,
+                lineHeight = 16.sp,
             ),
             color = labelColor,
             maxLines = 1,
@@ -599,7 +599,7 @@ private fun StatsDetailRow(
             text = value,
             style = MiuixTheme.textStyles.footnote1.copy(
                 fontSize = 12.sp,
-                lineHeight = 18.sp,
+                lineHeight = 16.sp,
                 fontFeatureSettings = "tnum",
             ),
             color = valueColor,
@@ -625,7 +625,7 @@ private fun StatsOutputRow(
             text = stringResource(R.string.stats_output),
             style = MiuixTheme.textStyles.footnote1.copy(
                 fontSize = 12.sp,
-                lineHeight = 18.sp,
+                lineHeight = 16.sp,
             ),
             color = labelColor,
         )
@@ -649,7 +649,7 @@ private fun StatsOutputRow(
             text = text,
             style = MiuixTheme.textStyles.footnote1.copy(
                 fontSize = 12.sp,
-                lineHeight = 18.sp,
+                lineHeight = 16.sp,
                 fontFeatureSettings = "tnum",
             ),
             textAlign = TextAlign.End,
