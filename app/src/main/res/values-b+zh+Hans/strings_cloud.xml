@@ -12,4 +12,11 @@
     <string name="cloud_login_load_failed">登录页加载失败</string>
     <string name="cloud_retry">重试</string>
     <string name="cloud_validating_login">正在校验登录态…</string>
+    <string name="cloud_resolve_enabled">启用云盘解析</string>
+    <string name="cloud_resolve_enabled_summary">关闭后解析工具不发送给模型，省 token；需要解析时再打开</string>
+    <string name="cloud_download_channel">云盘下载</string>
+    <string name="cloud_downloading">正在下载…</string>
+    <string name="cloud_downloading_percent">正在下载 %1$d%%</string>
+    <string name="cloud_download_done">下载完成</string>
+    <string name="cloud_download_failed">下载失败</string>
 </resources>

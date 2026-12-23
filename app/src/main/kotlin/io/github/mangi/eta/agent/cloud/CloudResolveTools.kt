@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
+import io.github.mangi.eta.config.Prefs
 import java.net.URLEncoder
 import java.util.Calendar
 import java.util.TimeZone
@@ -50,6 +51,9 @@ internal object CloudResolveTools {
     )
 
     fun execute(context: Context, args: JSONObject): String {
+        if (!Prefs.isEnabled(Prefs.Keys.AGENT_CLOUD_RESOLVE_ENABLED)) {
+            return error("CLOUD_RESOLVE_DISABLED", "云盘解析已在设置-云盘解析中关闭")
+        }
         val action = args.optString("action", "resolve").lowercase()
         val text = args.optString("url").ifBlank { args.optString("text") }
         require(text.isNotBlank()) { "缺少 url" }
@@ -428,11 +432,31 @@ internal object CloudResolveTools {
         val filename = link.filename.replace(Regex("""[\\/:*?"<>|]"""), "_").ifBlank { "download.bin" }
         val requestBuilder = Request.Builder().url(link.url).get()
         link.headers.forEach { (k, v) -> requestBuilder.header(k, v) }
+        // 先亮进度（悬浮卡 + 通知），用户立刻知道已经开始下载，而不是下完才有消息。
+        CloudDownloadProgress.start(context, filename, link.size)
+        try {
+            return downloadBody(context, platform, link, filename, displayTitle, posterUrl, requestBuilder)
+        } catch (failure: Throwable) {
+            CloudDownloadProgress.fail(context)
+            throw failure
+        }
+    }
+
+    private fun downloadBody(
+        context: Context,
+        platform: String,
+        link: DirectLink,
+        filename: String,
+        displayTitle: String,
+        posterUrl: String?,
+        requestBuilder: Request.Builder,
+    ): String {
         client.newCall(requestBuilder.build()).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IllegalStateException("下载失败 HTTP ${response.code}")
             }
             val body = response.body ?: throw IllegalStateException("下载响应为空")
+            val totalBytes = body.contentLength().takeIf { it > 0 } ?: link.size
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, filename)
                 put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/EtaX")
@@ -445,11 +469,26 @@ internal object CloudResolveTools {
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     body.byteStream().use { input ->
                         val buffer = ByteArray(64 * 1024)
+                        var lastReportAt = 0L
+                        var lastReportBytes = 0L
+                        var speed = 0L
+                        CloudDownloadProgress.update(context, 0L, totalBytes, 0L)
                         while (true) {
                             val read = input.read(buffer)
                             if (read <= 0) break
                             out.write(buffer, 0, read)
                             written += read
+                            val now = System.currentTimeMillis()
+                            // 节流上报：最多每 200ms 刷一次悬浮卡与通知，避免刷爆 UI。
+                            if (now - lastReportAt >= 200) {
+                                if (lastReportAt > 0) {
+                                    val instant = (written - lastReportBytes) * 1000 / (now - lastReportAt)
+                                    speed = if (speed == 0L) instant else (speed * 3 + instant) / 4
+                                }
+                                lastReportAt = now
+                                lastReportBytes = written
+                                CloudDownloadProgress.update(context, written, totalBytes, speed)
+                            }
                         }
                     }
                 } ?: throw IllegalStateException("无法写入下载文件")
@@ -460,6 +499,7 @@ internal object CloudResolveTools {
                 context.contentResolver.delete(uri, null, null)
                 throw failure
             }
+            CloudDownloadProgress.finish(context, written)
             val result = JSONObject()
                 .put("ok", true).put("platform", platform)
                 .put("filename", filename).put("size", written)

@@ -12,4 +12,11 @@
     <string name="cloud_login_load_failed">Login page failed to load</string>
     <string name="cloud_retry">Retry</string>
     <string name="cloud_validating_login">Validating login…</string>
+    <string name="cloud_resolve_enabled">Enable Cloud Resolve</string>
+    <string name="cloud_resolve_enabled_summary">When off, the resolve tool is not sent to the model, saving tokens</string>
+    <string name="cloud_download_channel">Cloud downloads</string>
+    <string name="cloud_downloading">Downloading…</string>
+    <string name="cloud_downloading_percent">Downloading %1$d%%</string>
+    <string name="cloud_download_done">Download complete</string>
+    <string name="cloud_download_failed">Download failed</string>
 </resources>

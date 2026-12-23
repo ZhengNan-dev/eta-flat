@@ -36,6 +36,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.cloud.CloudAccountStore
+import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import java.net.HttpURLConnection
 import java.net.URL
@@ -53,6 +54,7 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 private data class CloudPlatform(
     val id: String,
@@ -95,10 +97,25 @@ internal fun CloudResolveSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     var loginPlatform by remember { mutableStateOf<CloudPlatform?>(null) }
+    var cloudEnabled by remember {
+        mutableStateOf(Prefs.isEnabled(Prefs.Keys.AGENT_CLOUD_RESOLVE_ENABLED))
+    }
 
     ScaffoldPage(title = stringResource(R.string.cloud_resolve_title), onBack = onBack) {
         item(key = "accounts-$refresh") {
             Column {
+                // 关掉后 cloud_resolve 不进工具目录、提示词也不带解析说明，每轮省 token。
+                SwitchPreference(
+                    title = stringResource(R.string.cloud_resolve_enabled),
+                    summary = stringResource(R.string.cloud_resolve_enabled_summary),
+                    checked = cloudEnabled,
+                    onCheckedChange = { enabled ->
+                        cloudEnabled = enabled
+                        Prefs.localAgentPreferences()?.edit()
+                            ?.putBoolean(Prefs.Keys.AGENT_CLOUD_RESOLVE_ENABLED, enabled)
+                            ?.apply()
+                    },
+                )
                 PLATFORMS.forEach { platform ->
                     val loggedIn = CloudAccountStore.isLoggedIn(context, platform.id)
                     ArrowPreference(
