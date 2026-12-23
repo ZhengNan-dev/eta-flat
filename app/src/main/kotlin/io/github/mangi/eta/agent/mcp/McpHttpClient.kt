@@ -7,7 +7,12 @@ import io.github.mangi.eta.data.model.McpDiscoveryTruncation
 import io.github.mangi.eta.data.model.McpProtocolMode
 import io.github.mangi.eta.data.model.McpServerSetting
 import io.github.mangi.eta.data.model.McpToolDefinition
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Build
 import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.atomic.AtomicLong
 import okhttp3.Call
 import okhttp3.Callback
@@ -57,6 +62,7 @@ internal class McpHttpClient(
     private var legacySessionId: String? = null
 
     fun discoverTools(): Discovery {
+        wakeYunGetIfNeeded()
         val requestedMode = server.protocolMode
         if (requestedMode == McpProtocolMode.LEGACY) return discoverLegacy()
         if (requestedMode == McpProtocolMode.LATEST) return discoverLatest()
@@ -68,6 +74,7 @@ internal class McpHttpClient(
     }
 
     fun callTool(tool: McpToolDefinition, arguments: JSONObject): JSONObject {
+        wakeYunGetIfNeeded()
         val version = negotiatedVersion ?: when (
             server.lastProtocolVersion ?: server.protocolMode
         ) {
@@ -99,6 +106,22 @@ internal class McpHttpClient(
             withLegacySessionRetry(::invoke)
         } else {
             invoke(sessionId = null)
+        }
+    }
+
+    /** YunGet X 本地 MCP 按需拉起：连 127.0.0.1:8765 前显式启动其前台服务并等端口就绪，不常驻。 */
+    private fun wakeYunGetIfNeeded() {
+        if (endpoint.host !in setOf("127.0.0.1", "localhost") || endpoint.port != 8765) return
+        runCatching { Socket().use { it.connect(InetSocketAddress("127.0.0.1", 8765), 300) }; return }
+        val ctx = AppStrings.contextOrNull() ?: return
+        val intent = Intent().setComponent(ComponentName("com.yunget.app.X", "com.yunget.app.mcp.McpWakeService"))
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(intent)
+            else ctx.startService(intent)
+        }
+        repeat(50) {
+            runCatching { Socket().use { it.connect(InetSocketAddress("127.0.0.1", 8765), 300) }; return }
+            Thread.sleep(200)
         }
     }
 
