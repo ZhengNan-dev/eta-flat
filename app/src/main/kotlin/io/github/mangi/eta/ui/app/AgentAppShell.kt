@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.mangi.eta.agent.cloud.CloudDownloadProgress
+import io.github.mangi.eta.config.Prefs
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.foundation.layout.PaddingValues
@@ -92,6 +93,7 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Computer
+import top.yukonga.miuix.kmp.icon.glass.Download
 import top.yukonga.miuix.kmp.icon.glass.Edit
 import top.yukonga.miuix.kmp.icon.glass.GlobalVpn
 import top.yukonga.miuix.kmp.icon.glass.More
@@ -690,6 +692,13 @@ private fun TopBarOverflowMenu(
     val autoReadText = stringResource(
         if (autoReadEnabled) R.string.speech_disable_auto_read else R.string.speech_enable_auto_read,
     )
+    // 云盘解析开关也放右上角菜单，随手关掉省 token，不用进设置。每次打开菜单重新读状态。
+    var cloudResolveEnabled by remember(showMenu) {
+        mutableStateOf(Prefs.isEnabled(Prefs.Keys.AGENT_CLOUD_RESOLVE_ENABLED))
+    }
+    val cloudResolveText = stringResource(
+        if (cloudResolveEnabled) R.string.cloud_resolve_disable else R.string.cloud_resolve_enable,
+    )
     val overlayBackdrop = if (useFlatTrigger) null else currentGlassOverlayBackdrop() ?: backdrop
 
     if (useFlatTrigger) {
@@ -783,6 +792,16 @@ private fun TopBarOverflowMenu(
                     onClick = {
                         showMenu = false
                         onOpenBrowser()
+                    },
+                )
+                GlassPopupItem(
+                    text = cloudResolveText,
+                    icon = MiuixIcons.Glass.Download,
+                    onClick = {
+                        cloudResolveEnabled = !cloudResolveEnabled
+                        Prefs.localAgentPreferences()?.edit()
+                            ?.putBoolean(Prefs.Keys.AGENT_CLOUD_RESOLVE_ENABLED, cloudResolveEnabled)
+                            ?.apply()
                     },
                 )
                 if (hasSpeechPlayback) {

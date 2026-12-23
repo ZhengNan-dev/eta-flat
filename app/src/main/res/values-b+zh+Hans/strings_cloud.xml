@@ -19,4 +19,6 @@
     <string name="cloud_downloading_percent">正在下载 %1$d%%</string>
     <string name="cloud_download_done">下载完成</string>
     <string name="cloud_download_failed">下载失败</string>
+    <string name="cloud_resolve_enable">开启云盘解析</string>
+    <string name="cloud_resolve_disable">关闭云盘解析（省 token）</string>
 </resources>
