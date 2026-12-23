@@ -152,7 +152,9 @@ internal fun EtaVideoCard(
     val uriHandler = LocalUriHandler.current
     val loadFailedText = stringResource(R.string.rich_video_load_failed)
     val cardToken = remember(spec) { UUID.randomUUID().toString() }
-    val directPlayable = remember(spec.url) { RichBlockParser.isDirectPlayableVideoSource(spec.url) }
+    val directPlayable = remember(spec.url, spec.directPlayable) {
+        spec.directPlayable || RichBlockParser.isDirectPlayableVideoSource(spec.url)
+    }
     val isLocalSource = remember(spec.url) { isLocalVideoSource(spec.url) }
     val activeToken by ActiveVideoPlaybackCoordinator.activeToken.collectAsStateWithLifecycle()
 
@@ -1619,4 +1621,5 @@ private fun formatVideoDuration(durationMs: Int): String {
 }
 
 private const val MAX_ROOT_VIDEO_CACHE_BYTES = 128L * 1024L * 1024L
-private const val VIDEO_USER_AGENT = "EtaAndroid/1.0 (Linux; Android)"
+private const val VIDEO_USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"

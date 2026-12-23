@@ -366,6 +366,7 @@ internal object CloudResolveTools {
                 .put("title", desc.ifBlank { "抖音视频" })
                 .put("subtitle", "抖音无水印直链")
                 .put("badge", "抖音")
+                .put("direct", true)
                 .put("referer", "https://www.douyin.com/")
             if (!coverUrl.isNullOrBlank()) cardJson.put("poster", coverUrl)
             return JSONObject()

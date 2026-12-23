@@ -134,6 +134,8 @@ internal data class VideoCardSpec(
     val referer: String? = null,
     val sourceUrl: String? = null,
     val badge: String? = null,
+    /** 显式直链标记：无扩展名的 CDN 播放地址（如抖音 play 接口）也走卡内播放，不跳转外部。 */
+    val directPlayable: Boolean = false,
 )
 
 /**

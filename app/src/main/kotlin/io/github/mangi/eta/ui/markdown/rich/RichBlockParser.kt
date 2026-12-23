@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
 /**
@@ -283,6 +284,13 @@ internal object RichBlockParser {
             (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.toFloatOrNull()
         }
 
+    private fun JsonObject.boolProp(vararg keys: String): Boolean? =
+        keys.firstNotNullOfOrNull { key ->
+            val prim = this[key] as? JsonPrimitive ?: return@firstNotNullOfOrNull null
+            prim.booleanOrNull ?: prim.contentOrNull?.trim()?.lowercase()
+                ?.let { if (it == "true" || it == "1") true else if (it == "false" || it == "0") false else null }
+        }
+
     private fun JsonObject.intProp(vararg keys: String): Int? =
         keys.firstNotNullOfOrNull { key ->
             (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.toFloatOrNull()?.toInt()
@@ -307,6 +315,7 @@ internal object RichBlockParser {
             val sourceUrl = root.stringProp("sourceUrl", "source_url", "pageUrl", "page_url")
                 ?.let { safeLinkUrl(it) }
             val badge = root.stringProp("badge", "source", "platform")
+            val direct = root.boolProp("direct", "directPlayable", "direct_playable", "playable") ?: false
             return VideoCardSpec(
                 url = url,
                 title = title,
@@ -317,6 +326,7 @@ internal object RichBlockParser {
                 referer = referer,
                 sourceUrl = sourceUrl,
                 badge = badge,
+                directPlayable = direct,
             )
         }
 
@@ -340,7 +350,18 @@ internal object RichBlockParser {
             return false
         }
         val cleanPath = lower.substringBefore('?').substringBefore('#')
-        return DIRECT_VIDEO_EXTENSIONS.any { cleanPath.endsWith(it) }
+        if (DIRECT_VIDEO_EXTENSIONS.any { cleanPath.endsWith(it) }) return true
+        // 无扩展名 CDN 播放接口（如抖音 aweme/v1/play/?video_id=…、douyinvod 直链）：
+        // 旧卡片没有 direct 标记时也必须卡内播放，不能误判成网页跳转外部。
+        val host = cleanPath.substringAfter("://").substringBefore('/')
+        val path = cleanPath.substringAfter(host)
+        val query = lower.substringAfter('?', "")
+        val douyinCdn = host.endsWith("snssdk.com") || host.contains("douyinvod") ||
+            host.contains("douyinpic") || host.endsWith("zjcdn.com") || host.contains("aweme")
+        if (douyinCdn && (path.contains("/play") || path.contains("video") || query.contains("video_id="))) {
+            return true
+        }
+        return path.endsWith("/play") && query.contains("video_id=")
     }
 
     private fun sanitizeVideoSource(raw: String): String? {
