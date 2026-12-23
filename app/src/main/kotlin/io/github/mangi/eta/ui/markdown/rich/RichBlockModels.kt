@@ -133,6 +133,7 @@ internal data class VideoCardSpec(
     val aspectRatio: Float? = null,
     val referer: String? = null,
     val sourceUrl: String? = null,
+    val badge: String? = null,
 )
 
 /**

@@ -409,7 +409,7 @@ internal object AgentPromptBuilder {
             hasBrowserUse ->
                 appendLine("- 需 JS、登录、网页交互或截图使用 browser_use（复用会话页面与登录态，用户接管时等待离开）；仅交给外部 App 打开用 open_uri。")
         }
-        appendLine("- 用户说解析、发夸克/123 网盘分享链接或抖音链接时，默认直接调用 cloud_resolve（resolve 列文件、download 下载），不要用浏览器打开分享页。")
+        appendLine("- 用户说解析、发夸克/123 网盘分享链接或抖音链接时，默认直接调用 cloud_resolve（resolve 列文件、download 下载），不要用浏览器打开分享页。cloud_resolve 下载结果含 video_card 时，回复必须原样输出该 eta-video 代码块让用户在卡片内播放，不要只报路径。")
         appendLine("- 引用来源时附标题与原始 URL 的 Markdown 链接；遇验证码、限流或截断如实说明。")
         appendLine("</web_and_browser>")
     }.trim()

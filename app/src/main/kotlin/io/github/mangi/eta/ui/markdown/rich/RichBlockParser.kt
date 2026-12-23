@@ -306,6 +306,7 @@ internal object RichBlockParser {
             val referer = root.stringProp("referer", "referrer")
             val sourceUrl = root.stringProp("sourceUrl", "source_url", "pageUrl", "page_url")
                 ?.let { safeLinkUrl(it) }
+            val badge = root.stringProp("badge", "source", "platform")
             return VideoCardSpec(
                 url = url,
                 title = title,
@@ -315,6 +316,7 @@ internal object RichBlockParser {
                 aspectRatio = ratio,
                 referer = referer,
                 sourceUrl = sourceUrl,
+                badge = badge,
             )
         }
 

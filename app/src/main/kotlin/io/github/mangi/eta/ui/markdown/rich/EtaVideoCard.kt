@@ -293,22 +293,87 @@ internal fun EtaVideoCard(
         }
     }
 
-    val cardShape = RoundedCornerShape(16.dp)
-    val cardBg = if (style.isDark) Color(0xFF141519) else Color(0xFF1A1B20)
-    val borderColor = if (style.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f)
-    val hasFooter = !spec.title.isNullOrBlank() || !spec.subtitle.isNullOrBlank() || !directPlayable
+    // Pixiv 精选卡同款外框：深/浅色容器 + 顶栏标题/副标题/徽章 + 内嵌圆角媒体 + 底部指示点
+    val cardShape = RoundedCornerShape(20.dp)
+    val containerBg = if (style.isDark) Color(0xFF1A1C22) else Color(0xFFF3F5F8)
+    val cardBg = Color(0xFF141519)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(style.codeBackground)
-            .border(0.75.dp, borderColor, cardShape),
+            .background(containerBg, cardShape)
+            .border(0.5.dp, style.subtleBorderColor, cardShape)
+            .padding(top = 14.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Videocam,
+                contentDescription = null,
+                tint = MiuixTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = spec.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.rich_video_play),
+                    style = MiuixTheme.textStyles.footnote1.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = style.strongColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val headerSubtitle = spec.subtitle?.takeIf { it.isNotBlank() }
+                    ?: if (!directPlayable) stringResource(R.string.rich_video_web_only_hint) else null
+                if (!headerSubtitle.isNullOrBlank()) {
+                    Text(
+                        text = headerSubtitle,
+                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 12.sp),
+                        color = style.secondaryColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            val headerBadge = spec.badge?.takeIf { it.isNotBlank() }
+            if (!headerBadge.isNullOrBlank()) {
+                Text(
+                    text = headerBadge,
+                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
+                    color = style.secondaryColor,
+                    maxLines = 1,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = openExternalUrl),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = stringResource(R.string.rich_video_open_external),
+                    modifier = Modifier.size(16.dp),
+                    tint = style.secondaryColor,
+                )
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 20.dp)
                 .aspectRatio(aspectRatio)
+                .clip(RoundedCornerShape(18.dp))
                 .background(cardBg),
         ) {
             if (playerActive && !showFullscreen && directPlayable && errorMessage == null && effectiveSource != null) {
@@ -495,6 +560,46 @@ internal fun EtaVideoCard(
                         )
                     }
 
+                    if (!spec.title.isNullOrBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth(0.72f)
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.0f to Color.Transparent,
+                                        1.0f to Color.Black.copy(alpha = 0.72f),
+                                    ),
+                                )
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = spec.title,
+                                style = MiuixTheme.textStyles.footnote1.copy(
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val overlayMeta = listOfNotNull(
+                                spec.badge?.takeIf { it.isNotBlank() },
+                                spec.subtitle?.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
+                            if (overlayMeta.isNotBlank()) {
+                                Text(
+                                    text = overlayMeta,
+                                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
+                                    color = Color.White.copy(alpha = 0.88f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -538,58 +643,18 @@ internal fun EtaVideoCard(
             }
         }
 
-        if (hasFooter) {
-            Row(
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    if (!spec.title.isNullOrBlank()) {
-                        Text(
-                            text = spec.title,
-                            style = MiuixTheme.textStyles.body2.copy(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            color = style.strongColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    val secondaryText = spec.subtitle
-                        ?: if (!directPlayable) stringResource(R.string.rich_video_web_only_hint) else null
-                    if (!secondaryText.isNullOrBlank()) {
-                        Text(
-                            text = secondaryText,
-                            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
-                            color = style.secondaryColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = openExternalUrl),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = stringResource(R.string.rich_video_open_external),
-                        modifier = Modifier.size(17.dp),
-                        tint = style.secondaryColor,
-                    )
-                }
-            }
+                    .padding(horizontal = 3.dp)
+                    .size(width = 14.dp, height = 5.dp)
+                    .clip(CircleShape)
+                    .background(MiuixTheme.colorScheme.primary),
+            )
         }
     }
 

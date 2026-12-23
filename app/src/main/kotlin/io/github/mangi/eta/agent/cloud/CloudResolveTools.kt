@@ -96,7 +96,7 @@ internal object CloudResolveTools {
         if (action != "download") return listResult("quark", title, files)
         val file = pickFile(files, args) ?: return error("FILE_NOT_FOUND", "没有可下载的文件，先 resolve 查看列表")
         val link = quarkGuestLink(shareId, stoken, file, cookie)
-        return download(context, "quark", link)
+        return download(context, "quark", link, title.ifBlank { file.name })
     }
 
     private fun quarkList(shareId: String, stoken: String, dirId: String, cookie: String?): List<CloudFile> {
@@ -200,7 +200,7 @@ internal object CloudResolveTools {
         if (action != "download") return listResult("pan123", shareKey, files)
         val file = pickFile(files, args) ?: return error("FILE_NOT_FOUND", "没有可下载的文件，先 resolve 查看列表")
         val link = pan123Link(shareKey, file, cookie)
-        return download(context, "pan123", link)
+        return download(context, "pan123", link, file.name)
     }
 
     private fun pan123List(shareKey: String, pwd: String, dirId: String, cookie: String?): List<CloudFile> {
@@ -352,10 +352,12 @@ internal object CloudResolveTools {
             .firstOrNull()
             ?: return error("RESOLVE_FAILED", "未获取到抖音播放直链")
         playUrl = playUrl.replace("playwm", "play")
+        val coverUrl = item.optJSONObject("video")?.optJSONObject("cover")?.optJSONArray("url_list")
+            ?.let { urls -> (0 until urls.length()).mapNotNull { urls.optString(it).takeIf(String::isNotBlank) }.firstOrNull() }
         if (action != "download") {
             return JSONObject()
                 .put("ok", true).put("platform", "douyin").put("title", desc)
-                .put("video_id", videoId).put("download_url", playUrl)
+                .put("video_id", videoId).put("download_url", playUrl).put("poster", coverUrl ?: "")
                 .put("hint", "action=download 可直接下载无水印视频到 Download/EtaX")
                 .toString()
         }
@@ -364,6 +366,8 @@ internal object CloudResolveTools {
         return download(
             context, "douyin",
             DirectLink(playUrl, name, 0, mapOf("User-Agent" to MOBILE_UA, "Referer" to "https://www.douyin.com/")),
+            desc.ifBlank { name },
+            coverUrl,
         )
     }
 
@@ -412,7 +416,7 @@ internal object CloudResolveTools {
             .toString()
     }
 
-    private fun download(context: Context, platform: String, link: DirectLink): String {
+    private fun download(context: Context, platform: String, link: DirectLink, displayTitle: String = link.filename, posterUrl: String? = null): String {
         require(link.url.startsWith("http")) { "直链无效" }
         val filename = link.filename.replace(Regex("""[\\/:*?"<>|]"""), "_").ifBlank { "download.bin" }
         val requestBuilder = Request.Builder().url(link.url).get()
@@ -449,13 +453,34 @@ internal object CloudResolveTools {
                 context.contentResolver.delete(uri, null, null)
                 throw failure
             }
-            return JSONObject()
+            val result = JSONObject()
                 .put("ok", true).put("platform", platform)
                 .put("filename", filename).put("size", written)
                 .put("path", "Download/EtaX/$filename")
-                .toString()
+                .put("uri", uri.toString())
+            if (isVideoFilename(filename)) {
+                val badge = when (platform) {
+                    "douyin" -> "抖音"
+                    "quark" -> "夸克网盘"
+                    else -> "123 云盘"
+                }
+                val cardJson = JSONObject()
+                    .put("url", uri.toString())
+                    .put("title", displayTitle.ifBlank { filename })
+                    .put("subtitle", "已下载到 Download/EtaX")
+                    .put("badge", badge)
+                if (!posterUrl.isNullOrBlank()) cardJson.put("poster", posterUrl)
+                result.put("is_video", true)
+                    .put("video_card", "```eta-video\n" + cardJson.toString() + "\n```")
+                    .put("hint", "下载的是视频：回复时必须原样输出 video_card 代码块，让用户在卡片里直接播放，不要只报文件路径")
+            }
+            return result.toString()
         }
     }
+
+    private fun isVideoFilename(filename: String): Boolean =
+        listOf(".mp4", ".m4v", ".webm", ".mkv", ".mov", ".3gp")
+            .any { filename.lowercase().endsWith(it) }
 
     private fun cookieHeaders(base: Map<String, String>, cookie: String?): Map<String, String> =
         if (cookie.isNullOrBlank()) base else base + ("Cookie" to cookie)
