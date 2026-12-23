@@ -133,6 +133,8 @@ fun ConversationSidePaneScaffold(
         // 32dp 过扫描盖住位移露出的边缘，不再靠放大壁纸补边。
         val wallpaperOverscan = 32.dp
         val wallpaperOverscanPx = with(density) { wallpaperOverscan.roundToPx() }
+        // 嵌套 Box 内 maxWidth 的隐式接收者被布局作用域标记挡住，先捕获成普通变量。
+        val sceneWidth = maxWidth
         val anchors = remember(paneWidthPx) {
             DraggableAnchors {
                 ConversationPaneAnchor.Closed at 0f
@@ -264,7 +266,7 @@ fun ConversationSidePaneScaffold(
                         // 边缘都不露底色，无需放大补边。capture 放在 offset
                         // 内层，录制层 layout 坐标随视差一起移动，侧栏、气泡
                         // 与顶栏渐进模糊采样到的纹理与可见壁纸逐像素对齐。
-                        .requiredWidth(maxWidth + wallpaperOverscan * 2)
+                        .requiredWidth(sceneWidth + wallpaperOverscan * 2)
                         .fillMaxHeight()
                         .offset {
                             val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)

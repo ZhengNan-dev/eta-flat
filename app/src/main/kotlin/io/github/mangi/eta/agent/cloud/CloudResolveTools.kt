@@ -359,10 +359,21 @@ internal object CloudResolveTools {
         val coverUrl = item.optJSONObject("video")?.optJSONObject("cover")?.optJSONArray("url_list")
             ?.let { urls -> (0 until urls.length()).mapNotNull { urls.optString(it).takeIf(String::isNotBlank) }.firstOrNull() }
         if (action != "download") {
+            // 解析即生成视频卡片（直链在线播放，带 Referer 过抖音防盗链），
+            // 不必先下载才有卡；用户要保存时再 action=download。
+            val cardJson = JSONObject()
+                .put("url", playUrl)
+                .put("title", desc.ifBlank { "抖音视频" })
+                .put("subtitle", "抖音无水印直链")
+                .put("badge", "抖音")
+                .put("referer", "https://www.douyin.com/")
+            if (!coverUrl.isNullOrBlank()) cardJson.put("poster", coverUrl)
             return JSONObject()
                 .put("ok", true).put("platform", "douyin").put("title", desc)
                 .put("video_id", videoId).put("download_url", playUrl).put("poster", coverUrl ?: "")
-                .put("hint", "action=download 可直接下载无水印视频到 Download/EtaX")
+                .put("is_video", true)
+                .put("video_card", "```eta-video\n" + cardJson.toString() + "\n```")
+                .put("hint", "回复时必须原样输出 video_card 代码块，让用户在卡片里直接播放，不要只报标题或直链；用户要保存到本地时再 action=download 下载无水印视频到 Download/EtaX")
                 .toString()
         }
         val name = desc.replace(Regex("""[\\/:*?"<>|\s]+"""), "_").take(40)
