@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_resolve_title">Cloud Resolve</string>
+    <string name="cloud_quark">Quark Drive</string>
+    <string name="cloud_pan123">123 Drive</string>
+    <string name="cloud_logged_in">Logged in (tap to re-login)</string>
+    <string name="cloud_not_logged_in">Not logged in (tap to log in)</string>
+    <string name="cloud_logout">Log out of %1$s</string>
+    <string name="cloud_save_login">Save login state</string>
+    <string name="cloud_resolve_note">Log in to Quark/123 so the built-in resolver can download large or login-only files. Cookies are encrypted on this device only. Douyin needs no login; in chat say 解析 with a share link.</string>
+</resources>

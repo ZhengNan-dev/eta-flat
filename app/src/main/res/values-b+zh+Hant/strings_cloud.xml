@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloud_resolve_title">雲盤解析</string>
+    <string name="cloud_quark">夸克網盤</string>
+    <string name="cloud_pan123">123 雲盤</string>
+    <string name="cloud_logged_in">已登入（點按重新登入）</string>
+    <string name="cloud_not_logged_in">未登入（點按登入）</string>
+    <string name="cloud_logout">退出 %1$s 登入</string>
+    <string name="cloud_save_login">儲存登入狀態</string>
+    <string name="cloud_resolve_note">登入夸克/123 後，內建解析可下載大檔案和需登入的分享。Cookie 僅加密保存在本機。抖音無需登入；聊天裡發分享連結說「解析」即可。</string>
+</resources>

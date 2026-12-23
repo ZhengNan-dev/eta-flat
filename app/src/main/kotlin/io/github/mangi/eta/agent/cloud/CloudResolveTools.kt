@@ -80,25 +80,26 @@ internal object CloudResolveTools {
         val shareId = Regex("""pan\.quark\.cn/s/([A-Za-z0-9]+)""", RegexOption.IGNORE_CASE)
             .find(text)?.groupValues?.get(1) ?: return error("INVALID_LINK", "夸克链接缺少分享 ID")
         val pwd = extractPassword(text, password) ?: ""
+        val cookie = CloudAccountStore.cookie(context, "quark")
         val tokenJson = postJson(
             "$QUARK_API/1/clouddrive/share/sharepage/token?pr=ucpro&fr=pc",
             JSONObject().put("pwd_id", shareId).put("passcode", pwd)
                 .put("support_visit_limit_private_share", true).toString(),
-            mapOf("User-Agent" to QUARK_UA),
+            cookieHeaders(mapOf("User-Agent" to QUARK_UA), cookie),
         )
         checkQuark(tokenJson, "获取分享凭证失败（提取码可能不对）")
         val data = tokenJson.optJSONObject("data") ?: return error("RESOLVE_FAILED", "未获取到分享凭证")
         val stoken = data.optString("stoken")
         val title = data.optString("title")
         val dirId = args.optString("dir_id", "0").ifBlank { "0" }
-        val files = quarkList(shareId, stoken, dirId)
+        val files = quarkList(shareId, stoken, dirId, cookie)
         if (action != "download") return listResult("quark", title, files)
         val file = pickFile(files, args) ?: return error("FILE_NOT_FOUND", "没有可下载的文件，先 resolve 查看列表")
-        val link = quarkGuestLink(shareId, stoken, file)
+        val link = quarkGuestLink(shareId, stoken, file, cookie)
         return download(context, "quark", link)
     }
 
-    private fun quarkList(shareId: String, stoken: String, dirId: String): List<CloudFile> {
+    private fun quarkList(shareId: String, stoken: String, dirId: String, cookie: String?): List<CloudFile> {
         val all = mutableListOf<CloudFile>()
         var page = 1
         do {
@@ -108,10 +109,13 @@ internal object CloudResolveTools {
                 "&fetch_relate_conversation=0&_fetch_total=1&_sort=file_type:asc,file_name:asc"
             val json = getJson(
                 url,
-                mapOf(
-                    "User-Agent" to QUARK_UA,
-                    "Origin" to "https://pan.quark.cn",
-                    "Referer" to "https://pan.quark.cn/",
+                cookieHeaders(
+                    mapOf(
+                        "User-Agent" to QUARK_UA,
+                        "Origin" to "https://pan.quark.cn",
+                        "Referer" to "https://pan.quark.cn/",
+                    ),
+                    cookie,
                 ),
             )
             checkQuark(json, "获取文件列表失败")
@@ -132,7 +136,7 @@ internal object CloudResolveTools {
         return all
     }
 
-    private fun quarkGuestLink(shareId: String, stoken: String, file: CloudFile): DirectLink {
+    private fun quarkGuestLink(shareId: String, stoken: String, file: CloudFile, cookie: String?): DirectLink {
         val body = JSONObject()
             .put("fids", JSONArray().put(file.id))
             .put("fids_token", JSONArray().put(file.token))
@@ -144,6 +148,7 @@ internal object CloudResolveTools {
         val request = Request.Builder()
             .url("$QUARK_API/1/clouddrive/file/download?pr=ucpro&fr=pc&sys=win32&ve=3.23.2")
             .header("User-Agent", QUARK_UA)
+            .apply { if (!cookie.isNullOrBlank()) header("Cookie", cookie) }
             .post(body.toRequestBody(jsonType))
             .build()
         client.newCall(request).execute().use { response ->
@@ -155,8 +160,8 @@ internal object CloudResolveTools {
             if (json.optInt("status") != 200 && code != 0) {
                 throw IllegalStateException(
                     when (code) {
-                        23018 -> "文件超出夸克游客大小上限（约 50MB），需登录夸克后下载"
-                        31001 -> "该分享需要登录夸克后才能下载"
+                        23018 -> "文件超出夸克游客大小上限（约 50MB），请在设置-云盘解析登录夸克后重试"
+                        31001 -> "该分享需要登录夸克，请在设置-云盘解析登录后重试"
                         else -> json.optString("message").ifBlank { "获取下载链接失败" }
                     },
                 )
@@ -164,7 +169,7 @@ internal object CloudResolveTools {
             val item = json.optJSONArray("data")?.optJSONObject(0)
                 ?: throw IllegalStateException("未返回下载链接")
             val headers = mutableMapOf("Referer" to "https://pan.quark.cn/", "User-Agent" to QUARK_UA)
-            if (pugs != null) headers["Cookie"] = pugs
+            headers["Cookie"] = listOfNotNull(cookie, pugs).joinToString("; ")
             return DirectLink(
                 url = item.optString("download_url"),
                 filename = item.optString("file_name").ifBlank { file.name },
@@ -190,14 +195,15 @@ internal object CloudResolveTools {
             ?: return error("INVALID_LINK", "123 链接缺少分享 ID")
         val pwd = extractPassword(text, password) ?: ""
         val dirId = args.optString("dir_id", "0").ifBlank { "0" }
-        val files = pan123List(shareKey, pwd, dirId)
+        val cookie = CloudAccountStore.cookie(context, "pan123")
+        val files = pan123List(shareKey, pwd, dirId, cookie)
         if (action != "download") return listResult("pan123", shareKey, files)
         val file = pickFile(files, args) ?: return error("FILE_NOT_FOUND", "没有可下载的文件，先 resolve 查看列表")
-        val link = pan123Link(shareKey, file)
+        val link = pan123Link(shareKey, file, cookie)
         return download(context, "pan123", link)
     }
 
-    private fun pan123List(shareKey: String, pwd: String, dirId: String): List<CloudFile> {
+    private fun pan123List(shareKey: String, pwd: String, dirId: String, cookie: String?): List<CloudFile> {
         val all = mutableListOf<CloudFile>()
         var page = 1
         while (page < 50) {
@@ -209,7 +215,7 @@ internal object CloudResolveTools {
                 append("&Page=").append(page)
                 if (pwd.isNotBlank()) append("&SharePwd=").append(URLEncoder.encode(pwd, "UTF-8"))
             }
-            val json = getJson(url, mapOf("User-Agent" to "Dart/3.12 (dart:io)"))
+            val json = getJson(url, cookieHeaders(mapOf("User-Agent" to "Dart/3.12 (dart:io)"), cookie))
             checkPan123(json, "获取文件列表失败（提取码可能不对）")
             val data = json.optJSONObject("data") ?: break
             if (data.optBoolean("Expired", false)) throw IllegalStateException("分享已失效")
@@ -232,7 +238,7 @@ internal object CloudResolveTools {
         return all
     }
 
-    private fun pan123Link(shareKey: String, file: CloudFile): DirectLink {
+    private fun pan123Link(shareKey: String, file: CloudFile, cookie: String?): DirectLink {
         val parts = file.token.split('|')
         val body = JSONObject()
             .put("ShareKey", shareKey)
@@ -249,13 +255,14 @@ internal object CloudResolveTools {
             .header("app-version", "39")
             .header("auth-key", authKey)
             .header("auth-value", authValue)
+            .apply { if (!cookie.isNullOrBlank()) header("Cookie", cookie) }
             .post(body.toRequestBody(jsonType))
             .build()
         val json = client.newCall(request).execute().use { JSONObject(it.body?.string().orEmpty()) }
         if (json.optInt("code", -1) != 0) {
             throw IllegalStateException(
                 "123 取直链失败：${json.optString("message").ifBlank { "需要登录 123 云盘" }}" +
-                    "（code=${json.optInt("code")}）。列表解析正常，下载需 123 登录态。",
+                    "（code=${json.optInt("code")}）。列表解析正常，请在设置-云盘解析登录 123 后重试。",
             )
         }
         var url = json.optJSONObject("data")?.optString("DownloadURL").orEmpty()
@@ -449,6 +456,9 @@ internal object CloudResolveTools {
                 .toString()
         }
     }
+
+    private fun cookieHeaders(base: Map<String, String>, cookie: String?): Map<String, String> =
+        if (cookie.isNullOrBlank()) base else base + ("Cookie" to cookie)
 
     private fun getJson(url: String, headers: Map<String, String>): JSONObject =
         JSONObject(getText(url, headers))

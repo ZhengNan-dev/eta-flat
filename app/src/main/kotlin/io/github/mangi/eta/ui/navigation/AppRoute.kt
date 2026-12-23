@@ -106,6 +106,9 @@ sealed interface AppRoute : NavKey {
     data object SpeechSettings : AppRoute
 
     @Serializable
+    data object CloudResolveSettings : AppRoute
+
+    @Serializable
     data object SpeechRecognition : AppRoute
 
     @Serializable

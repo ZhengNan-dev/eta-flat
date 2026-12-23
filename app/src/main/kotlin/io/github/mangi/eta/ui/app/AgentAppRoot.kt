@@ -130,6 +130,7 @@ import io.github.mangi.eta.ui.screens.tools.AppInspectSettingsScreen
 import io.github.mangi.eta.ui.screens.tools.WebToolsSettingsScreen
 import io.github.mangi.eta.ui.screens.voice.SpeechOssScreen
 import io.github.mangi.eta.ui.screens.voice.SpeechRecognitionScreen
+import io.github.mangi.eta.ui.screens.cloud.CloudResolveSettingsScreen
 import io.github.mangi.eta.ui.screens.voice.SpeechSettingsScreen
 import io.github.mangi.eta.ui.screens.voice.SpeechSynthesisScreen
 import kotlinx.coroutines.CancellationException
@@ -1058,6 +1059,9 @@ fun AgentAppRoot(
                             onBack = ::popRoute,
                             onNavigate = { route -> pushRoute(route) },
                         )
+                    }
+                    entry<AppRoute.CloudResolveSettings>(swipeDismiss = activeSwipeDismiss) {
+                        CloudResolveSettingsScreen(onBack = ::popRoute)
                     }
                     entry<AppRoute.SpeechRecognition>(swipeDismiss = activeSwipeDismiss) {
                         SpeechRecognitionScreen(

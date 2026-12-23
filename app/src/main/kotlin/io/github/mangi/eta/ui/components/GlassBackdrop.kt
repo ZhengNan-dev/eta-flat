@@ -24,6 +24,8 @@ import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.app.LocalGlassSceneBackdrop
 import top.yukonga.miuix.kmp.basic.TextFieldColors
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.blur
+import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -36,6 +38,9 @@ import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+// 气泡玻璃采样降档：录制分辨率 1/2（面积 1/4）。
+private const val BUBBLE_DOWNSCALE = 2f
 
 // RuntimeShader 支持性是设备常量，缓存后避免每个气泡/控件重组时重复查询。
 internal val runtimeShaderSupported: Boolean by lazy { isRuntimeShaderSupported() }
@@ -110,16 +115,19 @@ internal fun Modifier.chatBubbleGlass(
     // backdrop/屏幕边界裁掉，玻璃底边会出现在正文中间，底部一段文字
     // 脱离气泡裸露在壁纸上。外层底板按整卡实际高度铺满，玻璃正常
     // 覆盖的区域仍显示毛玻璃，被裁掉的区域由底板兜底不脱节。
+    // 采样率在效果层内降低：downscaleFactor 由框架统一用于录制尺寸与
+    // shader 几何，录制与采样一致才不会错位花屏（外部包装放大 factor
+    // 会让录制尺寸与 shader 预期不一致）。气泡数量最多，是主要开销，
+    // 故气泡走 drawBackdrop DSL 把采样降到 1/2 分辨率；半径同步
+    // 16dp->12dp 抵消降采样带来的额外模糊，观感基本不变。
     return background(tintColor.copy(alpha = tintColor.alpha * 0.8f), shape)
-        .glassPanel(
+        .drawBackdrop(
             backdrop = backdrop,
-            shape = cachedGlassShape(cornerRadius),
-            style = cachedGlassStyle(isDark),
-            material = cachedGlassMaterial(isDark),
-            stroke = cachedGlassStroke(isDark),
-            shadow = GlassShadows.Regular,
-            shading = false,
-            fallback = Modifier.background(tintColor, shape),
+            shape = { shape },
+            effects = {
+                blur(12.dp.toPx())
+                if (downscaleFactor < BUBBLE_DOWNSCALE) downscaleFactor = BUBBLE_DOWNSCALE
+            },
         )
         .background(tintColor.copy(alpha = tintColor.alpha * tintOverlayFraction), shape)
 }
