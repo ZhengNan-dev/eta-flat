@@ -46,23 +46,50 @@ internal object SystemSpeechRecognizer {
         }
     }
 
-    internal fun resolveExternalService(context: Context): ComponentName? {
+    /** 按优先级列出全部外部识别服务；首选服务报权限错误时可依次回退。 */
+    fun candidateComponents(context: Context): List<ComponentName> {
+        val appContext = context.applicationContext
         val configured = Settings.Secure.getString(
-            context.contentResolver,
+            appContext.contentResolver,
             VOICE_RECOGNITION_SERVICE,
         )?.let(ComponentName::unflattenFromString)
-        val services = context.packageManager.queryIntentServices(
+        val services = appContext.packageManager.queryIntentServices(
             Intent(RecognitionService.SERVICE_INTERFACE),
             PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong()),
         )
-        return selectExternalService(services, context.packageName, configured)
+        return selectExternalServices(services, appContext.packageName, configured)
     }
+
+    fun isOnDeviceAvailable(context: Context): Boolean =
+        runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context.applicationContext) }
+            .getOrDefault(false)
+
+    /** [component] 为 null 时创建端侧识别器。 */
+    fun create(context: Context, component: ComponentName?): SpeechRecognizer? {
+        val appContext = context.applicationContext
+        return if (component != null) {
+            SpeechRecognizer.createSpeechRecognizer(appContext, component)
+        } else if (SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
+        } else {
+            null
+        }
+    }
+
+    internal fun resolveExternalService(context: Context): ComponentName? =
+        candidateComponents(context).firstOrNull()
 
     internal fun selectExternalService(
         services: List<ResolveInfo>,
         ownPackage: String,
         configured: ComponentName?,
-    ): ComponentName? = services
+    ): ComponentName? = selectExternalServices(services, ownPackage, configured).firstOrNull()
+
+    internal fun selectExternalServices(
+        services: List<ResolveInfo>,
+        ownPackage: String,
+        configured: ComponentName?,
+    ): List<ComponentName> = services
             .asSequence()
             .mapNotNull { it.serviceInfo }
             .filter {
@@ -82,7 +109,8 @@ internal object SystemSpeechRecognizer {
                 },
             )
             .map { ComponentName(it.packageName, it.name) }
-            .firstOrNull()
+            .distinct()
+            .toList()
 
     private const val VOICE_RECOGNITION_SERVICE = "voice_recognition_service"
 }

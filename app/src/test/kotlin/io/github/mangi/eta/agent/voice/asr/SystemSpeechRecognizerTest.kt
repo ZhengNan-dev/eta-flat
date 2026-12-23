@@ -54,6 +54,22 @@ class SystemSpeechRecognizerTest {
         )
     }
 
+    @Test fun candidateServicesKeepConfiguredFirstForPermissionFallback() {
+        val configured = ComponentName("third.party", "NextRecognizer")
+        val system = ComponentName("com.android.system", "SystemRecognizer")
+        assertEquals(
+            listOf(configured, system),
+            SystemSpeechRecognizer.selectExternalServices(
+                listOf(
+                    service(system.packageName, system.className, permission = "android.permission.BIND_SPEECH_RECOGNITION_SERVICE"),
+                    service(configured.packageName, configured.className),
+                ),
+                "io.github.mangi.eta",
+                configured,
+            ),
+        )
+    }
+
     @Test fun unexportedAndSelfRecognitionServicesAreExcluded() {
         val configured = ComponentName("third.party", "Hidden")
         assertNull(

@@ -1,7 +1,10 @@
 package io.github.mangi.eta.agent.voice.asr
 
+import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -12,6 +15,7 @@ import io.github.mangi.eta.agent.voice.audio.SpeechFailure
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.model.SpeechSettings
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,127 +37,188 @@ internal suspend fun recognizeSystemSpeech(
     onRecognizing: () -> Unit,
 ): String = withTimeout(90_000L) {
     withContext(Dispatchers.Main.immediate) {
-        val recognizer = runCatching { SystemSpeechRecognizer.create(context) }.getOrNull()
-            ?: throw SpeechFailure(
+        // 首选（系统默认）识别服务所属应用若未获麦克风权限，会返回
+        // ERROR_INSUFFICIENT_PERMISSIONS，即使 Eta 自身已授权。依次回退到
+        // 其他外部服务，最后端侧识别，避免被单个无权限服务卡死。
+        val candidates: List<ComponentName?> =
+            SystemSpeechRecognizer.candidateComponents(context) +
+                if (SystemSpeechRecognizer.isOnDeviceAvailable(context)) listOf(null) else emptyList()
+        if (candidates.isEmpty()) {
+            throw SpeechFailure(
                 SpeechErrorCode.CONFIGURATION,
                 AppStrings.get(
                     R.string.voice_i18n_system_asr_unavailable,
                     "当前手机未检测到可用的系统语音识别服务，请在系统设置中启用语音输入服务或切换云端服务",
                 ),
             )
-        val outcome = CompletableDeferred<String>()
-        var lastPartial = ""
-        var destroyed = false
-
-        fun destroyRecognizer() {
-            if (destroyed) return
-            destroyed = true
-            runCatching { recognizer.cancel() }
-            runCatching { recognizer.destroy() }
         }
-
-        val control = object : SystemSpeechControl {
-            override fun stopListening() {
-                if (!destroyed) runCatching { recognizer.stopListening() }
-            }
-
-            override fun cancel() {
-                outcome.cancel()
-                destroyRecognizer()
+        var lastFailure: SpeechFailure? = null
+        for ((index, component) in candidates.withIndex()) {
+            try {
+                return@withContext recognizeWith(
+                    context, component, settings, endpointSilenceMs,
+                    onControl, onReady, onLevel, onPreview, onRecognizing,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SpeechFailure) {
+                lastFailure = e
+                if (e.code != SpeechErrorCode.PERMISSION || index == candidates.lastIndex) throw e
             }
         }
-        onControl(control)
-
-        recognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {
-                if (!outcome.isActive) return
-                onReady()
-            }
-
-            override fun onBeginningOfSpeech() = Unit
-
-            override fun onRmsChanged(rmsdB: Float) {
-                if (!outcome.isActive) return
-                onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
-            }
-
-            override fun onBufferReceived(buffer: ByteArray?) = Unit
-
-            override fun onEndOfSpeech() {
-                if (!outcome.isActive) return
-                onRecognizing()
-            }
-
-            override fun onError(error: Int) {
-                if (!outcome.isActive) return
-                val recoverableNoSpeech = error == SpeechRecognizer.ERROR_NO_MATCH ||
-                    error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                if (recoverableNoSpeech && lastPartial.isNotBlank()) {
-                    outcome.complete(lastPartial)
-                    return
-                }
-                outcome.completeExceptionally(mapSystemAsrError(error))
-            }
-
-            override fun onResults(results: Bundle?) {
-                if (!outcome.isActive) return
-                val best = results
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull { it.isNotBlank() }
-                    ?.trim()
-                    .orEmpty()
-                outcome.complete(best.ifBlank { lastPartial })
-            }
-
-            override fun onPartialResults(partialResults: Bundle?) {
-                if (!outcome.isActive) return
-                val partial = partialResults
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull { it.isNotBlank() }
-                    ?.trim()
-                    .orEmpty()
-                if (partial.isNotEmpty()) {
-                    lastPartial = partial
-                    onPreview(partial)
-                }
-            }
-
-            override fun onEvent(eventType: Int, params: Bundle?) = Unit
-        })
-
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-            val langTag = settings.language.trim().ifEmpty { Locale.getDefault().toLanguageTag() }
-            if (langTag.isNotEmpty()) {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
-            }
-            if (endpointSilenceMs > 0) {
-                val silence = endpointSilenceMs.toLong()
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silence)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, silence)
-            }
-        }
-
-        try {
-            recognizer.startListening(intent)
-            outcome.await()
-        } finally {
-            destroyRecognizer()
-        }
+        throw lastFailure ?: SpeechFailure(
+            SpeechErrorCode.CONFIGURATION,
+            AppStrings.get(
+                R.string.voice_i18n_system_asr_unavailable,
+                "当前手机未检测到可用的系统语音识别服务，请在系统设置中启用语音输入服务或切换云端服务",
+            ),
+        )
     }
 }
 
-private fun mapSystemAsrError(error: Int): SpeechFailure = when (error) {
+private suspend fun recognizeWith(
+    context: Context,
+    component: ComponentName?,
+    settings: SpeechSettings,
+    endpointSilenceMs: Int,
+    onControl: (SystemSpeechControl) -> Unit,
+    onReady: () -> Unit,
+    onLevel: (Float) -> Unit,
+    onPreview: (String) -> Unit,
+    onRecognizing: () -> Unit,
+): String {
+    val recognizer = runCatching { SystemSpeechRecognizer.create(context, component) }.getOrNull()
+        ?: throw SpeechFailure(
+            SpeechErrorCode.CONFIGURATION,
+            AppStrings.get(
+                R.string.voice_i18n_system_asr_unavailable,
+                "当前手机未检测到可用的系统语音识别服务，请在系统设置中启用语音输入服务或切换云端服务",
+            ),
+        )
+    val outcome = CompletableDeferred<String>()
+    var lastPartial = ""
+    var destroyed = false
+
+    fun destroyRecognizer() {
+        if (destroyed) return
+        destroyed = true
+        runCatching { recognizer.cancel() }
+        runCatching { recognizer.destroy() }
+    }
+
+    val control = object : SystemSpeechControl {
+        override fun stopListening() {
+            if (!destroyed) runCatching { recognizer.stopListening() }
+        }
+
+        override fun cancel() {
+            outcome.cancel()
+            destroyRecognizer()
+        }
+    }
+    onControl(control)
+
+    recognizer.setRecognitionListener(object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) {
+            if (!outcome.isActive) return
+            onReady()
+        }
+
+        override fun onBeginningOfSpeech() = Unit
+
+        override fun onRmsChanged(rmsdB: Float) {
+            if (!outcome.isActive) return
+            onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+        }
+
+        override fun onBufferReceived(buffer: ByteArray?) = Unit
+
+        override fun onEndOfSpeech() {
+            if (!outcome.isActive) return
+            onRecognizing()
+        }
+
+        override fun onError(error: Int) {
+            if (!outcome.isActive) return
+            val recoverableNoSpeech = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+            if (recoverableNoSpeech && lastPartial.isNotBlank()) {
+                outcome.complete(lastPartial)
+                return
+            }
+            outcome.completeExceptionally(mapSystemAsrError(context, error))
+        }
+
+        override fun onResults(results: Bundle?) {
+            if (!outcome.isActive) return
+            val best = results
+                ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                ?.firstOrNull { it.isNotBlank() }
+                ?.trim()
+                .orEmpty()
+            outcome.complete(best.ifBlank { lastPartial })
+        }
+
+        override fun onPartialResults(partialResults: Bundle?) {
+            if (!outcome.isActive) return
+            val partial = partialResults
+                ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                ?.firstOrNull { it.isNotBlank() }
+                ?.trim()
+                .orEmpty()
+            if (partial.isNotEmpty()) {
+                lastPartial = partial
+                onPreview(partial)
+            }
+        }
+
+        override fun onEvent(eventType: Int, params: Bundle?) = Unit
+    })
+
+    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        val langTag = settings.language.trim().ifEmpty { Locale.getDefault().toLanguageTag() }
+        if (langTag.isNotEmpty()) {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
+        }
+        if (endpointSilenceMs > 0) {
+            val silence = endpointSilenceMs.toLong()
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silence)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, silence)
+        }
+    }
+
+    try {
+        recognizer.startListening(intent)
+        return outcome.await()
+    } catch (e: SecurityException) {
+        throw mapSystemAsrError(context, SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
+    } finally {
+        destroyRecognizer()
+    }
+}
+
+private fun mapSystemAsrError(context: Context, error: Int): SpeechFailure = when (error) {
     SpeechRecognizer.ERROR_AUDIO -> SpeechFailure(
         SpeechErrorCode.AUDIO,
         AppStrings.get(R.string.voice_i18n_system_asr_audio_error, "系统录音异常，请检查麦克风是否被占用"),
     )
     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> SpeechFailure(
-        SpeechErrorCode.AUDIO,
-        AppStrings.get(R.string.voice_i18n_system_asr_permission, "缺少麦克风权限，无法启动系统语音识别"),
+        SpeechErrorCode.PERMISSION,
+        // Eta 已授权时该错误来自识别服务所属应用未获麦克风权限，不要误导用户重复给 Eta 授权。
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            AppStrings.get(
+                R.string.voice_i18n_system_asr_service_permission,
+                "Eta 已有麦克风权限，但当前语音识别服务所属应用未获麦克风权限，请给该应用授权，或在系统设置中切换语音识别服务",
+            )
+        } else {
+            AppStrings.get(R.string.voice_i18n_system_asr_permission, "缺少麦克风权限，无法启动系统语音识别")
+        },
     )
     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> SpeechFailure(
         SpeechErrorCode.NETWORK,
