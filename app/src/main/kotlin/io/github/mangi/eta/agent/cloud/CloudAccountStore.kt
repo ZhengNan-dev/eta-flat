@@ -16,7 +16,23 @@ internal object CloudAccountStore {
     private const val KEY_ALIAS = "eta_cloud_cookie_key"
 
     fun cookie(context: Context, platform: String): String? =
-        prefs(context).getString(platform, null)?.let { decrypt(it) }?.takeIf { it.isNotBlank() }
+        prefs(context).getString(platform, null)?.let { decrypt(it) }
+            ?.takeIf { isValidCredential(platform, it) }
+
+    /**
+     * 登录凭证形状校验：访客 Cookie 不算登录（旧版误存的也会在这里被判未登录）。
+     * 夸克须含非空 __pus/__puus；123 存的是经 user/info 校验过的 Bearer token。
+     */
+    fun isValidCredential(platform: String, credential: String): Boolean = when (platform) {
+        "quark" -> {
+            val pairs = credential.split(';').map { it.trim() }
+                .filter { it.contains('=') }
+                .associate { it.substringBefore('=') to it.substringAfter('=') }
+            !pairs["__pus"].isNullOrBlank() && !pairs["__puus"].isNullOrBlank()
+        }
+        "pan123" -> credential.startsWith("Bearer ") && credential.length > 20
+        else -> credential.isNotBlank()
+    }
 
     fun saveCookie(context: Context, platform: String, cookie: String) {
         prefs(context).edit().putString(platform, encrypt(cookie)).apply()

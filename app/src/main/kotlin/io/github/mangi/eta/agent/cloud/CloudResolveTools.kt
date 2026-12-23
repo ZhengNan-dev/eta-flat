@@ -195,15 +195,15 @@ internal object CloudResolveTools {
             ?: return error("INVALID_LINK", "123 链接缺少分享 ID")
         val pwd = extractPassword(text, password) ?: ""
         val dirId = args.optString("dir_id", "0").ifBlank { "0" }
-        val cookie = CloudAccountStore.cookie(context, "pan123")
-        val files = pan123List(shareKey, pwd, dirId, cookie)
+        val credential = CloudAccountStore.cookie(context, "pan123")
+        val files = pan123List(shareKey, pwd, dirId, credential)
         if (action != "download") return listResult("pan123", shareKey, files)
         val file = pickFile(files, args) ?: return error("FILE_NOT_FOUND", "没有可下载的文件，先 resolve 查看列表")
-        val link = pan123Link(shareKey, file, cookie)
+        val link = pan123Link(shareKey, file, credential)
         return download(context, "pan123", link, file.name)
     }
 
-    private fun pan123List(shareKey: String, pwd: String, dirId: String, cookie: String?): List<CloudFile> {
+    private fun pan123List(shareKey: String, pwd: String, dirId: String, credential: String?): List<CloudFile> {
         val all = mutableListOf<CloudFile>()
         var page = 1
         while (page < 50) {
@@ -215,7 +215,7 @@ internal object CloudResolveTools {
                 append("&Page=").append(page)
                 if (pwd.isNotBlank()) append("&SharePwd=").append(URLEncoder.encode(pwd, "UTF-8"))
             }
-            val json = getJson(url, cookieHeaders(mapOf("User-Agent" to "Dart/3.12 (dart:io)"), cookie))
+            val json = getJson(url, pan123Headers(mapOf("User-Agent" to "Dart/3.12 (dart:io)"), credential))
             checkPan123(json, "获取文件列表失败（提取码可能不对）")
             val data = json.optJSONObject("data") ?: break
             if (data.optBoolean("Expired", false)) throw IllegalStateException("分享已失效")
@@ -238,7 +238,7 @@ internal object CloudResolveTools {
         return all
     }
 
-    private fun pan123Link(shareKey: String, file: CloudFile, cookie: String?): DirectLink {
+    private fun pan123Link(shareKey: String, file: CloudFile, credential: String?): DirectLink {
         val parts = file.token.split('|')
         val body = JSONObject()
             .put("ShareKey", shareKey)
@@ -255,7 +255,7 @@ internal object CloudResolveTools {
             .header("app-version", "39")
             .header("auth-key", authKey)
             .header("auth-value", authValue)
-            .apply { if (!cookie.isNullOrBlank()) header("Cookie", cookie) }
+            .apply { if (!credential.isNullOrBlank()) header("Authorization", credential) }
             .post(body.toRequestBody(jsonType))
             .build()
         val json = client.newCall(request).execute().use { JSONObject(it.body?.string().orEmpty()) }
@@ -390,6 +390,12 @@ internal object CloudResolveTools {
     // ---------- 通用 ----------
 
     private fun pickFile(files: List<CloudFile>, args: JSONObject): CloudFile? {
+        // 用户报编号（说几下载几）：file_index 为列表里 1 起的序号。
+        val wantedIndex = listOf("file_index", "index", "number", "file_number")
+            .firstNotNullOfOrNull { key -> args.optInt(key, 0).takeIf { it > 0 } }
+        if (wantedIndex != null) {
+            return files.getOrNull(wantedIndex - 1)?.takeIf { !it.isDir }
+        }
         val wanted = args.optString("file_id").takeIf { it.isNotBlank() }
         val wantedName = args.optString("file_name").takeIf { it.isNotBlank() }
         return when {
@@ -402,9 +408,10 @@ internal object CloudResolveTools {
 
     private fun listResult(platform: String, title: String, files: List<CloudFile>): String {
         val array = JSONArray()
-        files.take(200).forEach { file ->
+        files.take(200).forEachIndexed { index, file ->
             array.put(
                 JSONObject()
+                    .put("index", index + 1)
                     .put("file_id", file.id).put("name", file.name)
                     .put("size", file.size).put("is_dir", file.isDir),
             )
@@ -412,7 +419,7 @@ internal object CloudResolveTools {
         return JSONObject()
             .put("ok", true).put("platform", platform).put("title", title)
             .put("count", files.size).put("files", array)
-            .put("hint", "下载传 action=download + file_id；进目录传 dir_id=目录 file_id")
+            .put("hint", "回复用户时按 index 编号列出文件（1. 文件名），让用户报编号选择；用户说几号就传 action=download + file_index=几（同一 url/dir_id）；也可传 file_id；进目录传 dir_id=目录 file_id")
             .toString()
     }
 
@@ -484,6 +491,10 @@ internal object CloudResolveTools {
 
     private fun cookieHeaders(base: Map<String, String>, cookie: String?): Map<String, String> =
         if (cookie.isNullOrBlank()) base else base + ("Cookie" to cookie)
+
+    /** 123 登录凭证是 Bearer token（localStorage authorToken），不是 Cookie。 */
+    private fun pan123Headers(base: Map<String, String>, credential: String?): Map<String, String> =
+        if (credential.isNullOrBlank()) base else base + ("Authorization" to credential)
 
     private fun getJson(url: String, headers: Map<String, String>): JSONObject =
         JSONObject(getText(url, headers))

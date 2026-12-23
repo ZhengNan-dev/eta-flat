@@ -1,17 +1,32 @@
 package io.github.mangi.eta.ui.screens.cloud
 
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Message
+import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -22,7 +37,20 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.cloud.CloudAccountStore
 import io.github.mangi.eta.ui.components.ScaffoldPage
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Calendar
+import java.util.TimeZone
+import java.util.concurrent.ThreadLocalRandom
+import java.util.zip.CRC32
+import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
@@ -35,7 +63,7 @@ private data class CloudPlatform(
 )
 
 // 云盘登录必须用桌面 UA：移动 UA 打开 pan.quark.cn 会被跳到 App 下载页，根本没法登录。
-// UA 与 PC 登录地址取自 YunGet 的夸克/123 登录实现，仅用于本页的登录 WebView，不影响内置浏览器。
+// UA 与登录地址取自 YunGet 的夸克/123 登录实现，仅用于本页的登录 WebView，不影响内置浏览器。
 private const val QUARK_DESKTOP_UA =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
         "Chrome/130.0.0.0 Safari/537.36 QuarkPC/6.0.8.649"
@@ -54,17 +82,18 @@ private val PLATFORMS = listOf(
     CloudPlatform(
         id = "pan123",
         nameRes = R.string.cloud_pan123,
-        loginUrl = "https://www.123pan.com/",
-        cookieUrls = listOf("https://www.123pan.com", "https://yun.123pan.cn", "https://www.123865.com"),
+        // 123 个人盘主页：未登录自动进登录流程，登录后 authorToken 写进 localStorage。
+        loginUrl = "https://yun.123pan.cn/",
+        cookieUrls = listOf("https://yun.123pan.cn", "https://www.123pan.com"),
         userAgent = PAN123_DESKTOP_UA,
     ),
 )
 
-/** 云盘解析设置：夸克/123 网页登录，Cookie 加密保存供内置 cloud_resolve 工具使用。 */
+/** 云盘解析设置：夸克/123 网页登录，登录凭证加密保存供内置 cloud_resolve 工具使用。 */
 @Composable
 internal fun CloudResolveSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    var refresh by remember { mutableStateOf(0) }
+    var refresh by remember { mutableIntStateOf(0) }
     var loginPlatform by remember { mutableStateOf<CloudPlatform?>(null) }
 
     ScaffoldPage(title = stringResource(R.string.cloud_resolve_title), onBack = onBack) {
@@ -116,56 +145,276 @@ private fun CloudLoginDialog(
     onSaved: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isLoading by remember { mutableStateOf(true) }
+    var loadFailed by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    var popupWebView by remember { mutableStateOf<WebView?>(null) }
+    var webViewGeneration by remember { mutableIntStateOf(0) }
+    val notDetectedText = stringResource(R.string.cloud_login_not_detected)
+
+    fun configure(webView: WebView, isPopup: Boolean) {
+        webView.setBackgroundColor(Color.WHITE)
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            mediaPlaybackRequiresUserGesture = false
+            // 登录常靠 window.open 弹 passport 窗口：没开多窗口支持时点登录毫无反应、页面像黑屏。
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(true)
+            userAgentString = platform.userAgent
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            // App 是深色主题时 WebView 会把浅色登录页算法反色成黑屏，关掉强制深色。
+            setAlgorithmicDarkeningAllowed(false)
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                if (!isPopup) {
+                    isLoading = true
+                    loadFailed = false
+                }
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                if (!isPopup) isLoading = false
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?,
+            ) {
+                if (!isPopup && request?.isForMainFrame == true) {
+                    isLoading = false
+                    loadFailed = true
+                }
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (!isPopup) {
+                    isLoading = false
+                    loadFailed = true
+                }
+                (view.parent as? ViewGroup)?.removeView(view)
+                return true
+            }
+        }
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?,
+            ): Boolean {
+                val popup = WebView(context)
+                configure(popup, isPopup = true)
+                popupWebView = popup
+                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                transport.webView = popup
+                resultMsg.sendToTarget()
+                return true
+            }
+
+            override fun onCloseWindow(window: WebView?) {
+                if (window != null && window === popupWebView) {
+                    popupWebView = null
+                    window.destroy()
+                }
+            }
+        }
+    }
+
+    val webView = remember(webViewGeneration) {
+        WebView(context).also { view ->
+            configure(view, isPopup = false)
+            view.loadUrl(platform.loginUrl)
+        }
+    }
+    DisposableEffect(webView) {
+        onDispose { runCatching { webView.destroy() } }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            popupWebView?.let { runCatching { it.destroy() } }
+            popupWebView = null
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            AndroidView(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.userAgentString = platform.userAgent
-                        settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = true
-                        settings.setSupportZoom(true)
-                        settings.builtInZoomControls = true
-                        settings.displayZoomControls = false
-                        CookieManager.getInstance().setAcceptCookie(true)
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                        webViewClient = WebViewClient()
-                        loadUrl(platform.loginUrl)
+            ) {
+                key(webViewGeneration) {
+                    AndroidView(
+                        factory = { webView },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                when {
+                    loadFailed -> Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(stringResource(R.string.cloud_login_load_failed))
+                        Button(
+                            onClick = {
+                                loadFailed = false
+                                isLoading = true
+                                // 渲染进程可能已死，换新 WebView 重新加载而不是 reload 尸体。
+                                webViewGeneration++
+                            },
+                            modifier = Modifier.padding(top = 12.dp),
+                        ) {
+                            Text(stringResource(R.string.cloud_retry))
+                        }
                     }
-                },
-            )
+                    isLoading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                }
+            }
+            errorText?.let { text ->
+                Text(
+                    text = text,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
             Button(
                 onClick = {
-                    val manager = CookieManager.getInstance()
-                    manager.flush()
-                    val cookie = platform.cookieUrls
-                        .mapNotNull { manager.getCookie(it) }
-                        .flatMap { it.split(';') }
-                        .map { it.trim() }
-                        .filter { it.isNotBlank() }
-                        .distinctBy { it.substringBefore('=') }
-                        .joinToString("; ")
-                    if (cookie.isNotBlank()) {
-                        CloudAccountStore.saveCookie(context, platform.id, cookie)
-                        onSaved()
-                    } else {
-                        onDismiss()
+                    if (saving) return@Button
+                    saving = true
+                    errorText = null
+                    scope.launch {
+                        val credential = extractCredential(platform, webView)
+                        if (credential == null) {
+                            // 访客 Cookie/localStorage 空值不算登录：不落库、不关窗，明确提示先登录。
+                            saving = false
+                            errorText = notDetectedText
+                        } else {
+                            CloudAccountStore.saveCookie(context, platform.id, credential)
+                            saving = false
+                            onSaved()
+                        }
                     }
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
             ) {
-                Text(stringResource(R.string.cloud_save_login))
+                Text(
+                    stringResource(
+                        if (saving) R.string.cloud_validating_login else R.string.cloud_save_login,
+                    ),
+                )
             }
         }
     }
+
+    popupWebView?.let { popup ->
+        Dialog(
+            onDismissRequest = {
+                popupWebView = null
+                runCatching { popup.destroy() }
+            },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            AndroidView(factory = { popup }, modifier = Modifier.fillMaxSize())
+        }
+    }
+}
+
+/**
+ * 提取并校验真实登录凭证；未登录返回 null（绝不把访客 Cookie 当登录态保存）。
+ * 夸克：Cookie 必须含非空 __pus 与 __puus（YunGet 同款判据）。
+ * 123：localStorage 的 authorToken，且须经 user/info 接口校验通过，保存为 Bearer 凭证。
+ */
+private suspend fun extractCredential(platform: CloudPlatform, webView: WebView): String? =
+    when (platform.id) {
+        "quark" -> {
+            val manager = CookieManager.getInstance()
+            manager.flush()
+            val pairs = platform.cookieUrls
+                .mapNotNull { manager.getCookie(it) }
+                .flatMap { it.split(';') }
+                .map { it.trim() }
+                .filter { it.contains('=') }
+                .associate { it.substringBefore('=') to it.substringAfter('=') }
+            val pus = pairs["__pus"].orEmpty()
+            val puus = pairs["__puus"].orEmpty()
+            if (pus.isBlank() || puus.isBlank()) {
+                null
+            } else {
+                pairs.entries.joinToString("; ") { "${it.key}=${it.value}" }
+            }
+        }
+        else -> {
+            val raw = suspendCancellableCoroutine<String?> { continuation ->
+                webView.evaluateJavascript(
+                    "(function(){try{return localStorage.getItem('authorToken')||'';}catch(e){return '';}})()",
+                ) { value -> continuation.resume(value) }
+            }
+            val token = raw?.trim()?.trim('"')?.takeIf { it.isNotBlank() && it != "null" }
+                ?: return null
+            if (withContext(Dispatchers.IO) { validatePan123Token(token) }) {
+                "Bearer $token"
+            } else {
+                null
+            }
+        }
+    }
+
+/** 123 登录态校验：GET /b/api/user/info（签名 + Bearer），code=0 才算真登录。 */
+private fun validatePan123Token(token: String): Boolean = runCatching {
+    val (authKey, authValue) = pan123Sign("/b/api/user/info")
+    val connection = URL("https://yun.123pan.cn/b/api/user/info").openConnection() as HttpURLConnection
+    try {
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 15_000
+        connection.setRequestProperty("Authorization", "Bearer $token")
+        connection.setRequestProperty("platform", "web")
+        connection.setRequestProperty("app-version", "3")
+        connection.setRequestProperty("auth-key", authKey)
+        connection.setRequestProperty("auth-value", authValue)
+        connection.setRequestProperty("User-Agent", PAN123_DESKTOP_UA)
+        if (connection.responseCode != 200) return@runCatching false
+        val body = connection.inputStream.bufferedReader().use { it.readText() }
+        JSONObject(body).optInt("code", -1) == 0
+    } finally {
+        connection.disconnect()
+    }
+}.getOrDefault(false)
+
+private fun pan123Sign(path: String): Pair<String, String> {
+    val ts = System.currentTimeMillis() / 1000
+    val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        timeInMillis = (ts + 57600L) * 1000L
+    }
+    val minute = String.format(
+        "%04d%02d%02d%02d%02d",
+        cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH),
+        cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE),
+    )
+    val table = "adefghlmyijnopkqrstubcvwsz"
+    val authKey = crc32Hex(minute.map { table[it - '0'] }.joinToString(""))
+    val random = ThreadLocalRandom.current().nextInt(0, 10_000_000)
+    return authKey to "$ts-$random-${crc32Hex("$ts|$random|$path|web|3|$authKey")}"
+}
+
+private fun crc32Hex(s: String): String {
+    val crc = CRC32()
+    crc.update(s.toByteArray(Charsets.UTF_8))
+    return java.lang.Long.toHexString(crc.value and 0xFFFFFFFFL)
 }

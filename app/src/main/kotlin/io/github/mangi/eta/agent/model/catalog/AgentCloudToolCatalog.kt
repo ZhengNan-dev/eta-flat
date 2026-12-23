@@ -13,7 +13,7 @@ internal object AgentCloudToolCatalog {
                 name = TOOL_NAME,
                 description = "内置解析夸克网盘、123 云盘分享链接与抖音短视频链接（关键词：解析）。" +
                     "用户说解析/下载网盘文件、发夸克或 123 分享链接（含提取码文案）、或发抖音链接要无水印视频时，默认直接调用本工具，不要用浏览器打开分享页。" +
-                    "action=resolve 列出文件；action=download 下载到 Download/EtaX（可传 file_id 指定文件，不传下第一个）。下载视频时结果含 video_card，回复须原样输出该代码块供卡片播放。",
+                    "action=resolve 列出带编号（index）的文件，回复时按编号列给用户选；用户报几号就 action=download + file_index=几下载到 Download/EtaX（也可传 file_id，不传下第一个）。下载视频时结果含 video_card，回复须原样输出该代码块供卡片播放。",
                 parameters = JSONObject()
                     .put("type", "object")
                     .put(
@@ -34,6 +34,10 @@ internal object AgentCloudToolCatalog {
                             .put(
                                 "file_id", JSONObject().put("type", "string").put("maxLength", 256)
                                     .put("description", "resolve 返回的 file_id，download 时指定要下的文件。"),
+                            )
+                            .put(
+                                "file_index", JSONObject().put("type", "integer")
+                                    .put("description", "resolve 列表里的编号（1 起），用户说几号就传几，download 时按编号下载。"),
                             )
                             .put(
                                 "file_name", JSONObject().put("type", "string").put("maxLength", 512)
