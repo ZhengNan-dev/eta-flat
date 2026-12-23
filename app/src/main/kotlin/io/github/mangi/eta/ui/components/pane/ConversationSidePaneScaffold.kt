@@ -15,8 +15,10 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -128,6 +129,10 @@ fun ConversationSidePaneScaffold(
         val density = LocalDensity.current
         val paneWidth = minOf(maxWidth * ConversationPaneMetrics.PaneWidthFraction, ConversationPaneMetrics.PaneMaxWidth)
         val paneWidthPx = with(density) { paneWidth.toPx() }
+        // 壁纸视差最大位移为 paneWidth * 0.08（≤24dp），两侧各预留
+        // 32dp 过扫描盖住位移露出的边缘，不再靠放大壁纸补边。
+        val wallpaperOverscan = 32.dp
+        val wallpaperOverscanPx = with(density) { wallpaperOverscan.roundToPx() }
         val anchors = remember(paneWidthPx) {
             DraggableAnchors {
                 ConversationPaneAnchor.Closed at 0f
@@ -244,33 +249,37 @@ fun ConversationSidePaneScaffold(
                 ),
             contentAlignment = AbsoluteAlignment.TopLeft,
         ) {
-            // 场景层：背景轻微视差，控件层位移更多并轻微缩放。
+            // 场景层：背景轻微视差，控件层位移更多。
+            // 两层都只做布局 offset、禁止 graphicsLayer 缩放：缩放不进
+            // layout 坐标，侧栏/气泡采样 backdrop 时按未缩放坐标取纹理，
+            // 采样到的背景与屏幕上实际壁纸位置偏开（侧栏边缘背景对不齐）；
+            // 控件层纵向缩放还会让顶边下沉，聊天页上方露一条透明条
+            // （锚定底边修黑条时引入），锚定中心则上下各露一条。
             // 不在此录制整屏（嵌套 capture 会丢内层文字），侧栏组合采样已有 layer。
             Box(modifier = Modifier.fillMaxSize()) {
                 ChatBackgroundLayer(
                     settings = appearance.chatBackground,
                     modifier = Modifier
-                        .fillMaxSize()
-                        // 录制必须在视差 offset/缩放外层：渐进模糊、气泡与侧栏
-                        // 采样到的纹理须与屏幕上实际显示的壁纸逐像素对齐。
-                        // 若在 graphicsLayer 内层录制，纹理是未缩放原图，采样
-                        // 坐标却按窗口位置映射，顶栏渐进模糊带底边会出现
-                        // 背景错位断层。
-                        .captureGlassBackdrop(wallpaperBackdrop)
+                        // 壁纸比屏幕宽一圈并左移过扫描量：视差右移时左右
+                        // 边缘都不露底色，无需放大补边。capture 放在 offset
+                        // 内层，录制层 layout 坐标随视差一起移动，侧栏、气泡
+                        // 与顶栏渐进模糊采样到的纹理与可见壁纸逐像素对齐。
+                        .requiredWidth(maxWidth + wallpaperOverscan * 2)
+                        .fillMaxHeight()
                         .offset {
                             val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
-                            IntOffset(motion.backgroundOffset.fastRoundToInt(), 0)
+                            IntOffset(
+                                motion.backgroundOffset.fastRoundToInt() - wallpaperOverscanPx,
+                                0,
+                            )
                         }
-                        .graphicsLayer {
-                            // 仅随展开进度放大盖住视差边缘；静止时保持 1 倍，
-                            // 避免常驻缩放让采样纹理与可见壁纸错位。
-                            val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
-                            val scale = 1f + 0.08f * motion.progress
-                            scaleX = scale
-                            scaleY = scale
-                        },
+                        .captureGlassBackdrop(wallpaperBackdrop),
                 )
-                // 控件层：气泡/输入框/顶栏等随展开明显右移缩放，背景只轻微跟随。
+                // 控件层：气泡/输入框/顶栏等随展开明显右移，背景只轻微跟随。
+                // 只位移不缩放：图层始终满高贴顶贴底，上方不露透明条、
+                // 输入胶囊阴影不被图层底边横切成黑条；圆角随进度收口。
+                // 不给控件层加 shadowElevation，也不叠任何压暗层，
+                // 背景保持清晰，层次由侧栏自身阴影提供。
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -280,16 +289,8 @@ fun ConversationSidePaneScaffold(
                         }
                         .graphicsLayer {
                             val motion = conversationPaneMotion(paneDragState.offset, paneWidthPx)
-                            val scale = 1f - 0.08f * motion.progress
-                            scaleX = scale
-                            scaleY = scale
                             clip = true
                             shape = RoundedCornerShape((36f * motion.progress).dp)
-                            // 缩放锚定底边：控件层底边始终贴屏幕底，输入胶囊的
-                            // 玻璃阴影自然延伸到屏底，不会被缩放图层底边横切成
-                            // 一条悬空黑条。不给控件层加 shadowElevation，也不叠
-                            // 任何压暗层，背景保持清晰，层次由侧栏自身阴影提供。
-                            transformOrigin = TransformOrigin(0.5f, 1f)
                         },
                 ) {
                     Box(
