@@ -87,7 +87,7 @@ internal object AgentPromptBuilder {
     private val TERMINAL_AND_FILE_TOOL_NAMES =
         AgentTerminalToolCatalog.names + AgentFileToolCatalog.names + "read_image"
 
-    private val WEB_AND_BROWSER_TOOL_NAMES = setOf("web_search", "image_search", "fetch_url", "browser_use")
+    private val WEB_AND_BROWSER_TOOL_NAMES = setOf("web_search", "image_search", "fetch_url", "browser_use", "cloud_resolve")
 
     /**
      * 面向外部客户端的自包含 GUI 操作规范。
@@ -169,7 +169,7 @@ internal object AgentPromptBuilder {
             (visibleToolNames == null || visibleToolNames.any { it in TERMINAL_AND_FILE_TOOL_NAMES })
         val hasWebOrBrowserTools = visibleToolNames != emptySet<String>() && (
             config.usesHostedWebSearch ||
-                (config.browserTools && (visibleToolNames == null || visibleToolNames.any { it in WEB_AND_BROWSER_TOOL_NAMES }))
+                ((config.browserTools || visibleToolNames == null || "cloud_resolve" in visibleToolNames) && (visibleToolNames == null || visibleToolNames.any { it in WEB_AND_BROWSER_TOOL_NAMES }))
             )
         val hasSubagentTools = config.subagentTools &&
             (visibleToolNames == null || AgentSubagentToolCatalog.TOOL_NAME in visibleToolNames)
@@ -409,6 +409,7 @@ internal object AgentPromptBuilder {
             hasBrowserUse ->
                 appendLine("- 需 JS、登录、网页交互或截图使用 browser_use（复用会话页面与登录态，用户接管时等待离开）；仅交给外部 App 打开用 open_uri。")
         }
+        appendLine("- 用户说解析、发夸克/123 网盘分享链接或抖音链接时，默认直接调用 cloud_resolve（resolve 列文件、download 下载），不要用浏览器打开分享页。")
         appendLine("- 引用来源时附标题与原始 URL 的 Markdown 链接；遇验证码、限流或截断如实说明。")
         appendLine("</web_and_browser>")
     }.trim()

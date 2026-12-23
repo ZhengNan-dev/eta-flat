@@ -111,7 +111,7 @@ internal fun Modifier.chatBubbleGlass(
     // 覆盖的区域仍显示毛玻璃，被裁掉的区域由底板兜底不脱节。
     return background(tintColor.copy(alpha = tintColor.alpha * 0.8f), shape)
         .glassPanel(
-            backdrop = backdrop,
+            backdrop = downscaledBackdrop(backdrop),
             shape = cachedGlassShape(cornerRadius),
             style = cachedGlassStyle(isDark),
             material = cachedGlassMaterial(isDark),
@@ -148,6 +148,41 @@ internal fun rememberCompositeGlassBackdrop(
         .layerBackdrop(backdrop)
 }
 
+// 模糊采样降一档：采样纹理再缩小 1.5 倍，模糊本身掩盖分辨率损失，
+// 滚动/流式时玻璃采样开销明显下降，观感基本不变。
+internal const val BLUR_DOWNSCALE = 1.5f
+
+private val downscaledBackdropCache = java.util.WeakHashMap<Backdrop, DownscaledBackdrop>()
+
+internal fun downscaledBackdrop(delegate: Backdrop): Backdrop =
+    synchronized(downscaledBackdropCache) {
+        downscaledBackdropCache.getOrPut(delegate) { DownscaledBackdrop(delegate) }
+    }
+
+/** 降低模糊采样率的 Backdrop 包装：放大 downscaleFactor。 */
+@Stable
+internal class DownscaledBackdrop(
+    private val delegate: Backdrop,
+) : Backdrop {
+    override val isCoordinatesDependent: Boolean
+        get() = delegate.isCoordinatesDependent
+    override val offsetResidualX: Float
+        get() = delegate.offsetResidualX
+    override val offsetResidualY: Float
+        get() = delegate.offsetResidualY
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+        downscaleFactor: Float,
+    ) {
+        with(delegate) {
+            drawBackdrop(density, coordinates, layerBlock, downscaleFactor * BLUR_DOWNSCALE)
+        }
+    }
+}
+
 /**
  * 组合多个已录制 layer 的 Backdrop：依次绘制各 delegate，不再新建录制层。
  * miuix 会跳过祖先 capture / 正在录制的 layer，嵌套 layerBackdrop 时外层录制
@@ -172,7 +207,7 @@ internal class CompositeBackdrop(
         downscaleFactor: Float,
     ) {
         delegates.forEach { delegate ->
-            with(delegate) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) }
+            with(delegate) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor * BLUR_DOWNSCALE) }
         }
     }
 }
@@ -262,7 +297,7 @@ internal class DemandSceneBackdrop(
             return
         }
         with(delegate) {
-            drawBackdrop(density, coordinates, layerBlock, downscaleFactor)
+            drawBackdrop(density, coordinates, layerBlock, downscaleFactor * BLUR_DOWNSCALE)
         }
     }
 

@@ -31,6 +31,7 @@ internal object AgentToolCatalog {
             AgentTaskListToolCatalog.appendTo(tools)
             AgentUserQuestionToolCatalog.appendTo(tools)
             AgentContextAppToolCatalog.appendTo(tools)
+            AgentCloudToolCatalog.appendTo(tools)
             if (appInspectTools) {
                 AppInspectToolCatalog.appendTo(tools, advanced = appInspectAdvanced)
             }
