@@ -185,13 +185,9 @@ internal fun AgentTopBarChatHeader(
             .glassPanel(
                 backdrop = pageBackdrop,
                 shape = liquidPillShape,
-                style = GlassDefaults.style(isDark),
-                material = GlassMaterials.puredThinGlass(isDark),
-                stroke = GlassEdgeStrokes.forTheme(
-                    isDark = isDark,
-                    light = GlassEdgeStrokes.SmallLight,
-                    dark = GlassEdgeStrokes.SmallDark,
-                ),
+                style = cachedGlassStyle(isDark),
+                material = cachedGlassMaterial(isDark),
+                stroke = cachedGlassStroke(isDark),
                 shadow = GlassShadows.Float,
                 shading = false,
             )
@@ -303,13 +299,9 @@ internal fun AgentTopBarChatHeader(
                         .glassPanel(
                             backdrop = pageBackdrop,
                             shape = liquidPillShape,
-                            style = GlassDefaults.style(isDark),
-                            material = GlassMaterials.puredThinGlass(isDark),
-                            stroke = GlassEdgeStrokes.forTheme(
-                                isDark = isDark,
-                                light = GlassEdgeStrokes.SmallLight,
-                                dark = GlassEdgeStrokes.SmallDark,
-                            ),
+                            style = cachedGlassStyle(isDark),
+                            material = cachedGlassMaterial(isDark),
+                            stroke = cachedGlassStroke(isDark),
                             shadow = GlassShadows.Float,
                             shading = false,
                         )
@@ -381,13 +373,9 @@ internal fun AgentTopBarChatHeader(
                     Modifier.glassPanel(
                         backdrop = pageBackdrop,
                         shape = pillShape,
-                        style = GlassDefaults.style(isDark),
-                        material = GlassMaterials.puredThinGlass(isDark),
-                        stroke = GlassEdgeStrokes.forTheme(
-                            isDark = isDark,
-                            light = GlassEdgeStrokes.SmallLight,
-                            dark = GlassEdgeStrokes.SmallDark,
-                        ),
+                        style = cachedGlassStyle(isDark),
+                        material = cachedGlassMaterial(isDark),
+                        stroke = cachedGlassStroke(isDark),
                         shadow = GlassShadows.Float,
                         shading = false,
                         fallback = Modifier

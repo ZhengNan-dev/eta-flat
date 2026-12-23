@@ -36,11 +36,47 @@ import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+// RuntimeShader 支持性是设备常量，缓存后避免每个气泡/控件重组时重复查询。
+internal val runtimeShaderSupported: Boolean by lazy { isRuntimeShaderSupported() }
+
+// 玻璃 style/material/stroke 只随深浅色变化：缓存单例，避免每个气泡、
+// 输入框、弹窗在每次重组时重新构造配置对象（效果参数完全不变）。
+private val glassStyleDark by lazy { GlassDefaults.style(true) }
+private val glassStyleLight by lazy { GlassDefaults.style(false) }
+private val glassMaterialDark by lazy { GlassMaterials.puredThinGlass(true) }
+private val glassMaterialLight by lazy { GlassMaterials.puredThinGlass(false) }
+private val glassStrokeDark by lazy {
+    GlassEdgeStrokes.forTheme(
+        isDark = true,
+        light = GlassEdgeStrokes.SmallLight,
+        dark = GlassEdgeStrokes.SmallDark,
+    )
+}
+private val glassStrokeLight by lazy {
+    GlassEdgeStrokes.forTheme(
+        isDark = false,
+        light = GlassEdgeStrokes.SmallLight,
+        dark = GlassEdgeStrokes.SmallDark,
+    )
+}
+
+internal fun cachedGlassStyle(isDark: Boolean) = if (isDark) glassStyleDark else glassStyleLight
+
+internal fun cachedGlassMaterial(isDark: Boolean) =
+    if (isDark) glassMaterialDark else glassMaterialLight
+
+internal fun cachedGlassStroke(isDark: Boolean) = if (isDark) glassStrokeDark else glassStrokeLight
+
+private val glassShapeCache = HashMap<Dp, GlassShape>()
+
+internal fun cachedGlassShape(cornerRadius: Dp): GlassShape =
+    synchronized(glassShapeCache) { glassShapeCache.getOrPut(cornerRadius) { GlassShape(cornerRadius) } }
+
 @Composable
 internal fun rememberGlassBackdrop(
     containerColor: Color = MiuixTheme.colorScheme.surface,
 ): LayerBackdrop? {
-    if (!isRuntimeShaderSupported()) return null
+    if (!runtimeShaderSupported) return null
     return rememberLayerBackdrop {
         drawRect(containerColor)
         drawContent()
@@ -66,7 +102,7 @@ internal fun Modifier.chatBubbleGlass(
     shape: Shape,
     tintOverlayFraction: Float = 0.45f,
 ): Modifier {
-    if (backdrop == null || !isRuntimeShaderSupported()) {
+    if (backdrop == null || !runtimeShaderSupported) {
         return background(tintColor, shape)
     }
     // 底板必须画在玻璃层之外：气泡高于一屏时 glassPanel 的采样层会被
@@ -76,14 +112,10 @@ internal fun Modifier.chatBubbleGlass(
     return background(tintColor.copy(alpha = tintColor.alpha * 0.8f), shape)
         .glassPanel(
             backdrop = backdrop,
-            shape = GlassShape(cornerRadius),
-            style = GlassDefaults.style(isDark),
-            material = GlassMaterials.puredThinGlass(isDark),
-            stroke = GlassEdgeStrokes.forTheme(
-                isDark = isDark,
-                light = GlassEdgeStrokes.SmallLight,
-                dark = GlassEdgeStrokes.SmallDark,
-            ),
+            shape = cachedGlassShape(cornerRadius),
+            style = cachedGlassStyle(isDark),
+            material = cachedGlassMaterial(isDark),
+            stroke = cachedGlassStroke(isDark),
             shadow = GlassShadows.Regular,
             shading = false,
             fallback = Modifier.background(tintColor, shape),
@@ -100,7 +132,7 @@ internal fun rememberCompositeGlassBackdrop(
     baseBackdrop: Backdrop?,
     fallbackColor: Color = MiuixTheme.colorScheme.surface,
 ): Pair<LayerBackdrop?, Modifier> {
-    if (!isRuntimeShaderSupported()) return null to Modifier
+    if (!runtimeShaderSupported) return null to Modifier
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val backdrop = rememberLayerBackdrop {
         if (baseBackdrop != null) {

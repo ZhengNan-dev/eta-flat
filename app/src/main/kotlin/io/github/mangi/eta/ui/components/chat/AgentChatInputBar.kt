@@ -1,5 +1,9 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.ui.components.cachedGlassStyle
+import io.github.mangi.eta.ui.components.cachedGlassMaterial
+import io.github.mangi.eta.ui.components.cachedGlassStroke
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -583,13 +587,9 @@ internal fun AgentChatInputBar(
                         .glassPanel(
                             backdrop = glassBackdrop,
                             shape = liquidInputShape,
-                            style = GlassDefaults.style(isDark),
-                            material = GlassMaterials.puredThinGlass(isDark),
-                            stroke = GlassEdgeStrokes.forTheme(
-                                isDark = isDark,
-                                light = GlassEdgeStrokes.SmallLight,
-                                dark = GlassEdgeStrokes.SmallDark,
-                            ),
+                            style = cachedGlassStyle(isDark),
+                            material = cachedGlassMaterial(isDark),
+                            stroke = cachedGlassStroke(isDark),
                             shadow = GlassShadows.Float,
                             shading = false,
                         )
@@ -625,13 +625,9 @@ internal fun AgentChatInputBar(
                         .glassPanel(
                             backdrop = glassBackdrop,
                             shape = inputShape,
-                            style = GlassDefaults.style(isDark),
-                            material = GlassMaterials.puredThinGlass(isDark),
-                            stroke = GlassEdgeStrokes.forTheme(
-                                isDark = isDark,
-                                light = GlassEdgeStrokes.SmallLight,
-                                dark = GlassEdgeStrokes.SmallDark,
-                            ),
+                            style = cachedGlassStyle(isDark),
+                            material = cachedGlassMaterial(isDark),
+                            stroke = cachedGlassStroke(isDark),
                             shadow = GlassShadows.Regular,
                             shading = false,
                             fallback = Modifier

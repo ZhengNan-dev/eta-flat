@@ -1,5 +1,7 @@
 package io.github.mangi.eta.ui.components.pane
 
+import io.github.mangi.eta.ui.components.cachedGlassStyle
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -400,7 +402,7 @@ internal fun ConversationPaneBottomDock(
                                     .glassPanel(
                                         backdrop = activeBackdrop,
                                         shape = pillShape,
-                                        style = GlassDefaults.style(isDark),
+                                        style = cachedGlassStyle(isDark),
                                         material = GlassTopAppBarDefaults.buttonMaterial(),
                                         stroke = GlassTopAppBarDefaults.buttonStroke(),
                                         shadow = GlassShadows.Regular,

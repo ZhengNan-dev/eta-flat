@@ -1044,6 +1044,8 @@ internal fun AgentConversationMessages(
     val messagesBackdrop = if (!assistantOverlay && !flatShell) rememberGlassBackdrop() else null
     val listCaptureModifier = Modifier.captureGlassBackdrop(messagesBackdrop)
     val scrollButtonBackdrop = if (useLiquidGlass) wallpaperBackdrop else messagesBackdrop
+    // 边缘渐隐画刷缓存：尺寸/inset 不变时滚动绘制不再每帧新建渐变对象。
+    val edgeFadeBrushCache = remember { EdgeFadeBrushCache() }
     val edgeFadeModifier = if (hasCustomBg && !useLiquidGlass) {
         Modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -1056,20 +1058,45 @@ internal fun AgentConversationMessages(
                 val bottomEnd = ((h - bottomInset.toPx() + 6.dp.toPx()) / h).coerceIn(topEnd, 1f)
                 val bottomStart = ((h - bottomInset.toPx() - 16.dp.toPx()) / h).coerceIn(topEnd, bottomEnd)
                 drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to if (topEnd > 0f) Color.Transparent else Color.Black,
-                        topStart to if (topEnd > 0f) Color.Transparent else Color.Black,
-                        topEnd to Color.Black,
-                        bottomStart to Color.Black,
-                        bottomEnd to Color.Transparent,
-                        1f to Color.Transparent,
-                    ),
+                    brush = edgeFadeBrushCache.brush(topStart, topEnd, bottomStart, bottomEnd),
                     blendMode = BlendMode.DstIn,
                 )
             }
     } else {
         Modifier
     }
+    // 菜单回调只随结构集合变化而重建，流式增量期间保持同一实例，
+    // 未变化的消息项才能跳过重组（判定逻辑与原逐项 lambda 一致）。
+    val onOpenMessageMenu: ((AgentChatMessageUi) -> Unit)? =
+        remember(
+            assistantOverlay,
+            onOpenMessageActionSheet,
+            finalResultMessageIds,
+            branchMessageIds,
+            messageActionsEnabled,
+        ) {
+            if (assistantOverlay) {
+                null
+            } else {
+                { targetMsg: AgentChatMessageUi ->
+                    val showActions = targetMsg.id in finalResultMessageIds ||
+                        (targetMsg is AgentMessageUi && targetMsg.characterEditable)
+                    val showBranch = targetMsg.id in branchMessageIds
+                    onOpenMessageActionSheet(
+                        MessageActionSheetTarget(
+                            message = targetMsg,
+                            canEdit = targetMsg is UserMessageUi ||
+                                (targetMsg is AgentMessageUi && targetMsg.characterEditable),
+                            canRegenerate = targetMsg is AgentMessageUi && showActions,
+                            canBranch = targetMsg is AgentMessageUi && showBranch,
+                            canDelete = targetMsg is UserMessageUi ||
+                                (targetMsg is AgentMessageUi && showActions),
+                            actionsEnabled = messageActionsEnabled,
+                        ),
+                    )
+                }
+            }
+        }
     CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem) {
         Box(modifier = modifier.clipToBounds()) {
             LazyColumn(
@@ -1102,13 +1129,17 @@ internal fun AgentConversationMessages(
                     key = { _, it -> it.key },
                     contentType = { _, it -> it.contentType() },
                 ) { index, entry ->
-                    val itemModifier = Modifier.animateItem(
-                        fadeInSpec = tween(durationMillis = 180),
-                        placementSpec = null,
-                        // 历史轮次被编辑、删除或重新生成时必须立即退出；退出动画会让已从
-                        // 状态中裁掉的旧消息继续绘制，并与同位置的新流式消息短暂重叠。
-                        fadeOutSpec = null,
-                    )
+                    // remember 后 modifier 实例稳定，未变化项可跳过重组；
+                    // 动画规格与原来完全一致。
+                    val itemModifier = remember {
+                        Modifier.animateItem(
+                            fadeInSpec = ChatItemFadeInSpec,
+                            placementSpec = null,
+                            // 历史轮次被编辑、删除或重新生成时必须立即退出；退出动画会让已从
+                            // 状态中裁掉的旧消息继续绘制，并与同位置的新流式消息短暂重叠。
+                            fadeOutSpec = null,
+                        )
+                    }
                     when (entry) {
                         is AgentTimelineEntry.Message -> {
                             val message = entry.message
@@ -1146,24 +1177,7 @@ internal fun AgentConversationMessages(
                                 onSubmitUserQuestionReply = if (!assistantOverlay) onSubmitUserQuestionReply else null,
                                 answeredQuestionMessageIds = answeredQuestionMessageIds,
                                 onQuoteSelectedText = if (!assistantOverlay) onQuoteSelectedText else null,
-                                onOpenMessageMenu = if (!assistantOverlay) {
-                                    { targetMsg ->
-                                        onOpenMessageActionSheet(
-                                            MessageActionSheetTarget(
-                                                message = targetMsg,
-                                                canEdit = targetMsg is UserMessageUi ||
-                                                    (targetMsg is AgentMessageUi && targetMsg.characterEditable),
-                                                canRegenerate = targetMsg is AgentMessageUi && messageShowActions,
-                                                canBranch = targetMsg is AgentMessageUi && messageShowBranch,
-                                                canDelete = targetMsg is UserMessageUi ||
-                                                    (targetMsg is AgentMessageUi && messageShowActions),
-                                                actionsEnabled = messageActionsEnabled,
-                                            ),
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
+                                onOpenMessageMenu = onOpenMessageMenu,
                                 modifier = itemModifier,
                             )
                         }
@@ -1348,6 +1362,40 @@ internal fun smoothBottomFollowStep(
     return min(distancePx, min(easedStep.coerceAtLeast(BOTTOM_FOLLOW_MIN_STEP_PX), speedLimitedStep))
 }
 
+private class EdgeFadeBrushCache {
+    private var lastTopStart = Float.NaN
+    private var lastTopEnd = Float.NaN
+    private var lastBottomStart = Float.NaN
+    private var lastBottomEnd = Float.NaN
+    private var cached: Brush? = null
+
+    fun brush(topStart: Float, topEnd: Float, bottomStart: Float, bottomEnd: Float): Brush {
+        val existing = cached
+        if (existing != null &&
+            lastTopStart == topStart && lastTopEnd == topEnd &&
+            lastBottomStart == bottomStart && lastBottomEnd == bottomEnd
+        ) {
+            return existing
+        }
+        val created = Brush.verticalGradient(
+            0f to if (topEnd > 0f) Color.Transparent else Color.Black,
+            topStart to if (topEnd > 0f) Color.Transparent else Color.Black,
+            topEnd to Color.Black,
+            bottomStart to Color.Black,
+            bottomEnd to Color.Transparent,
+            1f to Color.Transparent,
+        )
+        lastTopStart = topStart
+        lastTopEnd = topEnd
+        lastBottomStart = bottomStart
+        lastBottomEnd = bottomEnd
+        cached = created
+        return created
+    }
+}
+
+private val ChatItemFadeInSpec = tween<Float>(durationMillis = 180)
+
 internal sealed interface AgentTimelineEntry {
     val key: String
 
@@ -1374,6 +1422,11 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
         .filterIsInstance<AgentTimelineEntry.WorkProcess>()
         .flatMap { entry -> entry.messages.asSequence().map { it.id to entry } }
         .toMap()
+    // 流式增量每帧重建时间线：未变化消息复用上一版条目实例，
+    // 避免整表重新分配包装对象并让列表项可直接跳过重组。
+    val previousMessageById = previous.asSequence()
+        .filterIsInstance<AgentTimelineEntry.Message>()
+        .associateBy { it.message.id }
     val workMessages = mutableListOf<AgentChatMessageUi>()
 
     fun flushWorkProcess() {
@@ -1396,7 +1449,9 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
             workMessages += message
         } else {
             flushWorkProcess()
-            add(AgentTimelineEntry.Message(message))
+            val reusableMessage = previousMessageById[message.id]
+                ?.takeIf { it.message === message }
+            add(reusableMessage ?: AgentTimelineEntry.Message(message))
         }
     }
     flushWorkProcess()
