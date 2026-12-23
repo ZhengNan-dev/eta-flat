@@ -42,10 +42,14 @@ internal val runtimeShaderSupported: Boolean by lazy { isRuntimeShaderSupported(
 
 // 玻璃 style/material/stroke 只随深浅色变化：缓存单例，避免每个气泡、
 // 输入框、弹窗在每次重组时重新构造配置对象（效果参数完全不变）。
+// 所有玻璃表面（气泡/输入框/顶栏胶囊/侧栏/搜索框）统一走这套
+// 深/浅色材质，颜色层（tint/saturation）随主题切换，禁止单处改色
+// 或用裸 blur 代替。模糊半径只比原版 20dp 微降到 18dp：降太多
+// 壁纸颜色会整块透出、观感像被改了颜色；采样率随半径自适应降低。
 private val glassStyleDark by lazy { GlassDefaults.style(true) }
 private val glassStyleLight by lazy { GlassDefaults.style(false) }
-private val glassMaterialDark by lazy { GlassMaterials.puredThinGlass(true).copy(blurRadius = 16.dp) }
-private val glassMaterialLight by lazy { GlassMaterials.puredThinGlass(false).copy(blurRadius = 16.dp) }
+private val glassMaterialDark by lazy { GlassMaterials.puredThinGlass(true).copy(blurRadius = 18.dp) }
+private val glassMaterialLight by lazy { GlassMaterials.puredThinGlass(false).copy(blurRadius = 18.dp) }
 private val glassStrokeDark by lazy {
     GlassEdgeStrokes.forTheme(
         isDark = true,
@@ -113,7 +117,7 @@ internal fun Modifier.chatBubbleGlass(
     // 颜色必须走 glassPanel 的材质颜色层（tint/saturation 随深浅色），
     // 不能用裸 drawBackdrop+blur 代替——裸模糊丢掉材质层，气泡颜色会变。
     // 采样率由框架按 blur 半径自适应降档（blur() 内部设置
-    // downscaleFactor），半径已由 20dp 微降到 16dp，采样随之降低；
+    // downscaleFactor），半径已由 20dp 微降到 18dp，采样随之降低；
     // 外部包装放大 factor 会让录制尺寸与 shader 几何不一致导致花屏。
     return background(tintColor.copy(alpha = tintColor.alpha * 0.8f), shape)
         .glassPanel(

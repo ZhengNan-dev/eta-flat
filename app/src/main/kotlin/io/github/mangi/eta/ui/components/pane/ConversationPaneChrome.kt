@@ -1,5 +1,7 @@
 package io.github.mangi.eta.ui.components.pane
 
+import io.github.mangi.eta.ui.components.cachedGlassMaterial
+import io.github.mangi.eta.ui.components.cachedGlassStroke
 import io.github.mangi.eta.ui.components.cachedGlassStyle
 
 import androidx.compose.animation.AnimatedVisibility
@@ -299,7 +301,8 @@ internal fun ConversationPaneBottomDock(
                 backdrop = progressiveBackdrop,
                 shape = RectangleShape,
                 gradient = ProgressiveBlur.Bottom.copy(curve = 1.6f),
-                blurRadius = 44f,
+                // 原版 56，只微降到 50：降太多底栏颜色会透出壁纸原色。
+                blurRadius = 50f,
                 colors = BlurColors(
                     blendColors = listOf(
                         BlendColorEntry(containerColor.copy(alpha = 0.36f)),
@@ -403,8 +406,10 @@ internal fun ConversationPaneBottomDock(
                                         backdrop = activeBackdrop,
                                         shape = pillShape,
                                         style = cachedGlassStyle(isDark),
-                                        material = GlassTopAppBarDefaults.buttonMaterial(),
-                                        stroke = GlassTopAppBarDefaults.buttonStroke(),
+                                        // 与气泡/输入框/顶栏胶囊同一套深浅色材质，
+                                        // 不用库默认 button 材质，避免颜色/模糊不一致。
+                                        material = cachedGlassMaterial(isDark),
+                                        stroke = cachedGlassStroke(isDark),
                                         shadow = GlassShadows.Regular,
                                         shading = false,
                                         fallback = Modifier
