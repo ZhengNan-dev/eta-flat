@@ -25,8 +25,12 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+
+/** 销毁识别器后等服务解绑的间隔；太短立刻重绑同一服务会报错误码 11。 */
+private const val REBIND_SETTLE_MS = 800L
 
 internal interface SystemSpeechControl {
     fun stopListening()
@@ -59,14 +63,32 @@ internal suspend fun recognizeSystemSpeech(
                 ),
             )
         }
+        // 错误码 11（ERROR_SERVER_DISCONNECTED）：识别服务被快速销毁/重绑时
+        // 常见竞态——上一尝试 destroy 后立刻新建同一服务，服务进程还没解绑
+        // 完成就被再次绑定，直接断开。切换模式/候选前留解绑间隔，断开时
+        // 隔一会儿用全新识别器自动重试一次，而不是把 11 抛给用户。
+        suspend fun attempt(component: ComponentName?, useAudioSource: Boolean): String {
+            var retried = false
+            while (true) {
+                try {
+                    return recognizeWith(
+                        context, component, settings, endpointSilenceMs,
+                        onControl, onReady, onLevel, onPreview, onRecognizing,
+                        useAudioSource = useAudioSource,
+                    )
+                } catch (e: SpeechFailure) {
+                    val disconnected =
+                        e.systemErrorCode == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
+                    if (!disconnected || retried) throw e
+                    retried = true
+                    delay(REBIND_SETTLE_MS)
+                }
+            }
+        }
         var lastFailure: SpeechFailure? = null
         for ((index, component) in candidates.withIndex()) {
             try {
-                return@withContext recognizeWith(
-                    context, component, settings, endpointSilenceMs,
-                    onControl, onReady, onLevel, onPreview, onRecognizing,
-                    useAudioSource = false,
-                )
+                return@withContext attempt(component, useAudioSource = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SpeechFailure) {
@@ -76,26 +98,28 @@ internal suspend fun recognizeSystemSpeech(
                 // （while-in-use 授权 + 后台绑定，Android 15+ 进程能力限制）。
                 // 改由 Eta 自己录音、经 EXTRA_AUDIO_SOURCE 管道喂给同一服务：
                 // 框架对带音频源的会话免除权限预检，服务无需自己开麦。
+                // 先等上一识别器解绑完成，否则立刻重绑同一服务会报错误码 11。
+                delay(REBIND_SETTLE_MS)
                 val startedAt = System.currentTimeMillis()
                 try {
-                    return@withContext recognizeWith(
-                        context, component, settings, endpointSilenceMs,
-                        onControl, onReady, onLevel, onPreview, onRecognizing,
-                        useAudioSource = true,
-                    )
+                    return@withContext attempt(component, useAudioSource = true)
                 } catch (e2: CancellationException) {
                     throw e2
                 } catch (e2: SpeechFailure) {
                     lastFailure = e2
-                    // 音频源模式被服务快速拒绝（不支持管道）时换下一个候选；
-                    // 已正常聆听后报的错（如没听清）直接抛出，不让用户重说。
+                    // 音频源模式被服务快速拒绝（不支持管道）或重试后仍断开时
+                    // 换下一个候选；已正常聆听后报的错（如没听清）直接抛出，
+                    // 不让用户重说。断开且无部分结果时已在 attempt 内重试过。
+                    val disconnected =
+                        e2.systemErrorCode == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
                     val quickReject = System.currentTimeMillis() - startedAt < 2_000L &&
                         e2.code in setOf(
                             SpeechErrorCode.PERMISSION,
                             SpeechErrorCode.AUDIO,
                             SpeechErrorCode.SERVER,
                         )
-                    if (!quickReject || index == candidates.lastIndex) throw e2
+                    if ((!quickReject && !disconnected) || index == candidates.lastIndex) throw e2
+                    delay(REBIND_SETTLE_MS)
                 }
             }
         }
@@ -163,9 +187,13 @@ private suspend fun recognizeWith(
     val control = object : SystemSpeechControl {
         override fun stopListening() {
             if (destroyed) return
-            // 音频源模式：先停录音并关闭管道（EOF 告知服务说完），再 stopListening。
-            feeder?.stop()
-            runCatching { recognizer.stopListening() }
+            if (feeder != null) {
+                // 音频源模式只关管道（EOF 即说完信号）并等结果；再叠加
+                // stopListening 会让部分 OEM 引擎直接断开（错误码 11）。
+                feeder.stop()
+            } else {
+                runCatching { recognizer.stopListening() }
+            }
         }
 
         override fun cancel() {
@@ -198,7 +226,8 @@ private suspend fun recognizeWith(
         override fun onError(error: Int) {
             if (!outcome.isActive) return
             val recoverableNoSpeech = error == SpeechRecognizer.ERROR_NO_MATCH ||
-                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
             if (recoverableNoSpeech && lastPartial.isNotBlank()) {
                 outcome.complete(lastPartial)
                 return
@@ -431,6 +460,14 @@ private fun mapSystemAsrError(context: Context, error: Int): SpeechFailure = whe
     SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> SpeechFailure(
         SpeechErrorCode.SERVER,
         AppStrings.get(R.string.voice_i18n_system_asr_busy, "系统语音识别正忙，请稍后再试"),
+    )
+    SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> SpeechFailure(
+        SpeechErrorCode.SERVER,
+        AppStrings.get(
+            R.string.voice_i18n_system_asr_disconnected,
+            "系统语音识别服务已断开，请重试",
+        ),
+        systemErrorCode = error,
     )
     SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> SpeechFailure(
         SpeechErrorCode.CONFIGURATION,

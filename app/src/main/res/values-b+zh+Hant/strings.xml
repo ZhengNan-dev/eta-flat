@@ -1970,6 +1970,7 @@
   <string name="voice_i18n_system_asr_service_permission">Eta 已有麥克風權限，但目前語音辨識服務所屬應用未獲麥克風權限，請給該應用授權，或在系統設定中切換語音辨識服務</string>
   <string name="voice_i18n_system_asr_network">系統語音服務網路連線失敗，請稍後重試</string>
   <string name="voice_i18n_system_asr_busy">系統語音辨識忙碌中，請稍後再試</string>
+  <string name="voice_i18n_system_asr_disconnected">系統語音辨識服務已中斷，請重試</string>
   <string name="voice_i18n_system_asr_language">系統語音服務暫不支援目前語言，請檢查系統語音包</string>
   <string name="voice_i18n_system_asr_failed_code">系統語音辨識失敗（錯誤碼 %1$d）</string>
   <string name="voice_i18n_system_tts_unavailable">目前手機未偵測到可用的系統語音播報引擎，請在系統文字轉語音設定中啟用或安裝語音引擎</string>
