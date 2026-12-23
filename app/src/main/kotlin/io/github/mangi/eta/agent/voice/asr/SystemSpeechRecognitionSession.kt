@@ -1,11 +1,16 @@
 package io.github.mangi.eta.agent.voice.asr
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -15,6 +20,8 @@ import io.github.mangi.eta.agent.voice.audio.SpeechFailure
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.model.SpeechSettings
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -58,12 +65,38 @@ internal suspend fun recognizeSystemSpeech(
                 return@withContext recognizeWith(
                     context, component, settings, endpointSilenceMs,
                     onControl, onReady, onLevel, onPreview, onRecognizing,
+                    useAudioSource = false,
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SpeechFailure) {
                 lastFailure = e
-                if (e.code != SpeechErrorCode.PERMISSION || index == candidates.lastIndex) throw e
+                if (e.code != SpeechErrorCode.PERMISSION) throw e
+                // 两边都已授权仍报权限错误：识别服务进程没拿到麦克风能力
+                // （while-in-use 授权 + 后台绑定，Android 15+ 进程能力限制）。
+                // 改由 Eta 自己录音、经 EXTRA_AUDIO_SOURCE 管道喂给同一服务：
+                // 框架对带音频源的会话免除权限预检，服务无需自己开麦。
+                val startedAt = System.currentTimeMillis()
+                try {
+                    return@withContext recognizeWith(
+                        context, component, settings, endpointSilenceMs,
+                        onControl, onReady, onLevel, onPreview, onRecognizing,
+                        useAudioSource = true,
+                    )
+                } catch (e2: CancellationException) {
+                    throw e2
+                } catch (e2: SpeechFailure) {
+                    lastFailure = e2
+                    // 音频源模式被服务快速拒绝（不支持管道）时换下一个候选；
+                    // 已正常聆听后报的错（如没听清）直接抛出，不让用户重说。
+                    val quickReject = System.currentTimeMillis() - startedAt < 2_000L &&
+                        e2.code in setOf(
+                            SpeechErrorCode.PERMISSION,
+                            SpeechErrorCode.AUDIO,
+                            SpeechErrorCode.SERVER,
+                        )
+                    if (!quickReject || index == candidates.lastIndex) throw e2
+                }
             }
         }
         throw lastFailure ?: SpeechFailure(
@@ -86,6 +119,7 @@ private suspend fun recognizeWith(
     onLevel: (Float) -> Unit,
     onPreview: (String) -> Unit,
     onRecognizing: () -> Unit,
+    useAudioSource: Boolean,
 ): String {
     val recognizer = runCatching { SystemSpeechRecognizer.create(context, component) }.getOrNull()
         ?: throw SpeechFailure(
@@ -98,17 +132,40 @@ private suspend fun recognizeWith(
     val outcome = CompletableDeferred<String>()
     var lastPartial = ""
     var destroyed = false
+    val feeder = if (useAudioSource) {
+        runCatching {
+            AudioSourceFeeder(
+                onLevel = onLevel,
+                onError = { failure ->
+                    if (outcome.isActive) outcome.completeExceptionally(failure)
+                },
+            )
+        }.getOrElse {
+            runCatching { recognizer.destroy() }
+            throw SpeechFailure(
+                SpeechErrorCode.AUDIO,
+                AppStrings.get(R.string.voice_i18n_recorder_init_failed, "无法初始化麦克风"),
+            )
+        }
+    } else {
+        null
+    }
 
     fun destroyRecognizer() {
         if (destroyed) return
         destroyed = true
+        feeder?.stop()
         runCatching { recognizer.cancel() }
         runCatching { recognizer.destroy() }
+        feeder?.close()
     }
 
     val control = object : SystemSpeechControl {
         override fun stopListening() {
-            if (!destroyed) runCatching { recognizer.stopListening() }
+            if (destroyed) return
+            // 音频源模式：先停录音并关闭管道（EOF 告知服务说完），再 stopListening。
+            feeder?.stop()
+            runCatching { recognizer.stopListening() }
         }
 
         override fun cancel() {
@@ -189,15 +246,162 @@ private suspend fun recognizeWith(
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silence)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, silence)
         }
+        feeder?.let {
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, it.readDescriptor)
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, AudioSourceFeeder.RATE)
+        }
     }
 
     try {
+        if (feeder != null) {
+            feeder.start()
+            // 服务在音频源模式下可能不回调 onReadyForSpeech，录音已开始即视为就绪。
+            onReady()
+        }
         recognizer.startListening(intent)
         return outcome.await()
     } catch (e: SecurityException) {
         throw mapSystemAsrError(context, SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
     } finally {
         destroyRecognizer()
+    }
+}
+
+/**
+ * Eta 自行录音并经管道喂给识别服务（EXTRA_AUDIO_SOURCE）。
+ * 识别服务进程拿不到麦克风能力时（两边都授权仍报 ERROR_INSUFFICIENT_PERMISSIONS），
+ * 这是框架支持的绕行：带音频源的会话免除权限预检，服务只读 PCM 流。
+ */
+private class AudioSourceFeeder(
+    private val onLevel: (Float) -> Unit,
+    private val onError: (SpeechFailure) -> Unit,
+) {
+    private val pipe = ParcelFileDescriptor.createPipe()
+    val readDescriptor: ParcelFileDescriptor = pipe[0]
+    private val writeDescriptor: ParcelFileDescriptor = pipe[1]
+    private val running = AtomicBoolean(false)
+    @Volatile private var recorder: AudioRecord? = null
+    private var thread: Thread? = null
+
+    @SuppressLint("MissingPermission")
+    fun start() {
+        if (!running.compareAndSet(false, true)) return
+        thread = Thread({
+            val minimum = AudioRecord.getMinBufferSize(
+                RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+            )
+            val audio = if (minimum > 0) {
+                AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minimum, FRAME_BYTES * 2),
+                )
+            } else {
+                null
+            }
+            if (audio == null || audio.state != AudioRecord.STATE_INITIALIZED) {
+                audio?.release()
+                onError(
+                    SpeechFailure(
+                        SpeechErrorCode.AUDIO,
+                        AppStrings.get(R.string.voice_i18n_recorder_init_failed, "无法初始化麦克风"),
+                    ),
+                )
+                closeWrite()
+                return@Thread
+            }
+            recorder = audio
+            val output = ParcelFileDescriptor.AutoCloseOutputStream(writeDescriptor)
+            try {
+                audio.startRecording()
+                if (audio.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    onError(
+                        SpeechFailure(
+                            SpeechErrorCode.AUDIO,
+                            AppStrings.get(
+                                R.string.voice_i18n_recorder_mic_busy,
+                                "麦克风不可用，可能正被其他应用占用",
+                            ),
+                        ),
+                    )
+                    return@Thread
+                }
+                val frame = ByteArray(FRAME_BYTES)
+                while (running.get()) {
+                    val count = audio.read(frame, 0, frame.size)
+                    if (count <= 0) {
+                        if (running.get()) {
+                            onError(
+                                SpeechFailure(
+                                    SpeechErrorCode.AUDIO,
+                                    AppStrings.get(
+                                        R.string.voice_i18n_recorder_read_failed,
+                                        "麦克风读取失败",
+                                    ),
+                                ),
+                            )
+                        }
+                        break
+                    }
+                    try {
+                        output.write(frame, 0, count)
+                        output.flush()
+                    } catch (_: Exception) {
+                        // 服务已结束/不读管道：停喂即可，结果由识别回调决定。
+                        break
+                    }
+                    var energy = 0.0
+                    var index = 0
+                    while (index + 1 < count) {
+                        val sample = ((frame[index].toInt() and 255) or
+                            (frame[index + 1].toInt() shl 8)).toShort().toDouble()
+                        energy += sample * sample
+                        index += 2
+                    }
+                    if (count >= 2) {
+                        onLevel((sqrt(energy / (count / 2)) / 4000).toFloat().coerceIn(0f, 1f))
+                    }
+                }
+            } catch (_: Exception) {
+                // 停止/释放竞态下统一走 finally 清理，不再上报。
+            } finally {
+                running.set(false)
+                runCatching { audio.stop() }
+                audio.release()
+                if (recorder === audio) recorder = null
+                runCatching { output.close() }
+            }
+        }, "eta-asr-audio-source").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    /** 停录音并关闭写端（EOF）；读端留到 [close]，避免服务绑定前描述符失效。 */
+    fun stop() {
+        running.set(false)
+        try {
+            recorder?.stop()
+        } catch (_: IllegalStateException) {
+            // 初始化尚未完成或已经停止。
+        }
+        closeWrite()
+    }
+
+    fun close() {
+        stop()
+        runCatching { readDescriptor.close() }
+    }
+
+    private fun closeWrite() {
+        runCatching { writeDescriptor.close() }
+    }
+
+    companion object {
+        const val RATE = 16_000
+        private const val FRAME_BYTES = 3_200
     }
 }
 
