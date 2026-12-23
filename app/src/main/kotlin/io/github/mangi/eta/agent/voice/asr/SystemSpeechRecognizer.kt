@@ -93,17 +93,17 @@ internal object SystemSpeechRecognizer {
             .asSequence()
             .mapNotNull { it.serviceInfo }
             .filter {
-                it.packageName != ownPackage && it.exported && it.enabled &&
-                    it.applicationInfo?.enabled != false
-            }
-            .filter {
-                val component = ComponentName(it.packageName, it.name)
-                component == configured ||
-                    it.permission == "android.permission.BIND_SPEECH_RECOGNITION_SERVICE"
+                // 排除全部 Eta 变体（.X/.coexist/原版）：只排当前包名会跨包调用
+                // 另一版 Eta 的识别服务，其应用未授权时报缺麦克风，且可能互相委托。
+                !isEtaFamilyPackage(it.packageName, ownPackage) &&
+                    !it.name.endsWith(".EtaRecognitionService") &&
+                    it.exported && it.enabled && it.applicationInfo?.enabled != false
             }
             .sortedWith(
                 compareByDescending<android.content.pm.ServiceInfo> {
                     ComponentName(it.packageName, it.name) == configured
+                }.thenByDescending {
+                    it.permission == "android.permission.BIND_SPEECH_RECOGNITION_SERVICE"
                 }.thenByDescending {
                     (it.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM != 0
                 },
@@ -111,6 +111,11 @@ internal object SystemSpeechRecognizer {
             .map { ComponentName(it.packageName, it.name) }
             .distinct()
             .toList()
+
+    private fun isEtaFamilyPackage(packageName: String, ownPackage: String): Boolean =
+        packageName == ownPackage ||
+            packageName == "io.github.mangi.eta" ||
+            packageName.startsWith("io.github.mangi.eta.")
 
     private const val VOICE_RECOGNITION_SERVICE = "voice_recognition_service"
 }

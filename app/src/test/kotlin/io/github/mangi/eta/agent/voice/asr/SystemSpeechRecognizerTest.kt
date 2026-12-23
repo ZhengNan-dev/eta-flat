@@ -44,12 +44,38 @@ class SystemSpeechRecognizerTest {
         )
     }
 
-    @Test fun unconfiguredServiceWithoutBindPermissionIsNotSelected() {
-        assertNull(
+    @Test fun unconfiguredServiceWithoutBindPermissionIsLastResortCandidate() {
+        // 部分 OEM 系统服务未声明绑定权限，只能作为末位回退候选。
+        assertEquals(
+            ComponentName("third.party", "Recognizer"),
             SystemSpeechRecognizer.selectExternalService(
                 listOf(service("third.party", "Recognizer")),
-                "io.github.mangi.eta",
+                "io.github.mangi.eta.X",
                 null,
+            ),
+        )
+    }
+
+    @Test fun etaVariantRecognitionServicesAreExcluded() {
+        assertNull(
+            SystemSpeechRecognizer.selectExternalService(
+                listOf(
+                    service(
+                        "io.github.mangi.eta.coexist",
+                        "io.github.mangi.eta.agent.voice.EtaRecognitionService",
+                        permission = "android.permission.BIND_SPEECH_RECOGNITION_SERVICE",
+                    ),
+                    service(
+                        "io.github.mangi.eta",
+                        "io.github.mangi.eta.agent.voice.EtaRecognitionService",
+                        permission = "android.permission.BIND_SPEECH_RECOGNITION_SERVICE",
+                    ),
+                ),
+                "io.github.mangi.eta.X",
+                ComponentName(
+                    "io.github.mangi.eta.coexist",
+                    "io.github.mangi.eta.agent.voice.EtaRecognitionService",
+                ),
             ),
         )
     }
