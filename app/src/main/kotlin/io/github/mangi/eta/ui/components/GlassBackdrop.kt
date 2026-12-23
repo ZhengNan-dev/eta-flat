@@ -19,6 +19,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.app.LocalGlassSceneBackdrop
 import top.yukonga.miuix.kmp.basic.TextFieldColors
@@ -43,8 +44,8 @@ internal val runtimeShaderSupported: Boolean by lazy { isRuntimeShaderSupported(
 // 输入框、弹窗在每次重组时重新构造配置对象（效果参数完全不变）。
 private val glassStyleDark by lazy { GlassDefaults.style(true) }
 private val glassStyleLight by lazy { GlassDefaults.style(false) }
-private val glassMaterialDark by lazy { GlassMaterials.puredThinGlass(true) }
-private val glassMaterialLight by lazy { GlassMaterials.puredThinGlass(false) }
+private val glassMaterialDark by lazy { GlassMaterials.puredThinGlass(true).copy(blurRadius = 16.dp) }
+private val glassMaterialLight by lazy { GlassMaterials.puredThinGlass(false).copy(blurRadius = 16.dp) }
 private val glassStrokeDark by lazy {
     GlassEdgeStrokes.forTheme(
         isDark = true,

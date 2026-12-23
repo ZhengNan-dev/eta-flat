@@ -299,7 +299,7 @@ internal fun ConversationPaneBottomDock(
                 backdrop = progressiveBackdrop,
                 shape = RectangleShape,
                 gradient = ProgressiveBlur.Bottom.copy(curve = 1.6f),
-                blurRadius = 56f,
+                blurRadius = 44f,
                 colors = BlurColors(
                     blendColors = listOf(
                         BlendColorEntry(containerColor.copy(alpha = 0.36f)),
