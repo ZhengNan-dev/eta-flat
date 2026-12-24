@@ -315,8 +315,6 @@ internal object VertexContentHistory {
             when (part) {
                 is AgentUserContentPart.Text -> converted.put(JSONObject().put("text", part.text))
                 is AgentUserContentPart.Image -> converted.put(imagePart(part.reference, part.mimeType))
-                is AgentUserContentPart.Video -> converted.put(videoPart(part.reference, part.mimeType))
-                is AgentUserContentPart.Audio -> converted.put(audioPart(part.reference, part.mimeType))
             }
         }
         return converted
@@ -339,42 +337,6 @@ internal object VertexContentHistory {
         val resolvedMimeType = requireNotNull(mimeType?.takeIf { it.startsWith("image/") } ?: inferImageMimeType(url)) {
             AppStrings.get(R.string.provider_err_gemini_image_mime_unknown, "无法识别 Gemini 图片地址的媒体类型。")
         }
-        return JSONObject().put("fileData", JSONObject().put("fileUri", url).put("mimeType", resolvedMimeType))
-    }
-
-    private fun videoPart(url: String, mimeType: String? = null): JSONObject {
-        if (url.startsWith("data:video/", ignoreCase = true)) {
-            val parsed = requireNotNull(DataUrlImage.parseBase64(url)) {
-                AppStrings.get(R.string.provider_err_gemini_image_url_invalid, "Gemini 视频输入地址无效。")
-            }
-            return JSONObject().put(
-                "inlineData",
-                JSONObject().put("mimeType", parsed.mimeType)
-                    .put("data", parsed.base64Data),
-            )
-        }
-        require(url.startsWith("https://", true) || url.startsWith("http://", true) || url.startsWith("gs://")) {
-            AppStrings.get(R.string.provider_err_gemini_image_url_invalid, "Gemini 视频输入地址无效。")
-        }
-        val resolvedMimeType = mimeType?.takeIf { it.startsWith("video/") } ?: "video/mp4"
-        return JSONObject().put("fileData", JSONObject().put("fileUri", url).put("mimeType", resolvedMimeType))
-    }
-
-    private fun audioPart(url: String, mimeType: String? = null): JSONObject {
-        if (url.startsWith("data:audio/", ignoreCase = true)) {
-            val parsed = requireNotNull(DataUrlImage.parseBase64(url)) {
-                AppStrings.get(R.string.provider_err_gemini_image_url_invalid, "Gemini 音频输入地址无效。")
-            }
-            return JSONObject().put(
-                "inlineData",
-                JSONObject().put("mimeType", parsed.mimeType)
-                    .put("data", parsed.base64Data),
-            )
-        }
-        require(url.startsWith("https://", true) || url.startsWith("http://", true) || url.startsWith("gs://")) {
-            AppStrings.get(R.string.provider_err_gemini_image_url_invalid, "Gemini 音频输入地址无效。")
-        }
-        val resolvedMimeType = mimeType?.takeIf { it.startsWith("audio/") } ?: "audio/mpeg"
         return JSONObject().put("fileData", JSONObject().put("fileUri", url).put("mimeType", resolvedMimeType))
     }
 

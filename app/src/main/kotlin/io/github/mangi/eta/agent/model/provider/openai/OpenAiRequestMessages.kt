@@ -91,13 +91,6 @@ internal object OpenAiRequestMessages {
                                     .put("type", "image_url")
                                     .put("image_url", JSONObject().put("url", part.reference)),
                             )
-                        is AgentUserContentPart.Video ->
-                            parts.put(
-                                JSONObject()
-                                    .put("type", "video_url")
-                                    .put("video_url", JSONObject().put("url", part.reference)),
-                            )
-                        is AgentUserContentPart.Audio -> parts.put(chatAudioPart(part))
                     }
                 }
             }
@@ -105,26 +98,6 @@ internal object OpenAiRequestMessages {
         return JSONObject()
             .put("role", "user")
             .put("content", content)
-    }
-
-    /** Chat Completions 音频：mp3/wav 走标准 input_audio，其余格式走 audio_url 数据链接。 */
-    private fun chatAudioPart(part: AgentUserContentPart.Audio): JSONObject {
-        val reference = part.reference
-        val format = when (part.mimeType.substringBefore(';').trim().lowercase()) {
-            "audio/mpeg", "audio/mp3" -> "mp3"
-            "audio/wav", "audio/x-wav", "audio/wave" -> "wav"
-            else -> null
-        }
-        val base64 = reference.substringAfter(";base64,", "")
-        return if (format != null && base64.isNotBlank()) {
-            JSONObject()
-                .put("type", "input_audio")
-                .put("input_audio", JSONObject().put("data", base64).put("format", format))
-        } else {
-            JSONObject()
-                .put("type", "audio_url")
-                .put("audio_url", JSONObject().put("url", reference))
-        }
     }
 
     private val DEFAULT_CHAT_COMPAT = OpenAiChatProtocolCompat(

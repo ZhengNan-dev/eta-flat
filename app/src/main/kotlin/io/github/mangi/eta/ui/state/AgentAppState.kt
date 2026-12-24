@@ -2811,7 +2811,7 @@ internal class AgentAppState(
     }
 
     private fun List<PendingImageUi>.toHistoryImages(): List<AgentModelClient.ModelImage> =
-        filterNot { it.mimeType.startsWith("video/", ignoreCase = true) || it.mimeType.startsWith("audio/", ignoreCase = true) }.map { image ->
+        map { image ->
             AgentModelClient.ModelImage(
                 reference = image.dataUrl,
                 mimeType = image.mimeType,

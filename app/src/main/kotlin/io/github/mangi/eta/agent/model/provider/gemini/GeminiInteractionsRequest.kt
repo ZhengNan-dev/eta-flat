@@ -228,40 +228,6 @@ internal object GeminiInteractionHistory {
                     }
                     converted.put(image)
                 }
-                is AgentUserContentPart.Audio -> {
-                    val url = part.reference
-                    val audio = JSONObject().put("type", "audio")
-                    if (url.startsWith("data:audio/", ignoreCase = true)) {
-                        val parsed = requireNotNull(DataUrlImage.parseBase64(url)) {
-                            AppStrings.get(R.string.provider_err_gemini_image_url_invalid, "Gemini 音频输入地址无效。")
-                        }
-                        audio.put("mime_type", parsed.mimeType)
-                            .put("data", parsed.base64Data)
-                    } else {
-                        require(url.startsWith("https://") || url.startsWith("http://")) {
-                            AppStrings.get(R.string.provider_err_gemini_image_url_invalid, "Gemini 音频输入地址无效。")
-                        }
-                        audio.put("uri", url)
-                    }
-                    converted.put(audio)
-                }
-                is AgentUserContentPart.Video -> {
-                    val url = part.reference
-                    val video = JSONObject().put("type", "video")
-                    if (url.startsWith("data:video/", ignoreCase = true)) {
-                        val parsed = requireNotNull(DataUrlImage.parseBase64(url)) {
-                            AppStrings.get(R.string.provider_err_gemini_image_url_invalid, "Gemini 视频输入地址无效。")
-                        }
-                        video.put("mime_type", parsed.mimeType)
-                            .put("data", parsed.base64Data)
-                    } else {
-                        require(url.startsWith("https://") || url.startsWith("http://")) {
-                            AppStrings.get(R.string.provider_err_gemini_image_url_invalid, "Gemini 视频输入地址无效。")
-                        }
-                        video.put("uri", url)
-                    }
-                    converted.put(video)
-                }
             }
         }
         return converted

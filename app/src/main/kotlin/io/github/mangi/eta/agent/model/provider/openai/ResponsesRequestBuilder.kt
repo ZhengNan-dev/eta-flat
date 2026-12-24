@@ -34,16 +34,8 @@ internal object ResponsesRequestBuilder {
             supportsImages = config.supportsImageInput,
             toolResultImages = toolResultImages,
         )
-        // GPT-6.3 Astra 的视频理解只认 input_video_reference + 托管 video_read 工具；
-        // 通用兼容端点（Qwen Omni 等）用 input_video。发错类型服务端会直接断流重试。
-        val astraVideo = config.model.contains("astra", ignoreCase = true)
-        val hasVideo = normalized.any { message ->
-            message is AgentMessage.User && message.parts.any {
-                it is AgentUserContentPart.Video && it.reference.isNotBlank()
-            }
-        }
-        val input = buildInput(normalized, astraVideo)
-        val responseTools = buildTools(tools, config.usesHostedWebSearch, astraVideo && hasVideo)
+        val input = buildInput(normalized)
+        val responseTools = buildTools(tools, config.usesHostedWebSearch)
         val instructions = OpenAiRequestMessages.responsesInstructions(normalized)
             .ifBlank { config.systemPrompt }
         val request = JSONObject()
@@ -124,8 +116,7 @@ internal object ResponsesRequestBuilder {
         request.put("include", include)
     }
 
-    private fun buildInput(messages: List<AgentMessage>, astraVideo: Boolean): JSONArray =
-        JSONArray().also { input ->
+    private fun buildInput(messages: List<AgentMessage>): JSONArray = JSONArray().also { input ->
         for (message in messages) {
             when (message) {
                 is AgentMessage.System -> Unit
@@ -133,7 +124,7 @@ internal object ResponsesRequestBuilder {
                     JSONObject()
                         .put("type", "message")
                         .put("role", "user")
-                        .put("content", convertUserContent(message, astraVideo)),
+                        .put("content", convertUserContent(message)),
                 )
                 is AgentMessage.Assistant -> {
                     val replay = message.replayState as? ProviderReplayState.OpenAiResponses
@@ -175,7 +166,7 @@ internal object ResponsesRequestBuilder {
         }
     }
 
-    private fun convertUserContent(message: AgentMessage.User, astraVideo: Boolean): Any {
+    private fun convertUserContent(message: AgentMessage.User): Any {
         if (!message.usesStructuredWireContent) return message.plainText()
         return JSONArray().also { content ->
             for (part in message.parts) {
@@ -186,18 +177,6 @@ internal object ResponsesRequestBuilder {
                     is AgentUserContentPart.Image ->
                         if (part.reference.isNotBlank()) {
                             content.put(JSONObject().put("type", "input_image").put("image_url", part.reference))
-                        }
-                    is AgentUserContentPart.Video ->
-                        if (part.reference.isNotBlank()) {
-                            content.put(
-                                JSONObject()
-                                    .put("type", if (astraVideo) "input_video_reference" else "input_video")
-                                    .put("video_url", part.reference),
-                            )
-                        }
-                    is AgentUserContentPart.Audio ->
-                        if (part.reference.isNotBlank()) {
-                            content.put(JSONObject().put("type", "input_audio").put("audio_url", part.reference))
                         }
                 }
             }
@@ -220,7 +199,6 @@ internal object ResponsesRequestBuilder {
     private fun buildTools(
         tools: List<AgentToolDefinition>,
         hostedWebSearchEnabled: Boolean,
-        hostedVideoReadEnabled: Boolean = false,
     ): JSONArray = JSONArray().also { result ->
         for (tool in tools) {
             if (hostedWebSearchEnabled && tool.name == "web_search") continue
@@ -234,8 +212,6 @@ internal object ResponsesRequestBuilder {
             )
         }
         if (hostedWebSearchEnabled) result.put(JSONObject().put("type", "web_search"))
-        // Astra 没有 video_read 工具就不会真正读取 input_video_reference 指向的视频。
-        if (hostedVideoReadEnabled) result.put(JSONObject().put("type", "video_read"))
     }
 
     private fun mergeExtraBody(request: JSONObject, extraBodyJson: String) {

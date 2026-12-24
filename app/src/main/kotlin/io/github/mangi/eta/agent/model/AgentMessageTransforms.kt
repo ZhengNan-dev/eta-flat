@@ -15,8 +15,6 @@ import java.security.MessageDigest
 internal object AgentMessageTransforms {
     private const val NON_VISION_USER_IMAGE_PLACEHOLDER = "[模型不支持图片输入，图片已省略]"
     private const val NON_VISION_TOOL_IMAGE_PLACEHOLDER = "[模型不支持图片输入，工具图片已省略]"
-    private const val NON_VISION_USER_VIDEO_PLACEHOLDER = "[模型不支持视频输入，视频已省略]"
-    private const val NON_VISION_USER_AUDIO_PLACEHOLDER = "[模型不支持音频输入，音频已省略]"
     const val ERROR_TOOL_IMAGE_PLACEHOLDER = "(image attached after the tool results)"
 
     private val ANTHROPIC_TOOL_ID_REGEX = Regex("^[a-zA-Z0-9_-]{1,64}$")
@@ -129,7 +127,7 @@ internal object AgentMessageTransforms {
         messages.map { message ->
             when (message) {
                 is AgentMessage.User -> {
-                    if (message.parts.none { it is AgentUserContentPart.Image || it is AgentUserContentPart.Video || it is AgentUserContentPart.Audio }) {
+                    if (message.parts.none { it is AgentUserContentPart.Image }) {
                         message
                     } else {
                         val parts = buildList {
@@ -142,23 +140,9 @@ internal object AgentMessageTransforms {
                                             previousWasPlaceholder = true
                                         }
                                     }
-                                    is AgentUserContentPart.Video -> {
-                                        if (!previousWasPlaceholder) {
-                                            add(AgentUserContentPart.Text(NON_VISION_USER_VIDEO_PLACEHOLDER))
-                                            previousWasPlaceholder = true
-                                        }
-                                    }
-                                    is AgentUserContentPart.Audio -> {
-                                        if (!previousWasPlaceholder) {
-                                            add(AgentUserContentPart.Text(NON_VISION_USER_AUDIO_PLACEHOLDER))
-                                            previousWasPlaceholder = true
-                                        }
-                                    }
                                     is AgentUserContentPart.Text -> {
                                         add(part)
-                                        previousWasPlaceholder = part.text == NON_VISION_USER_IMAGE_PLACEHOLDER ||
-                                            part.text == NON_VISION_USER_VIDEO_PLACEHOLDER ||
-                                            part.text == NON_VISION_USER_AUDIO_PLACEHOLDER
+                                        previousWasPlaceholder = part.text == NON_VISION_USER_IMAGE_PLACEHOLDER
                                     }
                                 }
                             }

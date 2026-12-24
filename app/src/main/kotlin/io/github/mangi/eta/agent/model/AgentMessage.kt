@@ -192,61 +192,16 @@ internal sealed interface AgentMessage {
             }
             val parts = buildList {
                 add(AgentUserContentPart.Text(text))
-                var index = 0
-                while (index < images.size) {
-                    val image = images[index]
-                    // 非 GPT 模型收到的视频已被抽帧成图片序列：在帧组前说明来源与时间点，
-                    // 否则模型只看到几张散图，可能误判为多张独立图片或声称看不到视频。
-                    if (image.source.startsWith(VIDEO_FRAME_SOURCE_PREFIX)) {
-                        val frames = images.drop(index)
-                            .takeWhile { it.source.startsWith(VIDEO_FRAME_SOURCE_PREFIX) }
-                        add(AgentUserContentPart.Text(videoFrameNote(frames.map { it.source })))
-                        frames.forEach { frame ->
-                            require(isProviderImageReference(frame.reference)) {
-                                "模型图片尚未在 Agent Runtime 中物化"
-                            }
-                            add(
-                                AgentUserContentPart.Image(
-                                    reference = frame.reference,
-                                    mimeType = frame.mimeType,
-                                ),
-                            )
-                        }
-                        index += frames.size
-                        continue
+                images.forEach { image ->
+                    require(isProviderImageReference(image.reference)) {
+                        "模型图片尚未在 Agent Runtime 中物化"
                     }
-                    index++
-                    if (image.mimeType.startsWith("audio/", ignoreCase = true)) {
-                        require(isProviderAudioReference(image.reference)) {
-                            "模型音频尚未在 Agent Runtime 中物化"
-                        }
-                        add(
-                            AgentUserContentPart.Audio(
-                                reference = image.reference,
-                                mimeType = image.mimeType,
-                            ),
-                        )
-                    } else if (image.mimeType.startsWith("video/", ignoreCase = true)) {
-                        require(isProviderVideoReference(image.reference)) {
-                            "模型视频尚未在 Agent Runtime 中物化"
-                        }
-                        add(
-                            AgentUserContentPart.Video(
-                                reference = image.reference,
-                                mimeType = image.mimeType,
-                            ),
-                        )
-                    } else {
-                        require(isProviderImageReference(image.reference)) {
-                            "模型图片尚未在 Agent Runtime 中物化"
-                        }
-                        add(
-                            AgentUserContentPart.Image(
-                                reference = image.reference,
-                                mimeType = image.mimeType,
-                            ),
-                        )
-                    }
+                    add(
+                        AgentUserContentPart.Image(
+                            reference = image.reference,
+                            mimeType = image.mimeType,
+                        ),
+                    )
                 }
             }
             return User(
@@ -314,39 +269,10 @@ internal sealed interface AgentMessage {
             messageId = messageId,
         )
 
-        /** 与 AgentVideoFrameExtractor.FRAME_SOURCE_PREFIX 保持一致的帧标记前缀。 */
-        const val VIDEO_FRAME_SOURCE_PREFIX = "video-frame:"
-
-        internal fun videoFrameNote(frameSources: List<String>): String {
-            val times = frameSources.mapNotNull { source ->
-                source.substringAfter('@', "").removeSuffix("s").takeIf { it.isNotBlank() }
-            }
-            val timeText = if (times.isEmpty()) {
-                ""
-            } else {
-                "，时间点依次为 " + times.joinToString("、") { "${it}s" }
-            }
-            return "[视频已自动抽帧：以下 ${frameSources.size} 张图片是同一段视频按时间顺序" +
-                "抽取的帧$timeText。请把它们当作这段视频的连续画面来理解并直接回答，" +
-                "不要说看不到视频，也不需要再调用抽帧工具。]"
-        }
-
         fun isProviderImageReference(reference: String): Boolean =
             reference.startsWith("https://", ignoreCase = true) ||
                 reference.startsWith("http://", ignoreCase = true) ||
                 reference.startsWith("data:image/", ignoreCase = true) ||
-                reference.startsWith("gs://", ignoreCase = true)
-
-        fun isProviderAudioReference(reference: String): Boolean =
-            reference.startsWith("https://", ignoreCase = true) ||
-                reference.startsWith("http://", ignoreCase = true) ||
-                reference.startsWith("data:audio/", ignoreCase = true) ||
-                reference.startsWith("gs://", ignoreCase = true)
-
-        fun isProviderVideoReference(reference: String): Boolean =
-            reference.startsWith("https://", ignoreCase = true) ||
-                reference.startsWith("http://", ignoreCase = true) ||
-                reference.startsWith("data:video/", ignoreCase = true) ||
                 reference.startsWith("gs://", ignoreCase = true)
 
         fun isStructuredErrorPayload(raw: String): Boolean {
@@ -371,14 +297,6 @@ internal sealed interface AgentUserContentPart {
     data class Image(
         val reference: String,
         val mimeType: String = "",
-    ) : AgentUserContentPart
-    data class Video(
-        val reference: String,
-        val mimeType: String = "video/mp4",
-    ) : AgentUserContentPart
-    data class Audio(
-        val reference: String,
-        val mimeType: String = "audio/mpeg",
     ) : AgentUserContentPart
 }
 

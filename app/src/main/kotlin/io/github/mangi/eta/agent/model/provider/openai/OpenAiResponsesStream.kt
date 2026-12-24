@@ -641,7 +641,6 @@ internal object OpenAiResponsesStream {
         "computer_call" -> AppStrings.get(R.string.provider_hosted_tool_computer, "计算机操作")
         "image_generation_call" -> AppStrings.get(R.string.provider_hosted_tool_image_generation, "图像生成")
         "mcp_call" -> AppStrings.get(R.string.provider_hosted_tool_mcp, "MCP 工具")
-        "video_read_call" -> AppStrings.get(R.string.provider_hosted_tool_video_read, "观看视频")
         else -> null
     }
 
