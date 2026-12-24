@@ -79,6 +79,8 @@
   <string name="provider_i18n_disabled_count">Disabled (%1$d)</string>
   <string name="provider_i18n_add_gemini">Add Gemini</string>
   <string name="provider_i18n_add_gemini_summary">Supports Google AI Studio and Vertex AI</string>
+  <string name="provider_i18n_codex_login">Codex sign-in</string>
+  <string name="provider_i18n_codex_login_summary">Sign in with ChatGPT, then sync and use Codex models</string>
   <string name="provider_i18n_add_custom">Add custom provider</string>
   <string name="provider_i18n_add_custom_summary">Supports Messages, Responses, Chat, and Gemini APIs</string>
   <string name="provider_i18n_api_protocol">API protocol</string>

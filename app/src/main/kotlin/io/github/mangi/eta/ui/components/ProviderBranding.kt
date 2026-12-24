@@ -2,13 +2,19 @@ package io.github.mangi.eta.ui.components
 
 import androidx.annotation.DrawableRes
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.model.ProviderSourceTypes
+import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.provider.ProviderSourceRegistry
 
 @DrawableRes
 internal fun providerBrandLogoRes(provider: ProviderSetting): Int? =
-    providerBrandLogoRes(ProviderSourceRegistry.resolve(provider))
+    if (provider.id == BuiltinProviders.CODEX_ID || provider.authMode == ProviderAuthModes.OPENAI_CHATGPT) {
+        R.drawable.provider_logo_codex
+    } else {
+        providerBrandLogoRes(ProviderSourceRegistry.resolve(provider))
+    }
 
 @DrawableRes
 internal fun providerBrandLogoRes(sourceType: String): Int? =

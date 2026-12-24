@@ -4,6 +4,7 @@ import io.github.mangi.eta.data.model.AnthropicProviderSetting
 import io.github.mangi.eta.data.model.ApiProtocol
 import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
+import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSourceTypes
 import io.github.mangi.eta.data.repository.ImageGenSettingsRepository
 import io.github.mangi.eta.data.repository.WebToolsSettingsRepository
@@ -25,6 +26,12 @@ class BuiltinProvidersTest {
             (providers.getValue(BuiltinProviders.OPENAI_ID) as OpenAiCompatibleProviderSetting).endpointMode,
         )
         assertEquals(false, providers.getValue(BuiltinProviders.OPENAI_ID).hostedWebSearchEnabled)
+        val codex = providers.getValue(BuiltinProviders.CODEX_ID) as OpenAiCompatibleProviderSetting
+        assertEquals("Codex", codex.name)
+        assertEquals("https://chatgpt.com/backend-api/codex", codex.baseUrl)
+        assertEquals(ProviderAuthModes.OPENAI_CHATGPT, codex.authMode)
+        assertEquals(OpenAiEndpointMode.RESPONSES, codex.endpointMode)
+        assertEquals(0, codex.models.size)
         assertEquals(0, providers.getValue(BuiltinProviders.BAILIAN_ID).models.size)
         assertEquals(0, providers.getValue(BuiltinProviders.MIMO_ID).models.size)
         assertEquals(0, providers.getValue(BuiltinProviders.MINIMAX_ID).models.size)

@@ -77,6 +77,8 @@
   <string name="provider_i18n_disabled_count">未啟用 (%1$d)</string>
   <string name="provider_i18n_add_gemini">新增 Gemini</string>
   <string name="provider_i18n_add_gemini_summary">支援 Google AI Studio 與 Vertex AI</string>
+  <string name="provider_i18n_codex_login">Codex 登入</string>
+  <string name="provider_i18n_codex_login_summary">使用 ChatGPT 帳號登入，登入後同步並呼叫 Codex 模型</string>
   <string name="provider_i18n_add_custom">新增自訂供應商</string>
   <string name="provider_i18n_add_custom_summary">支援 Messages、Responses、Chat 與 Gemini 協定</string>
   <string name="provider_i18n_api_protocol">API 協定</string>

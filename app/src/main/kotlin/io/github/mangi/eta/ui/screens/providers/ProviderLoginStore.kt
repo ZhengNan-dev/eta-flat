@@ -10,6 +10,7 @@ import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSetting
+import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.repository.ModelRepository
 import io.github.mangi.eta.data.repository.catalog.RemoteModelFetcher
 import io.github.mangi.eta.data.repository.ProviderCredentialRepository
@@ -221,6 +222,10 @@ private object RepositoryProviderLoginOperations : ProviderLoginOperations {
         }
         val catalog = RemoteModelFetcher.fetchCatalog(provider).getOrThrow()
         val result = ModelRepository.syncRemoteCatalog(catalog)
+        if (providerId == BuiltinProviders.CODEX_ID && provider.isEnabled) {
+            // Codex 入口登录后直接切到刚同步的模型，省去再手动选提供商。
+            RuntimeConfigRepository.setSelectedProviderId(providerId)
+        }
         RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
         return result.fetchedCount
     }
