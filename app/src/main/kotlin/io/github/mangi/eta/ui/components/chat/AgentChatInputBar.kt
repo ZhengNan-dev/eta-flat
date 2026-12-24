@@ -7,9 +7,13 @@ import io.github.mangi.eta.ui.components.cachedGlassStroke
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -79,11 +83,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -162,6 +176,140 @@ import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.label
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+
+private val OrchestratorBorderPurple = Color(0xFF7C3AED)
+private val OrchestratorBorderViolet = Color(0xFFA855F7)
+private val OrchestratorBorderLavender = Color(0xFFC084FC)
+private val OrchestratorBorderHighlight = Color(0xFFE9D5FF)
+
+/** 沿边框周长截取一段以 head 为前端的弧线，跨越路径起点时分两段补齐。 */
+private fun DrawScope.drawOrchestratorBorderSegment(
+    measure: PathMeasure,
+    segmentPath: Path,
+    head: Float,
+    segmentLength: Float,
+    totalLength: Float,
+    color: Color,
+    stroke: Stroke,
+) {
+    if (totalLength <= 0f || segmentLength <= 0f) return
+    val start = head - segmentLength
+    segmentPath.rewind()
+    if (start >= 0f) {
+        measure.getSegment(start, head, segmentPath, true)
+    } else {
+        measure.getSegment(totalLength + start, totalLength, segmentPath, true)
+        measure.getSegment(0f, head, segmentPath, false)
+    }
+    drawPath(path = segmentPath, color = color, style = stroke)
+}
+
+/**
+ * 双阶段编排开启时只在输入框边框上加紫色流光：一段高光沿边框周长绕圈流动，
+ * 不是从左到右横扫；不改输入框底色、渐变和毛玻璃模糊。progress 控制淡入淡出。
+ */
+@Composable
+private fun Modifier.orchestratorBorderFlow(progress: Float, cornerRadiusDp: Float): Modifier {
+    val flowPhaseState = if (progress > 0.01f) {
+        val transition = rememberInfiniteTransition(label = "orchestrator_border_flow")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "orchestrator_border_flow_phase",
+        )
+    } else {
+        null
+    }
+    val borderPath = remember { Path() }
+    val segmentPath = remember { Path() }
+    val borderMeasure = remember { PathMeasure() }
+    val density = LocalDensity.current
+    val baseStroke = remember(density) {
+        Stroke(width = with(density) { 1.2.dp.toPx() }, cap = StrokeCap.Round)
+    }
+    val glowStroke = remember(density) {
+        Stroke(width = with(density) { 6.dp.toPx() }, cap = StrokeCap.Round)
+    }
+    val flowStroke = remember(density) {
+        Stroke(width = with(density) { 2.8.dp.toPx() }, cap = StrokeCap.Round)
+    }
+    val coreStroke = remember(density) {
+        Stroke(width = with(density) { 1.5.dp.toPx() }, cap = StrokeCap.Round)
+    }
+    if (progress <= 0.01f) return this
+    return this.drawWithContent {
+        drawContent()
+        val flowPhase = flowPhaseState?.value ?: 0f
+        val inset = 1.5.dp.toPx()
+        val radius = cornerRadiusDp.dp.toPx()
+            .coerceAtMost((size.minDimension / 2f - inset).coerceAtLeast(0f))
+        borderPath.rewind()
+        borderPath.addRoundRect(
+            RoundRect(
+                rect = Rect(
+                    offset = Offset(inset, inset),
+                    size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                ),
+                cornerRadius = CornerRadius(radius, radius),
+            ),
+        )
+        // 淡紫底边勾勒整圈轮廓，随编排开关淡入淡出。
+        drawPath(
+            path = borderPath,
+            color = OrchestratorBorderLavender.copy(alpha = 0.65f * progress),
+            style = baseStroke,
+        )
+        // 紫色流光沿边框周长绕圈：外层光晕最长最淡，中层紫色，内层浅紫亮芯最短。
+        borderMeasure.setPath(borderPath, true)
+        val perimeter = borderMeasure.length
+        if (perimeter > 0f) {
+            val head = flowPhase * perimeter
+            val cometLength = perimeter * 0.26f
+            drawOrchestratorBorderSegment(
+                measure = borderMeasure,
+                segmentPath = segmentPath,
+                head = head,
+                segmentLength = cometLength,
+                totalLength = perimeter,
+                color = OrchestratorBorderViolet.copy(alpha = 0.35f * progress),
+                stroke = glowStroke,
+            )
+            drawOrchestratorBorderSegment(
+                measure = borderMeasure,
+                segmentPath = segmentPath,
+                head = head,
+                segmentLength = cometLength * 0.85f,
+                totalLength = perimeter,
+                color = OrchestratorBorderPurple.copy(alpha = 0.95f * progress),
+                stroke = flowStroke,
+            )
+            drawOrchestratorBorderSegment(
+                measure = borderMeasure,
+                segmentPath = segmentPath,
+                head = head,
+                segmentLength = cometLength * 0.55f,
+                totalLength = perimeter,
+                color = OrchestratorBorderHighlight.copy(alpha = 0.98f * progress),
+                stroke = coreStroke,
+            )
+            val headPosition = borderMeasure.getPosition(head)
+            drawCircle(
+                color = OrchestratorBorderViolet.copy(alpha = 0.45f * progress),
+                radius = 4.5.dp.toPx(),
+                center = headPosition,
+            )
+            drawCircle(
+                color = OrchestratorBorderHighlight.copy(alpha = progress),
+                radius = 2.dp.toPx(),
+                center = headPosition,
+            )
+        }
+    }
+}
 
 private val SendButtonVisualSize = ChatInputActionIconSize
 private val SendIconSize = 16.dp
@@ -476,6 +624,12 @@ internal fun AgentChatInputBar(
             label = "input_container_border_width",
         )
         val inputShape = remember { GlassShape(24.dp) }
+        // 双阶段编排边框流光的淡入淡出进度（只动边框，不动底色与模糊）。
+        val orchestratorBorderProgress by animateFloatAsState(
+            targetValue = if (orchestratorEnabled) 1f else 0f,
+            animationSpec = tween(durationMillis = 500),
+            label = "orchestrator_border_progress",
+        )
         var inputContainerTopPx by remember { mutableFloatStateOf(0f) }
 
         val enterToSend = appearance.enterToSendEnabled
@@ -652,7 +806,14 @@ internal fun AgentChatInputBar(
                             },
                         )
                 }
-            }
+            }.orchestratorBorderFlow(
+                progress = orchestratorBorderProgress,
+                cornerRadiusDp = when {
+                    useLiquidGlassInput -> 26f
+                    flatPalette != null -> flatCornerRadius.value
+                    else -> 24f
+                },
+            )
 
             if (flatPalette != null) {
                 val inputClickSource = remember { MutableInteractionSource() }
