@@ -166,7 +166,7 @@ internal object RemoteModelFetcher {
                 model.copy(
                     reasoning = true,
                     reasoningCapabilities = model.reasoningCapabilities
-                        ?: ReasoningCapabilityResolver.gatewayDefaultCapabilities(),
+                        ?: ReasoningCapabilityResolver.gatewayDefaultCapabilities(model.modelId),
                 )
             }
         }

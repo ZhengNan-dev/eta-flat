@@ -189,17 +189,9 @@ class ReasoningCapabilityResolverTest {
             listOf(ReasoningEffort.DEFAULT),
             resolve(ProviderSourceTypes.MINIMAX, "MiniMax-M3").selectableEfforts,
         )
-        // 自定义网关模型默认展开思考档位，可选 Off 关闭。
+        // 自定义网关的未知模型只给思考开关，不臆造一整套档位。
         assertEquals(
-            listOf(
-                ReasoningEffort.OFF,
-                ReasoningEffort.DEFAULT,
-                ReasoningEffort.LOW,
-                ReasoningEffort.MEDIUM,
-                ReasoningEffort.HIGH,
-                ReasoningEffort.XHIGH,
-                ReasoningEffort.MAX,
-            ),
+            listOf(ReasoningEffort.OFF, ReasoningEffort.DEFAULT),
             resolve(ProviderSourceTypes.CUSTOM, "unknown-thinking-model").selectableEfforts,
         )
     }
@@ -214,7 +206,17 @@ class ReasoningCapabilityResolverTest {
         )
         assertEquals(true, unknown?.defaultEnabled)
         assertEquals(true, unknown?.canDisable)
-        assertEquals(ReasoningEffort.MAX, unknown?.selectableEfforts?.last())
+        // 带渠道前缀也能认出 DeepSeek V4.1 Flash 的真实档位。
+        assertEquals(
+            listOf(
+                ReasoningEffort.OFF,
+                ReasoningEffort.DEFAULT,
+                ReasoningEffort.LOW,
+                ReasoningEffort.HIGH,
+                ReasoningEffort.MAX,
+            ),
+            unknown?.selectableEfforts,
+        )
 
         // 明确声明不支持或用户覆盖关闭时不默认开启。
         assertNull(
@@ -239,6 +241,80 @@ class ReasoningCapabilityResolverTest {
                 model = Model(id = "official", modelId = "gpt-unknown", displayName = "Official"),
             ),
         )
+    }
+
+    @Test
+    fun gatewayModelsShowOnlyTheirOwnEffortLevels() {
+        fun gateway(modelId: String, stored: ModelReasoningCapabilities? = null) =
+            ReasoningCapabilityResolver.resolve(
+                sourceType = ProviderSourceTypes.CUSTOM,
+                model = Model(
+                    id = "gw-$modelId",
+                    modelId = modelId,
+                    displayName = modelId,
+                    reasoning = true,
+                    reasoningCapabilities = stored,
+                ),
+                defaultUnknownToThinking = true,
+            )?.selectableEfforts
+
+        // Kimi K3 家族只有 Low/High/Max 且强制思考，不再全档位。
+        assertEquals(
+            listOf(
+                ReasoningEffort.DEFAULT,
+                ReasoningEffort.LOW,
+                ReasoningEffort.HIGH,
+                ReasoningEffort.MAX,
+            ),
+            gateway("Kimi-K3.1-Pro"),
+        )
+        assertEquals(
+            listOf(
+                ReasoningEffort.OFF,
+                ReasoningEffort.DEFAULT,
+                ReasoningEffort.LOW,
+                ReasoningEffort.HIGH,
+                ReasoningEffort.MAX,
+            ),
+            gateway("raccoon/sn-deepseek-v4-1-flash-1214"),
+        )
+        assertEquals(
+            listOf(ReasoningEffort.OFF, ReasoningEffort.DEFAULT),
+            gateway("some-unknown-model"),
+        )
+
+        // 旧版导入落盘的全档位按模型名重新推断，不用重新拉取。
+        val legacyAllLevels = ModelReasoningCapabilities(
+            supportedEfforts = listOf(
+                ReasoningEffort.LOW,
+                ReasoningEffort.MEDIUM,
+                ReasoningEffort.HIGH,
+                ReasoningEffort.XHIGH,
+                ReasoningEffort.MAX,
+            ),
+            defaultEnabled = true,
+            canDisable = true,
+        )
+        assertEquals(gateway("Kimi-K3.1-Pro"), gateway("Kimi-K3.1-Pro", legacyAllLevels))
+        assertEquals(
+            listOf(ReasoningEffort.OFF, ReasoningEffort.DEFAULT),
+            gateway("some-unknown-model", legacyAllLevels),
+        )
+
+        // 用户手动覆盖的档位原样保留，不被重新推断。
+        val overridden = ReasoningCapabilityResolver.resolve(
+            sourceType = ProviderSourceTypes.CUSTOM,
+            model = Model(
+                id = "gw-override",
+                modelId = "Kimi-K3.1-Pro",
+                displayName = "Kimi",
+                reasoning = true,
+                reasoningOverride = true,
+                reasoningCapabilitiesOverride = legacyAllLevels,
+            ),
+            defaultUnknownToThinking = true,
+        )
+        assertEquals(legacyAllLevels, overridden)
     }
 
     @Test

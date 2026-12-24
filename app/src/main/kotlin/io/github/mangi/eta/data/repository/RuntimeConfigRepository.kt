@@ -433,7 +433,7 @@ internal object RuntimeConfigRepository {
             if (effectiveProtocol.isVertexAi) return GeminiModelCapabilities.resolveVertexReasoning(model)
             if (effectiveProtocol == ApiProtocol.GEMINI_GENERATE_CONTENT) {
                 return GeminiModelCapabilities.resolveGenerateContentReasoning(model)
-                    ?: ReasoningCapabilityResolver.gatewayDefaultCapabilities()
+                    ?: ReasoningCapabilityResolver.gatewayDefaultCapabilities(model.modelId)
                         .takeIf { gatewayDefault && model.effectiveReasoning != false }
             }
             return GeminiModelCapabilities.resolveReasoning(model)
