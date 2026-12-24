@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -267,8 +268,10 @@ internal fun AgentAttachmentPickerButton(
         if (uri != null) onAttachFolder(uri.toString())
     }
 
+    // 图片与视频入口分开：各自只打开对应类型的选择器，避免混选后格式对不上模型接口。
     val options = listOf(
         stringResource(R.string.attachment_image),
+        stringResource(R.string.attachment_video),
         stringResource(R.string.attachment_file),
         stringResource(R.string.attachment_folder),
         stringResource(R.string.attachment_enter_path),
@@ -278,16 +281,26 @@ internal fun AgentAttachmentPickerButton(
             0 -> {
                 val launched = runCatching {
                     photoPicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                     )
                 }.isSuccess
                 if (!launched) {
-                    runCatching { documentImagePicker.launch(arrayOf("image/*", "video/*")) }
+                    runCatching { documentImagePicker.launch(arrayOf("image/*")) }
                 }
             }
-            1 -> filePicker.launch(arrayOf("*/*"))
-            2 -> folderPicker.launch(null)
-            3 -> {
+            1 -> {
+                val launched = runCatching {
+                    photoPicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
+                    )
+                }.isSuccess
+                if (!launched) {
+                    runCatching { documentImagePicker.launch(arrayOf("video/*")) }
+                }
+            }
+            2 -> filePicker.launch(arrayOf("*/*"))
+            3 -> folderPicker.launch(null)
+            4 -> {
                 pathInputState.clearText()
                 showPathDialog = true
             }
@@ -304,6 +317,7 @@ internal fun AgentAttachmentPickerButton(
     val optionIcons = remember {
         listOf(
             MiuixIcons.Glass.ImageOutline,
+            Icons.Rounded.Videocam,
             MiuixIcons.Glass.File,
             MiuixIcons.Glass.FolderOutline,
             MiuixIcons.Glass.Edit,

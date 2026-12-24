@@ -1121,7 +1121,8 @@
   <string name="chat_send">Send</string>
   <string name="chat_reasoning_effort">Reasoning effort: %1$s</string>
   <string name="status_unsupported">Unsupported</string>
-  <string name="attachment_image">Image / Video</string>
+  <string name="attachment_image">Image</string>
+  <string name="attachment_video">Video</string>
   <string name="attachment_video_too_large">Video cannot exceed %1$d MiB. Please compress or trim it first</string>
   <string name="attachment_video_unreadable">Unable to read this video, please try another file</string>
   <string name="attachment_audio_too_large">Audio cannot exceed %1$d MiB. Please compress or trim it first</string>
