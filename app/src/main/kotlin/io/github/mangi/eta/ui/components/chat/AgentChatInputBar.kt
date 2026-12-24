@@ -133,9 +133,9 @@ import io.github.mangi.eta.ui.components.rememberSpeechInput
 import io.github.mangi.eta.ui.components.shortLabel
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPanel
@@ -1284,7 +1284,7 @@ private fun ThinkingEffortChip(
     // 思考强度菜单统一走 Miuix GlassTransformPopup，扁平壳也不再用自绘的 FlatSelectionPopup。
     val useTransformPopup = binaryToggleTarget == null
     val density = LocalDensity.current
-    val estimatedPopupHeightPx = with(density) { (48.dp * options.size + 16.dp).toPx() }
+    val estimatedPopupHeightPx = with(density) { 136.dp.toPx() }
     val popupLayout = rememberInputBarPopupLayout(
         inputContainerTopPx = inputContainerTopPx,
         anchorTopPx = chipTopPx,
@@ -1383,15 +1383,78 @@ private fun ThinkingEffortChip(
                         }
                     },
                 ) {
-                    options.forEach { option ->
-                        GlassPopupItem(
-                            text = option.displayName,
-                            selected = option == effort,
-                            onClick = {
-                                showPopup = false
-                                onEffortChange(option)
+                    // 思考强度改拉进度条：拖动按档位吸附，跨档即时生效并震动提示，
+                    // 松手不关闭弹窗，点弹窗外关闭。
+                    val selectedIndex = options.indexOf(effort).coerceAtLeast(0)
+                    var sliderValue by remember(showPopup, options) {
+                        mutableFloatStateOf(selectedIndex.toFloat())
+                    }
+                    Column(
+                        modifier = Modifier
+                            .width(264.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.flat_reasoning_depth_title),
+                                style = MiuixTheme.textStyles.footnote1.copy(
+                                    fontSize = 13.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                color = ink.copy(alpha = if (isDark) 0.72f else 0.68f),
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = options[sliderValue.roundToInt().coerceIn(0, options.lastIndex)].displayName,
+                                style = MiuixTheme.textStyles.footnote1.copy(
+                                    fontSize = 13.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = colors.primary,
+                                maxLines = 1,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Slider(
+                            value = sliderValue,
+                            onValueChange = { raw ->
+                                val snapped = raw.roundToInt().coerceIn(0, options.lastIndex)
+                                if (snapped.toFloat() != sliderValue) {
+                                    sliderValue = snapped.toFloat()
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val target = options[snapped]
+                                    if (target != effort) onEffortChange(target)
+                                }
                             },
+                            valueRange = 0f..options.lastIndex.toFloat(),
                         )
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            options.forEachIndexed { index, option ->
+                                val selected = index == sliderValue.roundToInt()
+                                Text(
+                                    text = option.shortLabel(),
+                                    style = MiuixTheme.textStyles.footnote2.copy(
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 13.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                    color = if (selected) {
+                                        colors.primary
+                                    } else {
+                                        ink.copy(alpha = if (isDark) 0.48f else 0.44f)
+                                    },
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                            }
+                        }
                     }
                 }
             }
