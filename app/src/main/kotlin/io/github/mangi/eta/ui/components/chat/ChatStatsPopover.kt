@@ -51,6 +51,8 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.data.repository.CodexQuotaState
+import io.github.mangi.eta.data.repository.CodexQuotaWindow
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import io.github.mangi.eta.ui.model.TokenUsageUi
 import java.text.NumberFormat
@@ -234,6 +236,7 @@ internal fun ContextUsageStatsPopoverPopup(
     onCompact: () -> Unit,
     onDismissRequest: () -> Unit,
     onOpenTokenUsageDashboard: (() -> Unit)? = null,
+    codexQuotaState: CodexQuotaState? = null,
     show: Boolean = true,
     anchor: GlassPopupAnchor? = null,
     anchorContent: (@Composable () -> Unit)? = null,
@@ -372,6 +375,67 @@ internal fun ContextUsageStatsPopoverPopup(
                             label = stringResource(R.string.stats_non_incremental_miss),
                             value = "${formatExactTokenCount(stats.ttlOrPrefixMissTokens)} tok",
                         )
+                    }
+                }
+            }
+
+            if (codexQuotaState != null) {
+                Spacer(Modifier.height(10.dp))
+                val quotaPlan = (codexQuotaState as? CodexQuotaState.Loaded)
+                    ?.snapshot?.planType
+                    ?.takeIf { it.isNotBlank() }
+                    ?.replaceFirstChar { it.uppercase() }
+                StatsSectionHeader(
+                    icon = ChatActionIcons.Database,
+                    title = stringResource(R.string.stats_codex_quota),
+                    value = quotaPlan,
+                )
+                StatsSectionDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    when (codexQuotaState) {
+                        CodexQuotaState.Loading -> StatsDetailRow(
+                            label = stringResource(R.string.stats_codex_quota_loading),
+                            value = "",
+                        )
+                        CodexQuotaState.Failed -> StatsDetailRow(
+                            label = stringResource(R.string.stats_codex_quota_failed),
+                            value = "",
+                        )
+                        is CodexQuotaState.Loaded -> {
+                            val snapshot = codexQuotaState.snapshot
+                            snapshot.windows.forEach { window ->
+                                StatsDetailRow(
+                                    label = codexWindowLabel(window),
+                                    value = codexWindowValue(window),
+                                )
+                            }
+                            if (snapshot.creditsUnlimited || snapshot.creditsBalance != null) {
+                                StatsDetailRow(
+                                    label = stringResource(R.string.stats_codex_credits),
+                                    value = if (snapshot.creditsUnlimited) {
+                                        stringResource(R.string.stats_codex_credits_unlimited)
+                                    } else {
+                                        snapshot.creditsBalance.orEmpty()
+                                    },
+                                )
+                            }
+                            if (snapshot.resetCreditsAvailable >= 0) {
+                                StatsDetailRow(
+                                    label = stringResource(R.string.stats_codex_reset_credits),
+                                    value = snapshot.resetCreditsAvailable.toString(),
+                                )
+                            }
+                            if (snapshot.windows.isEmpty() &&
+                                !snapshot.creditsUnlimited &&
+                                snapshot.creditsBalance == null &&
+                                snapshot.resetCreditsAvailable < 0
+                            ) {
+                                StatsDetailRow(
+                                    label = stringResource(R.string.stats_codex_quota_failed),
+                                    value = "",
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -688,6 +752,45 @@ private class StatsPopoverPositionProvider(
         }
         return IntOffset(x, y)
     }
+}
+
+@Composable
+private fun codexWindowLabel(window: CodexQuotaWindow): String = when {
+    window.limitSeconds == 18_000L -> stringResource(R.string.stats_codex_window_5h)
+    window.limitSeconds == 604_800L -> stringResource(R.string.stats_codex_window_weekly)
+    window.limitSeconds == 86_400L -> stringResource(R.string.stats_codex_window_daily)
+    window.limitSeconds > 0L && window.limitSeconds % 86_400L == 0L ->
+        stringResource(R.string.stats_codex_window_days, (window.limitSeconds / 86_400L).toInt())
+    window.limitSeconds > 0L && window.limitSeconds % 3_600L == 0L ->
+        stringResource(R.string.stats_codex_window_hours, (window.limitSeconds / 3_600L).toInt())
+    else -> stringResource(R.string.stats_codex_window_generic)
+}
+
+@Composable
+private fun codexWindowValue(window: CodexQuotaWindow): String {
+    val remaining = window.remainingPercent
+    val remainingText = if (remaining % 1.0 == 0.0) {
+        remaining.roundToInt().toString()
+    } else {
+        "%.1f".format(Locale.US, remaining)
+    }
+    val resetText = codexResetTimeText(window.resetAtEpochSec)
+    return if (resetText == null) {
+        stringResource(R.string.stats_codex_remaining, remainingText)
+    } else {
+        stringResource(R.string.stats_codex_remaining_reset, remainingText, resetText)
+    }
+}
+
+/** 今天重置只显示时分，跨天带月/日，避免弹窗行过长。 */
+private fun codexResetTimeText(resetAtEpochSec: Long): String? {
+    if (resetAtEpochSec <= 0L) return null
+    val reset = java.util.Calendar.getInstance().apply { timeInMillis = resetAtEpochSec * 1_000L }
+    val now = java.util.Calendar.getInstance()
+    val sameDay = reset.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR) &&
+        reset.get(java.util.Calendar.DAY_OF_YEAR) == now.get(java.util.Calendar.DAY_OF_YEAR)
+    val pattern = if (sameDay) "HH:mm" else "M/d HH:mm"
+    return java.text.SimpleDateFormat(pattern, Locale.getDefault()).format(reset.time)
 }
 
 @Composable

@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.components.chat
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -14,7 +15,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.model.ProviderAuthModes
+import io.github.mangi.eta.data.repository.CodexQuotaRepository
+import io.github.mangi.eta.data.repository.CodexQuotaState
+import io.github.mangi.eta.data.repository.ProviderRepository
+import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import io.github.mangi.eta.ui.model.formatContextUsage
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -66,6 +73,26 @@ internal fun AgentContextUsageButton(
         summary.replace('\n', ' '),
     )
     var showPopover by remember { mutableStateOf(false) }
+    // 选用 Codex（ChatGPT 登录）时，打开弹窗才拉取订阅额度；其他提供商不显示、不请求。
+    val selectedProviderId by RuntimeConfigRepository.selectedProviderIdFlow()
+        .collectAsStateWithLifecycle(initialValue = null)
+    val providers by ProviderRepository.providersFlow()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val codexProviderId = providers
+        .firstOrNull { it.id == selectedProviderId && it.authMode == ProviderAuthModes.OPENAI_CHATGPT }
+        ?.id
+    var codexQuotaState by remember(codexProviderId) {
+        mutableStateOf<CodexQuotaState?>(null)
+    }
+    LaunchedEffect(showPopover, codexProviderId) {
+        if (!showPopover || codexProviderId == null) return@LaunchedEffect
+        codexQuotaState = CodexQuotaState.Loading
+        codexQuotaState = try {
+            CodexQuotaState.Loaded(CodexQuotaRepository.fetch(codexProviderId))
+        } catch (_: Exception) {
+            CodexQuotaState.Failed
+        }
+    }
     var buttonTopPx by remember { mutableFloatStateOf(0f) }
     var buttonBottomPx by remember { mutableFloatStateOf(0f) }
     var measuredPopupHeightPx by remember { mutableFloatStateOf(0f) }
@@ -117,6 +144,11 @@ internal fun AgentContextUsageButton(
             onCompact = onCompact,
             onDismissRequest = { showPopover = false },
             onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
+            codexQuotaState = if (codexProviderId == null) {
+                null
+            } else {
+                codexQuotaState ?: CodexQuotaState.Loading
+            },
             show = showPopover,
             anchor = popupAnchor,
             anchorContent = indicatorContent,
