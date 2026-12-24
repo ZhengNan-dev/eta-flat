@@ -182,12 +182,11 @@ private val SendButtonVisualSize = ChatInputActionIconSize
 private val SendIconSize = 16.dp
 private val StopIconSize = 10.dp
 
+private val OrchestratorDeepPurple = Color(0xFF6B21A8)
 private val OrchestratorPurple = Color(0xFF7C3AED)
 private val OrchestratorViolet = Color(0xFFA855F7)
 private val OrchestratorPink = Color(0xFFE879F9)
-private val OrchestratorBlue = Color(0xFF2F6BFF)
-private val OrchestratorIndigo = Color(0xFF635BFF)
-private val OrchestratorLavender = Color(0xFFB06CFF)
+private val OrchestratorLavender = Color(0xFFC084FC)
 
 /** 星点：x/y 为容器内比例位置，radiusDp 半径，alpha 基础不透明度，phase 闪烁相位。 */
 private data class OrchestratorStar(
@@ -226,7 +225,7 @@ private val OrchestratorStars = listOf(
 )
 
 /**
- * 双阶段编排开启时的输入框：蓝紫渐变 + 白色星点 + 边框流光。
+ * 双阶段编排开启时的输入框：纯紫渐变 + 白色星点 + 边框流光。
  * 渐变是半透明叠层，叠在原毛玻璃之上，底层模糊仍透得出来，不做成不透明色块；
  * progress 0→1 平滑淡入/淡出（非硬切）；关闭且过渡结束时不启动无限动画、不绘制。
  * 相位只在绘制期读取，星点闪烁/流光不触发输入框重组；绘制复用 Path/Stroke。
@@ -265,13 +264,13 @@ private fun Modifier.orchestratorStarfield(progress: Float, cornerRadiusDp: Floa
                 cornerRadius = CornerRadius(radius, radius),
             ),
         )
-        // 蓝→紫横向渐变 + 星点，裁剪在输入框圆角内，画在内容之下、毛玻璃之上。
+        // 纯紫横向渐变 + 星点，裁剪在输入框圆角内，画在内容之下、毛玻璃之上。
         clipPath(borderPath) {
             drawRect(
                 brush = Brush.horizontalGradient(
                     colors = listOf(
-                        OrchestratorBlue.copy(alpha = 0.62f * progress),
-                        OrchestratorIndigo.copy(alpha = 0.60f * progress),
+                        OrchestratorDeepPurple.copy(alpha = 0.62f * progress),
+                        OrchestratorPurple.copy(alpha = 0.60f * progress),
                         OrchestratorViolet.copy(alpha = 0.58f * progress),
                         OrchestratorLavender.copy(alpha = 0.56f * progress),
                     ),
