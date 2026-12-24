@@ -283,8 +283,10 @@ private fun DrawScope.drawOrchestratorFlowArc(
 ) {
     if (totalLength <= 0f || arcLength <= 0f || maxAlpha <= 0f) return
     val tail = head - arcLength
-    // 每段约 7dp：段内渐变连续，段间首尾同色，肉眼看不出分段。
-    val segments = (arcLength / 7.dp.toPx()).toInt().coerceIn(32, 72)
+    // 每段约 1.5dp 且用平头笔帽、几乎不重叠：旧版 7dp 小段加圆头笔帽
+    // 并重叠 4%，每个圆头都会叠加透明度，看起来一颗一颗的。平头小段
+    // 首尾同色相接，拼出来是一整条连续光弧，没有珠感。
+    val segments = (arcLength / 1.5.dp.toPx()).toInt().coerceIn(64, 240)
     val segmentLength = arcLength / segments
     for (index in 0 until segments) {
         val t0 = index.toFloat() / segments
@@ -308,7 +310,7 @@ private fun DrawScope.drawOrchestratorFlowArc(
             segmentPath = segmentPath,
             head = segmentHead,
             // 相邻小段极轻微重叠，避免段间出现缝隙；渐变连续，重叠不产生块感。
-            segmentLength = segmentLength * 1.04f,
+            segmentLength = segmentLength * 1.02f,
             totalLength = totalLength,
             brush = brush,
             stroke = stroke,
@@ -317,8 +319,8 @@ private fun DrawScope.drawOrchestratorFlowArc(
 }
 
 /**
- * 双阶段编排开启时只在输入框边框上加紫色流光：一条长而柔和的光弧沿边框
- * 周长缓慢绕圈，对侧有一条更淡的呼应弧；细发丝线宽、低饱和紫、两端渐隐，
+ * 双阶段编排开启时只在输入框边框上加紫色流光：两条等长等亮的柔和光弧
+ * 相差半个周长对着分布、沿边框缓慢绕圈；细发丝线宽、低饱和紫、两端渐隐，
  * 不改输入框底色和毛玻璃模糊。progress 控制淡入淡出。
  */
 @Composable
@@ -345,15 +347,16 @@ private fun Modifier.orchestratorBorderFlow(progress: Float, cornerRadiusDp: Flo
     val baseStroke = remember(density) {
         Stroke(width = with(density) { 0.8.dp.toPx() }, cap = StrokeCap.Round)
     }
+    // 流光各层用平头笔帽：圆头小段叠加会形成一颗一颗的珠感。
     val bloomStroke = remember(density) {
         // 柔光宽于边框并向外溢出几 dp；绘制层在容器裁剪之外，不会被切掉。
-        Stroke(width = with(density) { 5.5.dp.toPx() }, cap = StrokeCap.Round)
+        Stroke(width = with(density) { 5.5.dp.toPx() }, cap = StrokeCap.Butt)
     }
     val flowStroke = remember(density) {
-        Stroke(width = with(density) { 1.6.dp.toPx() }, cap = StrokeCap.Round)
+        Stroke(width = with(density) { 1.6.dp.toPx() }, cap = StrokeCap.Butt)
     }
     val highlightStroke = remember(density) {
-        Stroke(width = with(density) { 0.8.dp.toPx() }, cap = StrokeCap.Round)
+        Stroke(width = with(density) { 0.8.dp.toPx() }, cap = StrokeCap.Butt)
     }
     if (progress <= 0.01f) return this
     return this.drawWithContent {
@@ -385,48 +388,42 @@ private fun Modifier.orchestratorBorderFlow(progress: Float, cornerRadiusDp: Flo
         val perimeter = borderMeasure.length
         if (perimeter > 0f) {
             val head = flowPhase * perimeter
-            val arcLength = perimeter * 0.46f
-            // 对侧呼应弧：更短更淡，让整圈有平衡感而不是单点追逐。
-            drawOrchestratorFlowArc(
-                measure = borderMeasure,
-                segmentPath = segmentPath,
-                head = head + perimeter * 0.5f,
-                arcLength = perimeter * 0.30f,
-                totalLength = perimeter,
-                maxAlpha = 0.42f * progress * breathing,
-                stroke = flowStroke,
-            )
-            // 主弧外层柔光：宽而极淡，只负责晕开，不形成粗描边。
-            drawOrchestratorFlowArc(
-                measure = borderMeasure,
-                segmentPath = segmentPath,
-                head = head,
-                arcLength = arcLength,
-                totalLength = perimeter,
-                maxAlpha = 0.30f * progress * breathing,
-                stroke = bloomStroke,
-            )
-            // 主弧本体：细线、低饱和紫沿弧长渐变。
-            drawOrchestratorFlowArc(
-                measure = borderMeasure,
-                segmentPath = segmentPath,
-                head = head,
-                arcLength = arcLength,
-                totalLength = perimeter,
-                maxAlpha = 1.0f * progress * breathing,
-                stroke = flowStroke,
-            )
-            // 内层高光丝：更短更细的近白紫，只在峰值附近隐约可见。
-            drawOrchestratorFlowArc(
-                measure = borderMeasure,
-                segmentPath = segmentPath,
-                head = head,
-                arcLength = arcLength * 0.66f,
-                totalLength = perimeter,
-                maxAlpha = 0.80f * progress * breathing,
-                stroke = highlightStroke,
-                fixedColor = OrchestratorBorderHighlight,
-            )
+            // 两条完全等长、等亮、等宽的光弧，相差半个周长对着分布，
+            // 同方向同速绕圈；不再是一条主弧加一条更短更淡的呼应弧。
+            val arcLength = perimeter * 0.36f
+            for (arcHead in listOf(head, head + perimeter * 0.5f)) {
+                // 外层柔光：宽而极淡，只负责晕开，不形成粗描边。
+                drawOrchestratorFlowArc(
+                    measure = borderMeasure,
+                    segmentPath = segmentPath,
+                    head = arcHead,
+                    arcLength = arcLength,
+                    totalLength = perimeter,
+                    maxAlpha = 0.30f * progress * breathing,
+                    stroke = bloomStroke,
+                )
+                // 光弧本体：细线、低饱和紫沿弧长渐变。
+                drawOrchestratorFlowArc(
+                    measure = borderMeasure,
+                    segmentPath = segmentPath,
+                    head = arcHead,
+                    arcLength = arcLength,
+                    totalLength = perimeter,
+                    maxAlpha = 1.0f * progress * breathing,
+                    stroke = flowStroke,
+                )
+                // 内层高光丝：更细的近白紫，只在峰值附近隐约可见，两条弧一致。
+                drawOrchestratorFlowArc(
+                    measure = borderMeasure,
+                    segmentPath = segmentPath,
+                    head = arcHead,
+                    arcLength = arcLength * 0.66f,
+                    totalLength = perimeter,
+                    maxAlpha = 0.80f * progress * breathing,
+                    stroke = highlightStroke,
+                    fixedColor = OrchestratorBorderHighlight,
+                )
+            }
         }
     }
 }
