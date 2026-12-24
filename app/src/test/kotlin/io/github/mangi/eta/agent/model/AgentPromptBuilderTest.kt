@@ -95,6 +95,7 @@ class AgentPromptBuilderTest {
                 assertTrue(identity.contains("开源第三方 Android 系统级 AI Agent"))
                 assertTrue(identity.contains("Mangi-11 / 蛮吉"))
                 assertTrue(identity.contains("https://github.com/Mangi-11/Eta"))
+                assertTrue(identity.contains("大模型时代真正的 AI 手机体验"))
                 assertTrue(identity.contains("ColorOS、HyperOS"))
                 assertTrue(identity.contains("小布记忆"))
                 assertTrue(identity.contains("原生电源键唤醒"))

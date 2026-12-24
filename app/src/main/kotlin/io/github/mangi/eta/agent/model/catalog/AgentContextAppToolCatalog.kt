@@ -51,7 +51,7 @@ internal object AgentContextAppToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "launch_app",
-                    description = "启动已安装应用，优先 package_name；仅应用名可模糊匹配，多匹配返回候选不启动。ok=true 仅表示请求已提交，launch_status=window_observed 才确认窗口出现；unconfirmed 先 observe_screen，勿重复启动。",
+                    description = "启动一个已安装 Android 应用。优先提供 package_name；只有应用名时允许模糊匹配，匹配多个会返回候选而不会启动。ok=true 表示启动请求已提交；launch_status=window_observed 才表示已在目标画布观察到应用窗口，unconfirmed 时先 observe_screen 确认，不要直接重复启动。",
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(
@@ -77,7 +77,7 @@ internal object AgentContextAppToolCatalog {
                                         .put("default", "auto")
                                         .put(
                                             "description",
-                                            "目标画布：auto 默认（跨应用优先后台虚拟屏）、virtual 后台、main 主屏前台。"
+                                            "启动目标画布：auto（默认，跨应用任务优先在后台虚拟屏执行，不打断用户当前主屏）、virtual（显式在后台虚拟屏启动）、main（显式在物理主屏前台打开）。"
                                         )
                                 )
                         )
@@ -86,7 +86,7 @@ internal object AgentContextAppToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "present_to_user",
-                    description = "把后台虚拟屏应用移交主屏前台供用户查看/验证/付款；仅收银台、二维码、需接管或用户要看时调用。",
+                    description = "将后台虚拟屏中已经准备就绪的应用画面无缝放大并移交到物理主屏前台，供用户直接查看、完成验证或确认付款。仅当任务到达收银台/二维码/需用户接管的页面或用户希望直接查看该应用页面时调用；纯后台查询与操作任务无需调用。",
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(
@@ -105,7 +105,7 @@ internal object AgentContextAppToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "open_uri",
-                    description = "把确定有效的 URI（https/tel/geo/deep link）交外部应用；不用于读网页/交互，勿编造 URI。",
+                    description = "把一个确定有效的 URI 显式交给 Android 外部应用处理，例如 https、tel、geo 或应用 deep link。它不用于读取网页或网页交互。不要编造 URI。",
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(
@@ -124,7 +124,7 @@ internal object AgentContextAppToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "observe_screen",
-                    description = "取得操作权并观察屏幕（占用时 Runtime 等待），默认返回前台应用、尺寸、observation_id 与 UI 节点，不附截图。节点动作须带同次 observation_id；树截断但语义有效时先把 max_nodes 提到 120。",
+                    description = "取得手机操作权并观察当前屏幕；其他会话占用时由 Runtime 等待。默认只返回前台应用、屏幕尺寸、observation_id 与可见 UI 节点，不附截图。节点为空、目标无法唯一识别、界面以 Canvas/地图/图片/二维码等视觉内容为主，或任务依赖颜色、图像、空间布局时，显式设置 include_screenshot=true；补截图时保持 include_ui_tree=true，以同一次新观察刷新节点和 observation_id，禁止把新截图与旧节点混用。节点动作必须原样携带同一次观察的 observation_id；树被截断但节点语义仍有效时，优先把 max_nodes 提高到 120 后重试。手机操作阶段完成后调用 release_gui，让其他会话继续；释放或用户接管后必须重新观察才能操作。",
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(
@@ -159,7 +159,7 @@ internal object AgentContextAppToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "release_gui",
-                    description = "结束手机操作阶段并释放操作权；释放后旧观察/节点/坐标失效，再操作先 observe_screen。未持有时调用也成功。",
+                    description = "结束当前手机操作阶段并释放操作权，让其他会话使用手机。纯思考、网页、Shell 或文件工作不需要继续占用手机。释放后旧观察、节点与坐标全部失效；再次操作前先 observe_screen。没有持有操作权时调用也会成功。",
                     parameters = JSONObject()
                         .put("type", "object")
                         .put("properties", JSONObject())
