@@ -101,6 +101,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -124,7 +125,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.data.model.ChatBackgroundType
@@ -178,12 +182,19 @@ import io.github.mangi.eta.ui.components.label
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
-private val OrchestratorBorderPurple = Color(0xFF7C3AED)
-private val OrchestratorBorderViolet = Color(0xFFA855F7)
-private val OrchestratorBorderLavender = Color(0xFFC084FC)
-private val OrchestratorBorderHighlight = Color(0xFFE9D5FF)
+// 低饱和紫色系：避免荧光紫的廉价感，靠明度层次而不是饱和度出质感。
+private val OrchestratorBorderDeep = Color(0xFF6E56CF)
+private val OrchestratorBorderMid = Color(0xFF9A7BDB)
+private val OrchestratorBorderSoft = Color(0xFFC4A8F2)
+private val OrchestratorBorderHighlight = Color(0xFFEDE6FF)
 
-/** 沿边框周长截取一段以 head 为前端的弧线，跨越路径起点时分两段补齐。 */
+/** 流光弧线的一小段：颜色与透明度沿弧长预先算好，绘制期零分配。 */
+private class OrchestratorFlowSlice(val color: Color, val alpha: Float)
+
+/**
+ * 沿边框周长截取一段以 head 为前端的弧线，跨越路径起点时分两段补齐。
+ * head 允许超出 [0, totalLength]，内部取模归一化。
+ */
 private fun DrawScope.drawOrchestratorBorderSegment(
     measure: PathMeasure,
     segmentPath: Path,
@@ -194,20 +205,56 @@ private fun DrawScope.drawOrchestratorBorderSegment(
     stroke: Stroke,
 ) {
     if (totalLength <= 0f || segmentLength <= 0f) return
-    val start = head - segmentLength
+    var normalizedHead = head % totalLength
+    if (normalizedHead < 0f) normalizedHead += totalLength
+    val start = normalizedHead - segmentLength
     segmentPath.rewind()
     if (start >= 0f) {
-        measure.getSegment(start, head, segmentPath, true)
+        measure.getSegment(start, normalizedHead, segmentPath, true)
     } else {
         measure.getSegment(totalLength + start, totalLength, segmentPath, true)
-        measure.getSegment(0f, head, segmentPath, false)
+        measure.getSegment(0f, normalizedHead, segmentPath, false)
     }
     drawPath(path = segmentPath, color = color, style = stroke)
 }
 
 /**
- * 双阶段编排开启时只在输入框边框上加紫色流光：一段高光沿边框周长绕圈流动，
- * 不是从左到右横扫；不改输入框底色、渐变和毛玻璃模糊。progress 控制淡入淡出。
+ * 画一条柔和渐隐的流光弧：把弧切成许多小段，每段透明度按钟形曲线变化，
+ * 两端自然消失、峰值偏向前端，没有硬边和亮点头，像光在玻璃边缘里流动。
+ */
+private fun DrawScope.drawOrchestratorFlowArc(
+    measure: PathMeasure,
+    segmentPath: Path,
+    slices: List<OrchestratorFlowSlice>,
+    head: Float,
+    arcLength: Float,
+    totalLength: Float,
+    maxAlpha: Float,
+    stroke: Stroke,
+    fixedColor: Color? = null,
+) {
+    if (totalLength <= 0f || arcLength <= 0f || maxAlpha <= 0f) return
+    val sliceLength = arcLength / slices.size
+    slices.forEachIndexed { index, slice ->
+        val alpha = slice.alpha * maxAlpha
+        if (alpha <= 0.004f) return@forEachIndexed
+        drawOrchestratorBorderSegment(
+            measure = measure,
+            segmentPath = segmentPath,
+            head = head - arcLength + sliceLength * (index + 1) + sliceLength * 0.4f,
+            // 相邻小段重叠绘制，避免段与段之间出现缝隙。
+            segmentLength = sliceLength * 1.8f,
+            totalLength = totalLength,
+            color = (fixedColor ?: slice.color).copy(alpha = alpha),
+            stroke = stroke,
+        )
+    }
+}
+
+/**
+ * 双阶段编排开启时只在输入框边框上加紫色流光：一条长而柔和的光弧沿边框
+ * 周长缓慢绕圈，对侧有一条更淡的呼应弧；细发丝线宽、低饱和紫、两端渐隐，
+ * 不改输入框底色和毛玻璃模糊。progress 控制淡入淡出。
  */
 @Composable
 private fun Modifier.orchestratorBorderFlow(progress: Float, cornerRadiusDp: Float): Modifier {
@@ -217,7 +264,8 @@ private fun Modifier.orchestratorBorderFlow(progress: Float, cornerRadiusDp: Flo
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3200, easing = LinearEasing),
+                // 慢速绕圈：高级感来自克制，太快就像跑马灯。
+                animation = tween(durationMillis = 7200, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "orchestrator_border_flow_phase",
@@ -228,23 +276,43 @@ private fun Modifier.orchestratorBorderFlow(progress: Float, cornerRadiusDp: Flo
     val borderPath = remember { Path() }
     val segmentPath = remember { Path() }
     val borderMeasure = remember { PathMeasure() }
+    // 预计算每小段的颜色与透明度：透明度峰值在弧长约 68% 处，
+    // 前端收得快、尾部拖得长，两端都平滑归零。
+    val flowSlices = remember {
+        List(44) { index ->
+            val t = (index + 0.5f) / 44f
+            val envelope = if (t < 0.68f) {
+                sin(t / 0.68f * (PI / 2).toFloat())
+            } else {
+                cos((t - 0.68f) / 0.32f * (PI / 2).toFloat())
+            }
+            val color = if (t < 0.62f) {
+                lerpColor(OrchestratorBorderDeep, OrchestratorBorderMid, t / 0.62f)
+            } else {
+                lerpColor(OrchestratorBorderMid, OrchestratorBorderSoft, (t - 0.62f) / 0.38f)
+            }
+            OrchestratorFlowSlice(color = color, alpha = envelope * envelope)
+        }
+    }
     val density = LocalDensity.current
     val baseStroke = remember(density) {
-        Stroke(width = with(density) { 1.2.dp.toPx() }, cap = StrokeCap.Round)
+        Stroke(width = with(density) { 0.8.dp.toPx() }, cap = StrokeCap.Round)
     }
-    val glowStroke = remember(density) {
-        Stroke(width = with(density) { 6.dp.toPx() }, cap = StrokeCap.Round)
+    val bloomStroke = remember(density) {
+        Stroke(width = with(density) { 3.5.dp.toPx() }, cap = StrokeCap.Round)
     }
     val flowStroke = remember(density) {
-        Stroke(width = with(density) { 2.8.dp.toPx() }, cap = StrokeCap.Round)
+        Stroke(width = with(density) { 1.35.dp.toPx() }, cap = StrokeCap.Round)
     }
-    val coreStroke = remember(density) {
-        Stroke(width = with(density) { 1.5.dp.toPx() }, cap = StrokeCap.Round)
+    val highlightStroke = remember(density) {
+        Stroke(width = with(density) { 0.65.dp.toPx() }, cap = StrokeCap.Round)
     }
     if (progress <= 0.01f) return this
     return this.drawWithContent {
         drawContent()
         val flowPhase = flowPhaseState?.value ?: 0f
+        // 极轻微的呼吸感，避免机械匀速的电子感。
+        val breathing = 0.92f + 0.08f * sin(flowPhase * 4f * PI.toFloat())
         val inset = 1.5.dp.toPx()
         val radius = cornerRadiusDp.dp.toPx()
             .coerceAtMost((size.minDimension / 2f - inset).coerceAtLeast(0f))
@@ -258,55 +326,61 @@ private fun Modifier.orchestratorBorderFlow(progress: Float, cornerRadiusDp: Flo
                 cornerRadius = CornerRadius(radius, radius),
             ),
         )
-        // 淡紫底边勾勒整圈轮廓，随编排开关淡入淡出。
+        // 极淡的发丝底边勾勒整圈轮廓，随编排开关淡入淡出。
         drawPath(
             path = borderPath,
-            color = OrchestratorBorderLavender.copy(alpha = 0.65f * progress),
+            color = OrchestratorBorderSoft.copy(alpha = 0.28f * progress),
             style = baseStroke,
         )
-        // 紫色流光沿边框周长绕圈：外层光晕最长最淡，中层紫色，内层浅紫亮芯最短。
         borderMeasure.setPath(borderPath, true)
         val perimeter = borderMeasure.length
         if (perimeter > 0f) {
             val head = flowPhase * perimeter
-            val cometLength = perimeter * 0.26f
-            drawOrchestratorBorderSegment(
+            val arcLength = perimeter * 0.46f
+            // 对侧呼应弧：更短更淡，让整圈有平衡感而不是单点追逐。
+            drawOrchestratorFlowArc(
                 measure = borderMeasure,
                 segmentPath = segmentPath,
-                head = head,
-                segmentLength = cometLength,
+                slices = flowSlices,
+                head = head + perimeter * 0.5f,
+                arcLength = perimeter * 0.30f,
                 totalLength = perimeter,
-                color = OrchestratorBorderViolet.copy(alpha = 0.35f * progress),
-                stroke = glowStroke,
-            )
-            drawOrchestratorBorderSegment(
-                measure = borderMeasure,
-                segmentPath = segmentPath,
-                head = head,
-                segmentLength = cometLength * 0.85f,
-                totalLength = perimeter,
-                color = OrchestratorBorderPurple.copy(alpha = 0.95f * progress),
+                maxAlpha = 0.20f * progress * breathing,
                 stroke = flowStroke,
             )
-            drawOrchestratorBorderSegment(
+            // 主弧外层柔光：宽而极淡，只负责晕开，不形成粗描边。
+            drawOrchestratorFlowArc(
                 measure = borderMeasure,
                 segmentPath = segmentPath,
+                slices = flowSlices,
                 head = head,
-                segmentLength = cometLength * 0.55f,
+                arcLength = arcLength,
                 totalLength = perimeter,
-                color = OrchestratorBorderHighlight.copy(alpha = 0.98f * progress),
-                stroke = coreStroke,
+                maxAlpha = 0.12f * progress * breathing,
+                stroke = bloomStroke,
             )
-            val headPosition = borderMeasure.getPosition(head)
-            drawCircle(
-                color = OrchestratorBorderViolet.copy(alpha = 0.45f * progress),
-                radius = 4.5.dp.toPx(),
-                center = headPosition,
+            // 主弧本体：细线、低饱和紫沿弧长渐变。
+            drawOrchestratorFlowArc(
+                measure = borderMeasure,
+                segmentPath = segmentPath,
+                slices = flowSlices,
+                head = head,
+                arcLength = arcLength,
+                totalLength = perimeter,
+                maxAlpha = 0.85f * progress * breathing,
+                stroke = flowStroke,
             )
-            drawCircle(
-                color = OrchestratorBorderHighlight.copy(alpha = progress),
-                radius = 2.dp.toPx(),
-                center = headPosition,
+            // 内层高光丝：更短更细的近白紫，只在峰值附近隐约可见。
+            drawOrchestratorFlowArc(
+                measure = borderMeasure,
+                segmentPath = segmentPath,
+                slices = flowSlices,
+                head = head,
+                arcLength = arcLength * 0.66f,
+                totalLength = perimeter,
+                maxAlpha = 0.50f * progress * breathing,
+                stroke = highlightStroke,
+                fixedColor = OrchestratorBorderHighlight,
             )
         }
     }
