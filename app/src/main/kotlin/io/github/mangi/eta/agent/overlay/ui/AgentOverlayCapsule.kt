@@ -34,12 +34,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +62,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -83,6 +87,8 @@ import io.github.mangi.eta.agent.overlay.OverlayAnchor
 import io.github.mangi.eta.agent.overlay.OverlayDockEdge
 import io.github.mangi.eta.agent.overlay.OverlayRect
 import io.github.mangi.eta.agent.overlay.localizedText
+import io.github.mangi.eta.agent.voice.asr.SpeechInputController
+import io.github.mangi.eta.agent.voice.asr.SpeechInputState
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplaySnapshot
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -97,6 +103,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.ui.graphics.vector.ImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -139,6 +146,29 @@ internal fun AgentOverlayCapsule(
         animationSpec = tween(durationMillis = 240, easing = SmoothOutEasing),
         label = "overlay_entrance",
     )
+
+    // 悬浮胶囊语音下令：复用现有语音链路，停顿自动结束并作为补充指令提交，不打开主界面。
+    val appContext = LocalContext.current.applicationContext
+    val voiceScope = rememberCoroutineScope()
+    val latestOnSupplement by rememberUpdatedState(onSupplement)
+    val latestOnCollapse by rememberUpdatedState(onCollapse)
+    val voiceController = remember {
+        SpeechInputController(
+            context = appContext,
+            scope = voiceScope,
+            automaticEndpoint = true,
+            onResult = { text ->
+                if (text.isNotBlank()) {
+                    latestOnSupplement(text)
+                    latestOnCollapse()
+                }
+            },
+        )
+    }
+    DisposableEffect(voiceController) {
+        onDispose { voiceController.cancel() }
+    }
+    val voiceState by voiceController.state.collectAsState()
 
     var supplementMode by remember { mutableStateOf(false) }
     val supplementText = remember { TextFieldState() }
@@ -354,6 +384,10 @@ internal fun AgentOverlayCapsule(
                         isDockedAtSide = isDockedAtSide,
                         supplementMode = supplementMode,
                         supplementText = supplementText,
+                        voiceState = voiceState,
+                        onVoiceToggle = {
+                            if (voiceState.active) voiceController.finish() else voiceController.start()
+                        },
                         virtualDisplay = virtualDisplay,
                         onHeaderClick = {
                             if (supplementMode) {
@@ -611,6 +645,8 @@ private fun ExpandedStagePanel(
     isDockedAtSide: Boolean,
     supplementMode: Boolean,
     supplementText: TextFieldState,
+    voiceState: SpeechInputState,
+    onVoiceToggle: () -> Unit,
     virtualDisplay: VirtualDisplaySnapshot,
     onHeaderClick: () -> Unit,
     onEnterSupplement: () -> Unit,
@@ -645,6 +681,33 @@ private fun ExpandedStagePanel(
                 StatusTextHeadline(statusText = statusText)
                 ThoughtLine(thought = state.thought.takeIf { state.phase == AgentOverlayPhase.RUNNING }.orEmpty())
             }
+            Spacer(Modifier.width(8.dp))
+            CapsuleAction(
+                icon = Icons.Rounded.Mic,
+                label = stringResource(R.string.overlay_voice_command),
+                tint = if (voiceState.active) {
+                    MiuixTheme.colorScheme.primary
+                } else {
+                    MiuixTheme.colorScheme.onSurface
+                },
+                onClick = onVoiceToggle,
+            )
+        }
+
+        if (voiceState.active || voiceState.error != null) {
+            Text(
+                text = voiceState.error
+                    ?: voiceState.preview.ifBlank { voiceState.progress },
+                color = if (voiceState.error != null) {
+                    MiuixTheme.colorScheme.error
+                } else {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                },
+                fontSize = 12.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
+            )
         }
 
         Column(

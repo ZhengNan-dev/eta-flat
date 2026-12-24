@@ -289,6 +289,7 @@
   <string name="voice_listening">聆听中...</string>
   <string name="voice_tap_to_speak">点击说话</string>
   <string name="overlay_supplement">补充</string>
+  <string name="overlay_voice_command">语音下令</string>
   <string name="overlay_capsule_toggle">%1$s，点击展开控制</string>
   <string name="overlay_supplement_hint">补充指令，Eta 会继续当前任务</string>
   <string name="overlay_send">发送</string>
