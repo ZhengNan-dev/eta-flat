@@ -50,36 +50,56 @@ internal object CloudResolveTools {
      * 社区实测关掉后 3MB/s → 40MB/s 级别（YunGet SettingsRepository 同款注释）。
      * 这里对齐 YunGet 应用侧默认：关自适应、关慢启动、强制分片走 HTTP/1.1
      * （h2 多路复用单 TCP 会把多连接塌缩成单连接速度）、连接预热开。
-     * 单任务连接上限抬到 32，具体每平台连接数在 downloadBody 按 YunGet
-     * 安全并发表收窄（百度严格限速只给 4，见 connectionsFor）。
+     *
+     * 极致档（用户要求速度拉满）：YunGet 本体有原生引擎可开 512 连接，
+     * JVM 内核上限 256，这里单任务上限抬到 128，具体每平台连接数见
+     * connectionsFor（高于 YunGet 安全并发表，靠背压在 429/503 时自动减半兜底）。
+     * 其余旋钮一并拉满：预热并行 4→16 起步即满速；每连接预分块 4→8
+     * 增强慢连接工作窃取；分片下限 256KB→1MB、单块上限 16MB→32MB
+     * 减少请求往返；读缓冲单连接 1MB→2MB、总预算 32MB→64MB；
+     * 进度上报 200ms→500ms 降低回调与通知开销；停滞回收 30s→20s
+     * 更快掐掉半死连接换节点；重试 3→5。
      */
     private val turboClient by lazy {
         TurboClient(
             TurboConfig(
-                maxConnectionsPerTask = 32,
+                maxConnectionsPerTask = 128,
                 maxConcurrentTasks = 1,
-                maxRetries = 3,
+                maxRetries = 5,
                 dynamicSegmentation = true,
-                segmentsPerConnection = 4,
+                tailAssist = true,
+                segmentsPerConnection = 8,
+                minSegmentSize = 1024L * 1024,
+                blockSize = 32L * 1024 * 1024,
                 forceHttp1 = true,
                 httpVersionPolicy = HttpVersionPolicy.AUTO,
                 warmUpConnections = true,
+                warmUpMaxParallel = 16,
                 slowStart = false,
                 adaptiveConcurrency = false,
                 backpressureConsecutiveFailures = 3,
+                ioBufferSize = 2 * 1024 * 1024,
+                ioBufferTotalBudgetBytes = 64 * 1024 * 1024,
+                progressIntervalMs = 500,
+                stallTimeoutMs = 20_000,
+                skipProbeWhenSizeKnown = true,
+                maxIdleConnections = 512,
             ),
         )
     }
 
     /**
-     * 每平台连接数（对齐 YunGet ProviderDownloadPolicy 安全并发表）：
-     * 百度是严格限速来源，16 连接会触发整任务限速到百 KB/s 级，
-     * YunGet 默认只给 4 连接反而快；夸克/123 安全上限 32；抖音直链 16。
+     * 每平台连接数（极致档，高于 YunGet ProviderDownloadPolicy 安全并发表）：
+     * 百度安全值 4，但 locatedownload 返回多条不同 CDN 直链作镜像分流，
+     * 16 连接摊到最多 8 台 CDN、每台约 2 连接，不再是单 host 硬打；
+     * 夸克/123 安全值 32，这里翻倍到 64；抖音直链 16→32。
+     * 若某平台 CDN 对高并发回 429/503，背压（连续失败 3）会自动减半并发，
+     * 不会像早期 16 连接单 CDN 那样被整任务限速到百 KB/s 级。
      */
     private fun connectionsFor(platform: String): Int = when (platform) {
-        "baidu" -> 4
-        "quark", "pan123" -> 32
-        else -> 16
+        "baidu" -> 16
+        "quark", "pan123" -> 64
+        else -> 32
     }
 
     /**

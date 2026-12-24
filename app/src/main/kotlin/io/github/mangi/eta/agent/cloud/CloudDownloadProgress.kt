@@ -55,6 +55,10 @@ internal object CloudDownloadProgress {
         notify(context, state)
     }
 
+    /** 上次发系统通知的时间；进度通知节流到 1 秒一次，避免高频 notify 抢 CPU 拖下载。 */
+    @Volatile
+    private var lastNotifyAtMs: Long = 0L
+
     fun update(context: Context, downloadedBytes: Long, totalBytes: Long, speedBytesPerSecond: Long) {
         val current = _state.value ?: return
         val state = current.copy(
@@ -63,7 +67,13 @@ internal object CloudDownloadProgress {
             speedBytesPerSecond = speedBytesPerSecond,
         )
         _state.value = state
-        notify(context, state)
+        // 应用内悬浮卡走 StateFlow 实时更新；系统通知 1 秒一次足够，
+        // 高速下载时每 500ms 构建并发送通知是纯开销。
+        val now = System.currentTimeMillis()
+        if (now - lastNotifyAtMs >= 1_000L) {
+            lastNotifyAtMs = now
+            notify(context, state)
+        }
     }
 
     fun finish(context: Context, downloadedBytes: Long) {
