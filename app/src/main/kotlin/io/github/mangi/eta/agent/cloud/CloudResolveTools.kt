@@ -6,6 +6,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import dev.turbodl.core.DownloadRequest
 import dev.turbodl.core.HttpVersionPolicy
+import dev.turbodl.core.TaskState
 import dev.turbodl.core.TurboClient
 import dev.turbodl.core.TurboConfig
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
@@ -16,9 +17,14 @@ import java.security.MessageDigest
 import java.util.Calendar
 import java.util.TimeZone
 import java.util.concurrent.ThreadLocalRandom
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.CRC32
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -74,6 +80,30 @@ internal object CloudResolveTools {
         "baidu" -> 4
         "quark", "pan123" -> 32
         else -> 16
+    }
+
+    /**
+     * 当前活跃的 TurboDL 任务 id。下载在工具线程同步等待，正常情况下同一时刻
+     * 只会有一个；若上一个任务被用户中断而工具线程被放弃，TurboDL 任务本身
+     * 还在引擎里跑（占唯一任务槽、占同一 stableKey 分片租约、写同一目标文件），
+     * 新下载提交进去只会排队/撞租约，进度卡永远停在 0%。新下载开始前先把
+     * 这种孤儿任务取消并等它收尾，再提交自己的。
+     */
+    @Volatile
+    private var activeTurboTaskId: Long? = null
+
+    private fun cancelOrphanTurboTask() {
+        val previous = activeTurboTaskId ?: return
+        val state = turboClient.progress.value[previous]?.state
+        if (state == TaskState.COMPLETED || state == TaskState.FAILED || state == TaskState.CANCELED) {
+            if (activeTurboTaskId == previous) activeTurboTaskId = null
+            return
+        }
+        turboClient.cancel(previous)
+        runBlocking {
+            withTimeoutOrNull(10_000) { turboClient.awaitSettled(previous) }
+        }
+        if (activeTurboTaskId == previous) activeTurboTaskId = null
     }
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
@@ -1089,6 +1119,8 @@ internal object CloudResolveTools {
         // TurboDL 内核需要真实文件做分片/续传：先下到缓存目录，完成后落 MediaStore。
         val tempDir = File(context.cacheDir, "cloud-downloads").apply { mkdirs() }
         val destination = File(tempDir, filename)
+        // 上一个被中断任务留下的孤儿下载先取消，否则新任务排队/撞租约停在 0%。
+        cancelOrphanTurboTask()
         val taskId = turboClient.submit(
             DownloadRequest(
                 url = link.url,
@@ -1100,33 +1132,81 @@ internal object CloudResolveTools {
                 // 稳定键使同一文件重试/换链（如夸克 412 换游客链路）能复用已下分片续传。
                 stableKey = "eta-$platform-${filename.hashCode()}-${link.size}",
             ),
+            // 分片目录放应用专属缓存（与 YunGet chunkWorkDir 一致），不用系统 tmpdir，
+            // 避免 tmpdir 被清理/受限时分片写不进去、任务在 0% 空转重试。
+            File(context.cacheDir, "turbodl_chunks").apply { mkdirs() },
         )
-        val result = runBlocking {
-            val progressJob = launch {
-                turboClient.progress.collect { byId ->
-                    byId[taskId]?.let { progress ->
-                        CloudDownloadProgress.update(
-                            context,
-                            progress.downloadedBytes,
-                            progress.totalBytes.takeIf { it > 0 } ?: link.size,
-                            progress.speedBytesPerSec,
-                        )
+        activeTurboTaskId = taskId
+        val stalled = AtomicBoolean(false)
+        val result = try {
+            runBlocking {
+                val lastBytes = AtomicLong(0)
+                val lastProgressAt = AtomicLong(System.currentTimeMillis())
+                // 任务状态序号（-1=未知）；合并分片阶段字节数不再增长，不能误判停滞。
+                val lastStateOrdinal = AtomicLong(-1)
+                val progressJob = launch {
+                    turboClient.progress.collect { byId ->
+                        byId[taskId]?.let { progress ->
+                            lastStateOrdinal.set(progress.state.ordinal.toLong())
+                            if (progress.downloadedBytes > lastBytes.get()) {
+                                lastBytes.set(progress.downloadedBytes)
+                                lastProgressAt.set(System.currentTimeMillis())
+                            }
+                            CloudDownloadProgress.update(
+                                context,
+                                progress.downloadedBytes,
+                                progress.totalBytes.takeIf { it > 0 } ?: link.size,
+                                progress.speedBytesPerSec,
+                            )
+                        }
                     }
                 }
+                // 停滞看门狗：30 秒没有任何字节进展（CDN 拒 Range、多连接被打挂、
+                // 探测/重试空转都会表现为进度卡死 0%），取消 TurboDL 任务，
+                // 改走单连接直下兜底，不让用户对着 0% 干等。
+                val watchdogJob = launch {
+                    while (true) {
+                        delay(1_000)
+                        if (lastStateOrdinal.get() != TaskState.MERGING.ordinal.toLong() &&
+                            System.currentTimeMillis() - lastProgressAt.get() > 30_000
+                        ) {
+                            stalled.set(true)
+                            turboClient.cancel(taskId)
+                            break
+                        }
+                    }
+                }
+                try {
+                    turboClient.await(taskId)
+                } finally {
+                    progressJob.cancel()
+                    watchdogJob.cancel()
+                    // 等分片清理收尾，避免紧接着的重试与旧任务抢同一分片目录。
+                    runCatching { withTimeoutOrNull(10_000) { turboClient.awaitSettled(taskId) } }
+                }
             }
-            try {
-                turboClient.await(taskId)
-            } finally {
-                progressJob.cancel()
-                // 等分片清理收尾，避免紧接着的重试与旧任务抢同一分片目录。
-                runCatching { turboClient.awaitSettled(taskId) }
+        } catch (cancelled: CancellationException) {
+            // 工具线程被中断（用户停止任务）：把 TurboDL 任务一并取消，
+            // 不留孤儿占槽；停滞看门狗触发的取消走下面兜底，不在这里抛。
+            if (!stalled.get()) {
+                turboClient.cancel(taskId)
+                throw cancelled
             }
+            Result.failure(cancelled)
+        } finally {
+            if (activeTurboTaskId == taskId) activeTurboTaskId = null
         }
         result.exceptionOrNull()?.let { failure ->
             val reason = turboClient.progress.value[taskId]?.error
                 ?: failure.message
                 ?: "下载失败"
-            throw IllegalStateException(reason)
+            // HTTP 412 是夸克令牌问题，交给上层换游客链路重试，兜底直下也一样会被拒。
+            if (reason.contains("412") && !stalled.get()) {
+                throw IllegalStateException(reason)
+            }
+            // 停滞或 TurboDL 失败：单连接直下兜底一次（带同样请求头）。
+            // 兜底再失败才把真实错误抛给上层（含 HTTP 状态码）。
+            downloadSingleConnection(context, link, destination)
         }
         val written = destination.length()
         val values = ContentValues().apply {
@@ -1173,6 +1253,49 @@ internal object CloudResolveTools {
                 .put("hint", "下载的是视频：回复时必须原样输出 video_card 代码块，让用户在卡片里直接播放，不要只报文件路径")
         }
         return resultJson.toString()
+    }
+
+    /**
+     * 单连接直下兜底：TurboDL 停滞/失败时用同一套请求头整文件流式下载，
+     * 进度实时上报。HTTP 非 2xx 直接抛带状态码的错误（夸克 412 靠它触发
+     * 上层换游客链路重试）。
+     */
+    private fun downloadSingleConnection(context: Context, link: DirectLink, destination: File) {
+        val requestBuilder = Request.Builder().url(link.url).get()
+        link.headers.forEach { (name, value) -> requestBuilder.header(name, value) }
+        client.newCall(requestBuilder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IllegalStateException("下载失败 HTTP ${response.code}")
+            }
+            val body = response.body ?: throw IllegalStateException("下载失败：响应为空")
+            val total = link.size.takeIf { it > 0 } ?: body.contentLength()
+            var written = 0L
+            var lastReportAt = System.currentTimeMillis()
+            var lastReportBytes = 0L
+            destination.outputStream().use { out ->
+                body.byteStream().use { input ->
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        out.write(buffer, 0, read)
+                        written += read
+                        val now = System.currentTimeMillis()
+                        if (now - lastReportAt >= 200) {
+                            val speed = (written - lastReportBytes) * 1000 / (now - lastReportAt)
+                            CloudDownloadProgress.update(context, written, total, speed)
+                            lastReportAt = now
+                            lastReportBytes = written
+                        }
+                    }
+                }
+            }
+            if (written <= 0L) throw IllegalStateException("下载失败：文件为空")
+            if (link.size > 0 && written != link.size) {
+                throw IllegalStateException("下载不完整：已下 $written / ${link.size} 字节")
+            }
+            CloudDownloadProgress.update(context, written, total, 0)
+        }
     }
 
     private fun isVideoFilename(filename: String): Boolean =
