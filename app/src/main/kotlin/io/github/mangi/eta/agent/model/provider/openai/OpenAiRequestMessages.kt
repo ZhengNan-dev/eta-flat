@@ -91,6 +91,12 @@ internal object OpenAiRequestMessages {
                                     .put("type", "image_url")
                                     .put("image_url", JSONObject().put("url", part.reference)),
                             )
+                        is AgentUserContentPart.Video ->
+                            parts.put(
+                                JSONObject()
+                                    .put("type", "video_url")
+                                    .put("video_url", JSONObject().put("url", part.reference)),
+                            )
                     }
                 }
             }

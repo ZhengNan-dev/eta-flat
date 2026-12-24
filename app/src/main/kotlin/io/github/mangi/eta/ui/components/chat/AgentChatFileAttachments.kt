@@ -278,11 +278,11 @@ internal fun AgentAttachmentPickerButton(
             0 -> {
                 val launched = runCatching {
                     photoPicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
                     )
                 }.isSuccess
                 if (!launched) {
-                    runCatching { documentImagePicker.launch(arrayOf("image/*")) }
+                    runCatching { documentImagePicker.launch(arrayOf("image/*", "video/*")) }
                 }
             }
             1 -> filePicker.launch(arrayOf("*/*"))
@@ -515,7 +515,7 @@ internal fun AgentAttachmentPickerButton(
             onCancel = { showPhotoPickerFallbackDialog = false },
             onConfirm = {
                 showPhotoPickerFallbackDialog = false
-                runCatching { documentImagePicker.launch(arrayOf("image/*")) }
+                runCatching { documentImagePicker.launch(arrayOf("image/*", "video/*")) }
             },
         )
     }

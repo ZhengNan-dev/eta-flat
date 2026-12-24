@@ -178,6 +178,10 @@ internal object ResponsesRequestBuilder {
                         if (part.reference.isNotBlank()) {
                             content.put(JSONObject().put("type", "input_image").put("image_url", part.reference))
                         }
+                    is AgentUserContentPart.Video ->
+                        if (part.reference.isNotBlank()) {
+                            content.put(JSONObject().put("type", "input_video").put("video_url", part.reference))
+                        }
                 }
             }
         }

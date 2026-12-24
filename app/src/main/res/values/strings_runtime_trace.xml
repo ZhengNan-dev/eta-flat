@@ -790,6 +790,7 @@
     <string name="runtime_err_image_cache_create">Unable to create image transfer cache</string>
     <string name="runtime_err_image_remote_url_long">Remote image URL is too long</string>
     <string name="runtime_err_image_single_too_large">A single image cannot exceed %1$d MiB</string>
+    <string name="runtime_err_video_single_too_large">A single video cannot exceed %1$d MiB</string>
     <string name="runtime_err_image_empty">Image content is empty</string>
     <string name="runtime_err_image_total_too_large">Total image size cannot exceed %1$d MiB</string>
     <string name="runtime_err_image_read_outgoing">Unable to read the image to send</string>

@@ -313,6 +313,14 @@ internal object AnthropicMessagesRequest {
                         convertImageReference(part.reference)?.let {
                             add(PendingBlock(it, isTransient = isTransient))
                         }
+                    is AgentUserContentPart.Video ->
+                        add(
+                            PendingBlock(
+                                JSONObject().put("type", "text")
+                                    .put("text", "[当前 Anthropic 协议不支持视频输入，视频附件已省略]"),
+                                isTransient = isTransient,
+                            ),
+                        )
                 }
             }
         }

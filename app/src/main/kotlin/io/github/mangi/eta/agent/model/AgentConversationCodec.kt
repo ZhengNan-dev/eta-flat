@@ -17,6 +17,7 @@ import org.json.JSONTokener
  */
 internal object AgentConversationCodec {
     const val IMAGE_OMITTED_TEXT = "[图片观察已在当前回合使用，未写入持久会话]"
+    const val VIDEO_OMITTED_TEXT = "[视频附件已在当前回合使用，未写入持久会话]"
     const val SENSITIVE_TOOL_OMITTED_TEXT =
         "[敏感工具参数与原始结果仅供当前回合使用，未写入持久会话]"
 
@@ -123,16 +124,21 @@ internal object AgentConversationCodec {
                 } else {
                     val contentArray = JSONArray()
                     var omittedImage = false
+                    var omittedVideo = false
                     message.parts.forEach { part ->
                         when (part) {
                             is AgentUserContentPart.Text -> contentArray.put(
                                 JSONObject().put("type", "text").put("text", part.text),
                             )
                             is AgentUserContentPart.Image -> omittedImage = true
+                            is AgentUserContentPart.Video -> omittedVideo = true
                         }
                     }
                     if (omittedImage) {
                         contentArray.put(JSONObject().put("type", "text").put("text", IMAGE_OMITTED_TEXT))
+                    }
+                    if (omittedVideo) {
+                        contentArray.put(JSONObject().put("type", "text").put("text", VIDEO_OMITTED_TEXT))
                     }
                     AgentModelClient.ConversationMessage(
                         role = "user",
@@ -320,6 +326,13 @@ internal object AgentConversationCodec {
                             add(AgentUserContentPart.Image(reference = url))
                         }
                     }
+                    "video_url", "input_video" -> {
+                        val url = item.optJSONObject("video_url")?.optString("url")
+                            ?: item.optString("video_url")
+                        if (url.isNotBlank() && !url.startsWith("data:video/", ignoreCase = true)) {
+                            add(AgentUserContentPart.Video(reference = url))
+                        }
+                    }
                 }
             }
         }
@@ -403,7 +416,7 @@ internal object AgentConversationCodec {
         var omittedImage = false
         for (index in 0 until source.length()) {
             val item = source.optJSONObject(index) ?: continue
-            if (item.optString("type") in setOf("image_url", "input_image", "image") || item.has("source")) {
+            if (item.optString("type") in setOf("image_url", "input_image", "image", "video_url", "input_video", "video") || item.has("source")) {
                 omittedImage = true
                 continue
             }
@@ -418,7 +431,7 @@ internal object AgentConversationCodec {
     private fun sanitizeContentObject(source: JSONObject): JSONObject =
         JSONObject().also { target ->
             for (key in source.keys()) {
-                if (key == "image_url" || key == "source") continue
+                if (key == "image_url" || key == "video_url" || key == "source") continue
                 target.put(key, if (key == "text") source.optString("text") else source.get(key))
             }
         }

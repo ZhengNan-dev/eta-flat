@@ -193,15 +193,27 @@ internal sealed interface AgentMessage {
             val parts = buildList {
                 add(AgentUserContentPart.Text(text))
                 images.forEach { image ->
-                    require(isProviderImageReference(image.reference)) {
-                        "模型图片尚未在 Agent Runtime 中物化"
+                    if (image.mimeType.startsWith("video/", ignoreCase = true)) {
+                        require(isProviderVideoReference(image.reference)) {
+                            "模型视频尚未在 Agent Runtime 中物化"
+                        }
+                        add(
+                            AgentUserContentPart.Video(
+                                reference = image.reference,
+                                mimeType = image.mimeType,
+                            ),
+                        )
+                    } else {
+                        require(isProviderImageReference(image.reference)) {
+                            "模型图片尚未在 Agent Runtime 中物化"
+                        }
+                        add(
+                            AgentUserContentPart.Image(
+                                reference = image.reference,
+                                mimeType = image.mimeType,
+                            ),
+                        )
                     }
-                    add(
-                        AgentUserContentPart.Image(
-                            reference = image.reference,
-                            mimeType = image.mimeType,
-                        ),
-                    )
                 }
             }
             return User(
@@ -275,6 +287,12 @@ internal sealed interface AgentMessage {
                 reference.startsWith("data:image/", ignoreCase = true) ||
                 reference.startsWith("gs://", ignoreCase = true)
 
+        fun isProviderVideoReference(reference: String): Boolean =
+            reference.startsWith("https://", ignoreCase = true) ||
+                reference.startsWith("http://", ignoreCase = true) ||
+                reference.startsWith("data:video/", ignoreCase = true) ||
+                reference.startsWith("gs://", ignoreCase = true)
+
         fun isStructuredErrorPayload(raw: String): Boolean {
             val trimmed = raw.trim()
             if (!trimmed.startsWith("{")) return false
@@ -297,6 +315,10 @@ internal sealed interface AgentUserContentPart {
     data class Image(
         val reference: String,
         val mimeType: String = "",
+    ) : AgentUserContentPart
+    data class Video(
+        val reference: String,
+        val mimeType: String = "video/mp4",
     ) : AgentUserContentPart
 }
 

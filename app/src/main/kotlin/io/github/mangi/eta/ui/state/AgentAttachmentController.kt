@@ -8,6 +8,7 @@ import android.widget.Toast
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.AgentFileReferenceGateway
 import io.github.mangi.eta.agent.media.AgentImageCodec
+import io.github.mangi.eta.agent.media.AgentVideoCodec
 import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.AgentFileReferenceKind
 import io.github.mangi.eta.agent.model.AgentFileReferencePolicy
@@ -50,6 +51,10 @@ internal class AgentAttachmentController(
     fun attachImage(uri: String) {
         scope.launch(Dispatchers.IO) {
             try {
+                if (AgentVideoCodec.isVideoReference(appContext, uri)) {
+                    attachVideo(uri)
+                    return@launch
+                }
                 val staged = AgentImageCodec.stageAttachment(
                     context = appContext,
                     value = uri,
@@ -105,6 +110,42 @@ internal class AgentAttachmentController(
         }
     }
 
+    /** 视频整文件暂存，发送时作为多模态 video 内容上传，不再只传本地路径。 */
+    private suspend fun attachVideo(uri: String) {
+        when (val staged = AgentVideoCodec.stageAttachment(appContext, uri, "user_attach")) {
+            is AgentVideoCodec.StageResult.Success -> {
+                val pending = PendingImageUi(
+                    id = "video-${UUID.randomUUID()}",
+                    uri = staged.video.reference,
+                    dataUrl = staged.previewDataUrl,
+                    mimeType = staged.video.mimeType,
+                )
+                withContext(Dispatchers.Main) {
+                    val home = currentHomeState()
+                    updateCurrentConversation(home.copy(pendingImages = home.pendingImages + pending), true)
+                }
+            }
+            AgentVideoCodec.StageResult.InsufficientStorage -> showToast(
+                appContext.getString(R.string.capability_import_insufficient_storage),
+            )
+            AgentVideoCodec.StageResult.TooLarge -> showToast(
+                appContext.getString(
+                    R.string.attachment_video_too_large,
+                    (AgentVideoCodec.MAX_VIDEO_BYTES / 1024 / 1024).toInt(),
+                ),
+            )
+            AgentVideoCodec.StageResult.InvalidVideo -> showToast(
+                appContext.getString(R.string.attachment_video_unreadable),
+            )
+        }
+    }
+
+    private suspend fun showToast(message: String) {
+        withContext(Dispatchers.Main) {
+            Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun removePendingImage(id: String) {
         val home = currentHomeState()
         updateCurrentConversation(home.copy(pendingImages = home.pendingImages.filterNot { it.id == id }), true)
@@ -112,9 +153,14 @@ internal class AgentAttachmentController(
 
     fun attachFiles(uris: List<String>) {
         if (uris.isEmpty()) return
+        val (videos, files) = uris.partition { AgentVideoCodec.isVideoReference(appContext, it) }
+        videos.forEach { uri ->
+            scope.launch(Dispatchers.IO) { attachVideo(uri) }
+        }
+        if (files.isEmpty()) return
         resolveAndAttachFileReferences {
             val gateway = AgentFileReferenceGateway(appContext, AndroidAgentLogger)
-            uris.map { uri ->
+            files.map { uri ->
                 gateway.resolveDocumentUri(
                     uri = Uri.parse(uri),
                     expectedKind = AgentFileReferenceKind.File,
@@ -136,6 +182,10 @@ internal class AgentAttachmentController(
     }
 
     fun attachFilePath(path: String) {
+        if (AgentVideoCodec.isVideoReference(appContext, path)) {
+            scope.launch(Dispatchers.IO) { attachVideo(path) }
+            return
+        }
         resolveAndAttachFileReferences {
             listOf(AgentFileReferenceGateway(AndroidAgentLogger).resolveAbsolutePath(path))
         }
@@ -192,6 +242,25 @@ internal class AgentAttachmentController(
             val failures = mutableListOf<AgentFileReferenceGateway.Error>()
             request.uris.forEach { rawUri ->
                 val uri = Uri.parse(rawUri)
+                if (AgentVideoCodec.isVideoReference(appContext, rawUri, request.mimeType)) {
+                    when (val staged = AgentVideoCodec.stageAttachment(appContext, rawUri, "user_attach")) {
+                        is AgentVideoCodec.StageResult.Success -> {
+                            resolvedImages += PendingImageUi(
+                                id = "video-${UUID.randomUUID()}",
+                                uri = staged.video.reference,
+                                dataUrl = staged.previewDataUrl,
+                                mimeType = staged.video.mimeType,
+                            )
+                            return@forEach
+                        }
+                        AgentVideoCodec.StageResult.InsufficientStorage -> {
+                            failures += AgentFileReferenceGateway.Error.InsufficientStorage
+                            return@forEach
+                        }
+                        AgentVideoCodec.StageResult.TooLarge,
+                        AgentVideoCodec.StageResult.InvalidVideo -> Unit
+                    }
+                }
                 if (isSharedImageCandidate(uri, request.mimeType, isSingleUri = request.uris.size == 1)) {
                     when (
                         val staged = AgentImageCodec.stageAttachment(
