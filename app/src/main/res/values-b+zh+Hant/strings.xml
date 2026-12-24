@@ -277,7 +277,6 @@
   <string name="voice_listening">聆聽中...</string>
   <string name="voice_tap_to_speak">點按以說話</string>
   <string name="overlay_supplement">補充</string>
-  <string name="overlay_voice_command">語音下令</string>
   <string name="overlay_capsule_toggle">%1$s，點擊展開控制</string>
   <string name="overlay_supplement_hint">補充指令，Eta 會繼續目前任務</string>
   <string name="overlay_send">傳送</string>

@@ -106,7 +106,7 @@ internal sealed interface OverlayGestureCue {
  */
 internal object GestureMotionSpec {
     const val MAX_CONCURRENT_CUES = 4
-    const val TAP_TOTAL_MS = 620
+    const val TAP_TOTAL_MS = 380
     const val LONG_PRESS_RELEASE_MS = 230
     const val SWIPE_RELEASE_MS = 220
     const val MIN_LONG_PRESS_HOLD_MS = 180
@@ -547,33 +547,28 @@ internal fun DrawScope.drawMinimalTapCue(
         }
     }
 
-    // 圆点落点指示：实心圆点 + 白圈，全程可见，方便看清 AI 点在哪里（不用指针）。
-    run {
-        val coreFade = (1f - t).pow(0.85f)
+    if (t < 0.74f) {
+        val coreT = (t / 0.74f).coerceIn(0f, 1f)
+        val coreFade = (1f - coreT).pow(1.45f)
         val pressRatio = if (t < 0.14f) {
-            lerp(1.15f, 0.92f, GestureMotionSpec.easeOutCubic(t / 0.14f))
+            lerp(1.08f, 0.88f, GestureMotionSpec.easeOutCubic(t / 0.14f))
         } else {
-            lerp(0.92f, 0.82f, ((t - 0.14f) / 0.86f).coerceIn(0f, 1f))
+            lerp(0.88f, 0.74f, ((t - 0.14f) / 0.60f).coerceIn(0f, 1f))
         }
-        val coreR = 6.2f * pressRatio * dp
+        val coreR = 4.3f * pressRatio * dp
         drawCircle(
-            color = Color.Black.copy(alpha = 0.16f * coreFade),
-            radius = coreR + 1.6f * dp,
+            color = Color.Black.copy(alpha = 0.13f * coreFade),
+            radius = coreR + 0.85f * dp,
             center = center,
         )
         drawCircle(
-            color = Color.White.copy(alpha = 0.95f * coreFade),
-            radius = coreR + 1.1f * dp,
-            center = center,
-        )
-        drawCircle(
-            color = accent.copy(alpha = 0.96f * coreFade),
+            color = accent.copy(alpha = 0.94f * coreFade),
             radius = coreR,
             center = center,
         )
         drawCircle(
             color = Color.White.copy(alpha = 0.92f * coreFade),
-            radius = coreR * 0.36f,
+            radius = coreR * 0.44f,
             center = center,
         )
     }
@@ -642,7 +637,7 @@ internal fun DrawScope.drawMinimalLongPressCue(
             )
         }
 
-        val coreR = lerp(6.0f, 5.0f, h) * dp
+        val coreR = lerp(4.8f, 3.8f, h) * dp
         val coreAlpha = lerp(0.84f, 0.96f, h) * enter
         drawCircle(
             color = Color.Black.copy(alpha = 0.13f * enter),
@@ -854,7 +849,7 @@ internal fun DrawScope.drawMinimalSwipeCue(
             radius = haloR,
             center = headPos,
         )
-        val coreR = (if (isScrollAction) 6.0f else 6.6f) * headScale * dp
+        val coreR = (if (isScrollAction) 5.1f else 5.6f) * headScale * dp
         drawCircle(
             color = Color.Black.copy(alpha = 0.14f * overallFade),
             radius = coreR + 0.9f * dp,
@@ -967,12 +962,9 @@ private class GestureFallbackCanvasView(
         paint.color = withAlpha(accentColor, 0.88f * fade)
         canvas.drawCircle(cx, cy, ringR, paint)
 
-        run {
-            val coreFade = (1f - t).coerceIn(0f, 1f).pow(0.85f)
-            val coreR = 5.8f * density
-            paint.style = Paint.Style.FILL
-            paint.color = withAlpha(0xFFFFFFFF.toInt(), 0.95f * coreFade)
-            canvas.drawCircle(cx, cy, coreR + 1.1f * density, paint)
+        if (t < 0.74f) {
+            val coreFade = (1f - t / 0.74f).coerceIn(0f, 1f).pow(1.45f)
+            val coreR = 4.0f * density
             paint.style = Paint.Style.FILL
             paint.color = withAlpha(accentColor, 0.94f * coreFade)
             canvas.drawCircle(cx, cy, coreR, paint)
