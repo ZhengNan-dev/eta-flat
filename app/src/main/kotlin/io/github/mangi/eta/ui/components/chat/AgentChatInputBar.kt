@@ -118,7 +118,6 @@ import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
-import io.github.mangi.eta.ui.components.chat.shell.FlatSelectionPopup
 import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.flatInputContainer
 import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
@@ -1209,7 +1208,6 @@ private fun ThinkingEffortChip(
     modifier: Modifier = Modifier,
 ) {
     var showPopup by remember { mutableStateOf(false) }
-    var chipLeftPx by remember { mutableFloatStateOf(0f) }
     var chipTopPx by remember { mutableFloatStateOf(0f) }
     var chipBottomPx by remember { mutableFloatStateOf(0f) }
     var measuredPopupHeightPx by remember { mutableFloatStateOf(0f) }
@@ -1283,7 +1281,8 @@ private fun ThinkingEffortChip(
     }
     val accessibilityLabel = stringResource(R.string.chat_reasoning_effort, effort.displayName)
     val interactionSource = remember { MutableInteractionSource() }
-    val useTransformPopup = binaryToggleTarget == null && !flatShell
+    // 思考强度菜单统一走 Miuix GlassTransformPopup，扁平壳也不再用自绘的 FlatSelectionPopup。
+    val useTransformPopup = binaryToggleTarget == null
     val density = LocalDensity.current
     val estimatedPopupHeightPx = with(density) { (48.dp * options.size + 16.dp).toPx() }
     val popupLayout = rememberInputBarPopupLayout(
@@ -1330,7 +1329,6 @@ private fun ThinkingEffortChip(
                 )
                 .onGloballyPositioned {
                     val bounds = it.boundsInWindow()
-                    chipLeftPx = bounds.left
                     chipTopPx = bounds.top
                     chipBottomPx = bounds.bottom
                 }
@@ -1361,52 +1359,39 @@ private fun ThinkingEffortChip(
             chipContent()
         }
         if (binaryToggleTarget == null) {
-            if (flatShell) {
-                FlatSelectionPopup(
-                    visible = showPopup && interactive,
-                    anchorLeftPx = chipLeftPx,
-                    inputContainerTopPx = inputContainerTopPx,
-                    options = options,
-                    selected = effort,
-                    labelOf = { it.displayName },
-                    onSelect = onEffortChange,
-                    onDismiss = { showPopup = false },
-                )
-            } else {
-                val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
-                TopLayer {
-                    GlassTransformPopup(
-                        show = showPopup && interactive,
-                        onDismissRequest = { showPopup = false },
-                        anchor = popupAnchor,
-                        backdrop = overlayBackdrop,
-                        gap = popupLayout.gap,
-                        sizing = GlassPopupSizing(maxHeight = popupLayout.maxHeight),
-                        onMeasured = { measuredPopupHeightPx = it.height },
-                        anchorContent = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .heightIn(min = 30.dp)
-                                    .clip(CircleShape)
-                                    .background(bgColor, CircleShape)
-                                    .border(0.5.dp, borderColor, CircleShape)
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                            ) {
-                                chipContent()
-                            }
-                        },
-                    ) {
-                        options.forEach { option ->
-                            GlassPopupItem(
-                                text = option.displayName,
-                                selected = option == effort,
-                                onClick = {
-                                    showPopup = false
-                                    onEffortChange(option)
-                                },
-                            )
+            val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
+            TopLayer {
+                GlassTransformPopup(
+                    show = showPopup && interactive,
+                    onDismissRequest = { showPopup = false },
+                    anchor = popupAnchor,
+                    backdrop = overlayBackdrop,
+                    gap = popupLayout.gap,
+                    sizing = GlassPopupSizing(maxHeight = popupLayout.maxHeight),
+                    onMeasured = { measuredPopupHeightPx = it.height },
+                    anchorContent = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .heightIn(min = 30.dp)
+                                .clip(CircleShape)
+                                .background(bgColor, CircleShape)
+                                .border(0.5.dp, borderColor, CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            chipContent()
                         }
+                    },
+                ) {
+                    options.forEach { option ->
+                        GlassPopupItem(
+                            text = option.displayName,
+                            selected = option == effort,
+                            onClick = {
+                                showPopup = false
+                                onEffortChange(option)
+                            },
+                        )
                     }
                 }
             }
