@@ -3,7 +3,7 @@ package io.github.mangi.eta.agent.model.catalog
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 内置网盘/短视频解析：夸克、123 云盘、抖音。 */
+/** 内置网盘/短视频解析：夸克、123 云盘、百度网盘、抖音。 */
 internal object AgentCloudToolCatalog {
     const val TOOL_NAME = "cloud_resolve"
 
@@ -11,9 +11,9 @@ internal object AgentCloudToolCatalog {
         tools.put(
             AgentToolSchema.function(
                 name = TOOL_NAME,
-                description = "内置解析夸克网盘、123 云盘分享链接与抖音短视频链接（关键词：解析）。" +
-                    "用户说解析/下载网盘文件、发夸克或 123 分享链接（含提取码文案）、或发抖音链接要无水印视频时，默认直接调用本工具，不要用浏览器打开分享页。" +
-                    "action=resolve 列出带编号（index）的文件，回复时按编号列给用户选；用户报几号就 action=download + file_index=几下载到 Download/EtaX（也可传 file_id，不传下第一个）。抖音 resolve 与下载视频的结果都含 video_card，回复须原样输出该代码块供卡片播放，不要只报标题或直链。",
+                description = "内置解析夸克网盘、123 云盘、百度网盘分享链接与抖音短视频链接（关键词：解析）。" +
+                    "用户说解析/下载网盘文件、发夸克、123 或百度分享链接（含提取码文案）、或发抖音链接要无水印视频时，默认直接调用本工具，不要用浏览器打开分享页。" +
+                    "action=resolve 列出带编号（index）的文件，回复时按编号列给用户选；用户报几号就 action=download + file_index=几下载到 Download/EtaX（也可传 file_id，不传下第一个）。百度下载需先在设置-云盘解析登录百度网盘（列表解析可免登录）。抖音 resolve 与下载视频的结果都含 video_card，回复须原样输出该代码块供卡片播放，不要只报标题或直链。",
                 parameters = JSONObject()
                     .put("type", "object")
                     .put(

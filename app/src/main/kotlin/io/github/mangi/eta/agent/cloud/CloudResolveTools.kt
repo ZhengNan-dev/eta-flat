@@ -7,6 +7,7 @@ import android.provider.MediaStore
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
 import io.github.mangi.eta.config.Prefs
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.util.Calendar
 import java.util.TimeZone
 import java.util.concurrent.ThreadLocalRandom
@@ -18,9 +19,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 内置网盘/短视频解析（夸克、123 云盘、抖音）。
+ * 内置网盘/短视频解析（夸克、123 云盘、百度网盘、抖音）。
  * 解析链路移植自 YunGet/YunX（AGPL-3.0，https://github.com/jiayuxuan123/YunGet）：
- * 夸克走游客取链（免登录，约 50MB 上限）、123 走分享列表 + 签名取链、抖音走分享页 _ROUTER_DATA。
+ * 夸克走游客取链（免登录，约 50MB 上限）、123 走分享列表 + 签名取链、抖音走分享页 _ROUTER_DATA；
+ * 百度走 share/verify → xpan/share 列表，下载须登录后转存到临时目录再 locatedownload 取直链。
  */
 internal object CloudResolveTools {
     private val client get() = AgentHttpClient.client
@@ -33,6 +35,13 @@ internal object CloudResolveTools {
     private const val MOBILE_UA =
         "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 " +
             "(KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    private const val BAIDU_UA_WEB =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    private const val BAIDU_UA_NETDISK =
+        "netdisk;13.15.4;piano;android-android;16;JSbridge4.4.0;jointBridge;1.1.0;"
+    private const val BAIDU_APP_ID = "250528"
+    private const val BAIDU_APP_VERSION = "13.15.4"
+    private const val BAIDU_TEMP_DIR = "/EtaX临时转存"
 
     private data class CloudFile(
         val id: String,
@@ -58,10 +67,11 @@ internal object CloudResolveTools {
         val text = args.optString("url").ifBlank { args.optString("text") }
         require(text.isNotBlank()) { "缺少 url" }
         val password = args.optString("password").takeIf { it.isNotBlank() }
-        val platform = detect(text) ?: return error("UNSUPPORTED_LINK", "未识别为夸克/123/抖音链接")
+        val platform = detect(text) ?: return error("UNSUPPORTED_LINK", "未识别为夸克/123/百度/抖音链接")
         return when (platform) {
             "douyin" -> douyin(context, action, text)
             "quark" -> quark(context, action, text, password, args)
+            "baidu" -> baidu(context, action, text, password, args)
             else -> pan123(context, action, text, password, args)
         }
     }
@@ -69,6 +79,7 @@ internal object CloudResolveTools {
     private fun detect(text: String): String? = when {
         Regex("""pan\.quark\.cn/s/[A-Za-z0-9]+""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "quark"
         Regex("""123(?:pan|\d+)\.(?:com|cn)/(?:s/|123pan/)""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "pan123"
+        Regex("""(?:pan|yun)\.baidu\.com/(?:s/|share/init)""", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "baidu"
         Regex("""(?:v\.douyin\.com|douyin\.com/(?:video|note)/|iesdouyin\.com/share/)""", RegexOption.IGNORE_CASE)
             .containsMatchIn(text) -> "douyin"
         else -> null
@@ -323,6 +334,478 @@ internal object CloudResolveTools {
         }
     }
 
+    // ---------- 百度网盘 ----------
+
+    private data class BaiduShare(
+        val title: String,
+        val shareId: String,
+        val uk: String,
+        val files: List<CloudFile>,
+    )
+
+    private fun baidu(context: Context, action: String, text: String, password: String?, args: JSONObject): String {
+        val surl = baiduSurl(text) ?: return error("INVALID_LINK", "百度链接缺少分享 ID")
+        val pwd = extractPassword(text, password) ?: ""
+        val cookie = CloudAccountStore.cookie(context, "baidu").orEmpty()
+        // 目录导航用分享内路径作 dir_id（根目录 "/"），与夸克/123 的数字 id 区分。
+        val dir = args.optString("dir_id").takeIf { it.startsWith("/") } ?: "/"
+        val sekey = if (pwd.isNotBlank()) baiduVerify(surl, pwd, cookie) else ""
+        val share = baiduList(surl, sekey, dir, cookie)
+        if (action != "download") return listResult("baidu", share.title, share.files)
+        val file = pickFile(share.files, args) ?: return error("FILE_NOT_FOUND", "没有可下载的文件，先 resolve 查看列表")
+        if (cookie.isBlank()) {
+            return error(
+                "LOGIN_REQUIRED",
+                "百度网盘下载需要先登录：请在设置-云盘解析登录百度网盘后重试（列表解析不需要登录）",
+            )
+        }
+        // 百度没有游客直链：先转存到自己网盘的临时目录，再取直链下载，下完清理转存文件。
+        baiduCreateDir(BAIDU_TEMP_DIR, cookie)
+        val transferred = baiduTransfer(share.shareId, share.uk, sekey, file.id, BAIDU_TEMP_DIR, cookie)
+        try {
+            val url = baiduLocateDownload(transferred.second, transferred.first, cookie)
+            val link = DirectLink(
+                url = url,
+                filename = file.name,
+                size = file.size,
+                headers = mapOf(
+                    "User-Agent" to BAIDU_UA_NETDISK,
+                    "Referer" to "https://pan.baidu.com/",
+                    "Cookie" to cookie,
+                ),
+            )
+            return download(context, "baidu", link, share.title.ifBlank { file.name })
+        } finally {
+            runCatching { baiduDelete(transferred.second, cookie) }
+        }
+    }
+
+    private fun baiduSurl(text: String): String? {
+        Regex("""(?:pan|yun)\.baidu\.com/s/([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+            .find(text)?.groupValues?.get(1)?.let { sid ->
+                return if (sid.startsWith("1") && sid.length > 1) sid.substring(1) else sid
+            }
+        Regex("""[?&]surl=([A-Za-z0-9_-]+)""").find(text)?.groupValues?.get(1)?.let { sid ->
+            return if (sid.startsWith("1") && sid.length > 22) sid.substring(1) else sid
+        }
+        return null
+    }
+
+    /** 验证提取码，返回 randsk（直接作为 sekey/BDCLND 使用）。 */
+    private fun baiduVerify(surl: String, pwd: String, cookie: String): String {
+        val body = "pwd=${URLEncoder.encode(pwd, "UTF-8")}&vcode_str=&vcode="
+        val request = Request.Builder()
+            .url("https://pan.baidu.com/share/verify?surl=$surl")
+            .header("Cookie", cookie)
+            .header("User-Agent", BAIDU_UA_WEB)
+            .header("Referer", "https://pan.baidu.com/s/1$surl")
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .post(body.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+            .build()
+        val json = baiduJson(request)
+        checkBaidu(json, "验证提取码失败")
+        return json.optString("randsk").takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("未返回分享密钥")
+    }
+
+    private fun baiduList(surl: String, sekey: String, dir: String, cookie: String): BaiduShare {
+        val files = mutableListOf<CloudFile>()
+        var title = ""
+        var shareId = ""
+        var uk = ""
+        var page = 1
+        while (page <= 20) {
+            val isRoot = dir == "/"
+            val url = "https://pan.baidu.com/rest/2.0/xpan/share?method=list" +
+                "&shorturl=$surl&page=$page&num=100&root=${if (isRoot) 1 else 0}" +
+                "&dir=${URLEncoder.encode(dir, "UTF-8")}" +
+                if (sekey.isNotBlank()) "&sekey=$sekey" else ""
+            val request = Request.Builder()
+                .url(url)
+                .header("Cookie", baiduShareCookie(cookie, sekey))
+                .header("User-Agent", BAIDU_UA_WEB)
+                .header("Referer", "https://pan.baidu.com/s/1$surl")
+                .get()
+                .build()
+            val json = baiduJson(request)
+            val errno = json.optInt("errno")
+            if (errno != 0) {
+                if (sekey.isBlank()) {
+                    throw IllegalStateException(
+                        if (errno == -6) "该分享需要提取码，或需要登录百度网盘（errno=$errno）"
+                        else "该分享需要提取码（errno=$errno）",
+                    )
+                }
+                checkBaidu(json, "获取分享文件列表失败")
+            }
+            title = json.optString("title").ifBlank { title }
+            shareId = json.optString("share_id").ifBlank { shareId }
+            uk = json.optString("uk").ifBlank { uk }
+            val array = json.optJSONArray("list") ?: JSONArray()
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val isDir = item.optString("isdir") == "1"
+                val path = item.optString("path")
+                files += CloudFile(
+                    // 目录用 path 作 id（导航传参），文件用 fs_id（转存传参）。
+                    id = if (isDir) path else item.optString("fs_id"),
+                    name = item.optString("server_filename"),
+                    size = item.optLong("size"),
+                    isDir = isDir,
+                    parentId = path,
+                )
+            }
+            if (array.length() < 100) break
+            page++
+        }
+        return BaiduShare(title, shareId, uk, files)
+    }
+
+    private fun baiduBdstoken(cookie: String): String {
+        val fields = URLEncoder.encode("""["bdstoken"]""", "UTF-8")
+        val request = Request.Builder()
+            .url("https://pan.baidu.com/api/gettemplatevariable?clienttype=0&app_id=$BAIDU_APP_ID&web=1&fields=$fields")
+            .header("Cookie", cookie)
+            .header("User-Agent", BAIDU_UA_WEB)
+            .get()
+            .build()
+        val json = baiduJson(request)
+        checkBaidu(json, "获取 bdstoken 失败，请重新登录百度网盘")
+        return json.optJSONObject("result")?.optString("bdstoken")?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("获取 bdstoken 失败，请重新登录百度网盘")
+    }
+
+    private fun baiduCreateDir(path: String, cookie: String) {
+        val bdstoken = baiduBdstoken(cookie)
+        val body = "path=${URLEncoder.encode(path, "UTF-8")}&isdir=1&size&block_list=%5B%5D&method=post&dataType=json"
+        val request = Request.Builder()
+            .url(
+                "https://pan.baidu.com/api/create?a=commit&channel=chunlei&web=1" +
+                    "&app_id=$BAIDU_APP_ID&clienttype=0&bdstoken=$bdstoken",
+            )
+            .header("Cookie", cookie)
+            .header("User-Agent", BAIDU_UA_NETDISK)
+            .header("Referer", "https://yun.baidu.com/disk/main")
+            .header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+            .post(body.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+            .build()
+        // 目录已存在时 errno 非 0，忽略即可，转存会验证目录可用性。
+        runCatching { baiduJson(request) }
+    }
+
+    /** 转存分享文件到临时目录，返回新 fs_id 与新路径。 */
+    private fun baiduTransfer(
+        shareId: String,
+        uk: String,
+        sekey: String,
+        fsId: String,
+        toDir: String,
+        cookie: String,
+    ): Pair<String, String> {
+        val bdstoken = baiduBdstoken(cookie)
+        val url = "https://pan.baidu.com/share/transfer?shareid=$shareId&from=$uk" +
+            "&channel=chunlei&sekey=$sekey&ondup=newcopy&web=1&app_id=$BAIDU_APP_ID" +
+            "&bdstoken=$bdstoken&clienttype=0"
+        val body = "fsidlist=%5B%22$fsId%22%5D&path=${URLEncoder.encode(toDir, "UTF-8")}"
+        val request = Request.Builder()
+            .url(url)
+            .header("Cookie", baiduShareCookie(cookie, sekey))
+            .header("User-Agent", BAIDU_UA_WEB)
+            .header("Origin", "https://pan.baidu.com")
+            .header("Referer", "https://pan.baidu.com/s/")
+            .header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+            .post(body.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+            .build()
+        val json = baiduJson(request)
+        checkBaidu(json, "转存失败")
+        val first = json.optJSONObject("extra")?.optJSONArray("list")?.optJSONObject(0)
+        val newFsId = first?.optString("to_fs_id")?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("转存失败：未返回新文件")
+        val newPath = first?.optString("to")?.takeIf { it.isNotBlank() } ?: "$toDir/"
+        return newFsId to newPath
+    }
+
+    private fun baiduDelete(path: String, cookie: String) {
+        val bdstoken = baiduBdstoken(cookie)
+        val body = "filelist=${URLEncoder.encode("""["$path"]""", "UTF-8")}"
+        val request = Request.Builder()
+            .url(
+                "https://pan.baidu.com/api/filemanager?async=2&onnest=fail&opera=delete" +
+                    "&bdstoken=$bdstoken&newVerify=1&clienttype=0&app_id=$BAIDU_APP_ID&web=1",
+            )
+            .header("Cookie", cookie)
+            .header("User-Agent", BAIDU_UA_NETDISK)
+            .header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+            .post(body.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+            .build()
+        baiduJson(request)
+    }
+
+    /**
+     * 取下载直链（YunGet 三级链路）：预览动态签名 locatedownload → 普通 locatedownload → filemetas dlink。
+     * 速度取决于账号权益与百度限速，这里只负责拿到直链，不做多线程加速。
+     */
+    private fun baiduLocateDownload(path: String, fsId: String, cookie: String): String {
+        val bduss = baiduCookieValue(cookie, "BDUSS").orEmpty()
+        if (bduss.isBlank()) throw IllegalStateException("请先在设置-云盘解析登录百度网盘")
+        val deviceId = md5Hex("yunx|$bduss").uppercase() + "|0"
+        val baseParams = linkedMapOf(
+            "devuid" to deviceId,
+            "cuid" to deviceId,
+            "freeisp" to "0",
+            "queryfree" to "2",
+            "apn_id" to "0_0",
+            "app_id" to BAIDU_APP_ID,
+            "clienttype" to "1",
+            "version" to BAIDU_APP_VERSION,
+            "channel" to "",
+            "bdstoken" to md5Hex(bduss),
+        )
+        val vipType = runCatching {
+            baiduAppGet("https://pan.baidu.com/rest/2.0/xpan/nas", baseParams + ("method" to "uinfo"), cookie)
+                .optString("vip_type").takeIf { it in setOf("0", "1", "2") }.orEmpty()
+        }.getOrDefault("")
+        var lastError: Throwable? = null
+        if (path.startsWith("/")) {
+            runCatching {
+                val extra = baiduPreviewParams(bduss, deviceId, baseParams, vipType, cookie)
+                baiduLocateOnce(path, baseParams, extra, cookie)
+            }.onSuccess { return it }.onFailure { lastError = it }
+            runCatching {
+                val extra = if (vipType.isNotEmpty()) mapOf("vip" to vipType) else emptyMap()
+                baiduLocateOnce(path, baseParams, extra, cookie)
+            }.onSuccess { return it }.onFailure { lastError = it }
+        }
+        if (fsId.matches(Regex("""^\d{1,32}$"""))) {
+            runCatching { baiduFileMetasDlink(fsId, cookie) }
+                .onSuccess { return it }.onFailure { lastError = it }
+        }
+        throw IllegalStateException(lastError?.message ?: "获取百度下载链接失败，请稍后重试")
+    }
+
+    private fun baiduPreviewParams(
+        bduss: String,
+        deviceId: String,
+        baseParams: Map<String, String>,
+        vipType: String,
+        cookie: String,
+    ): Map<String, String> {
+        val identityForm = linkedMapOf(
+            "bduss" to bduss,
+            "client" to "android",
+            "tpl" to "netdisk",
+            "appid" to "1",
+            "app_version" to BAIDU_APP_VERSION,
+            "sdk_version" to "9.0.0.0.3",
+            "sdkversion" to "9.0.0.0.3",
+            "clientid" to deviceId,
+            "cuid" to deviceId,
+        )
+        identityForm["sig"] = md5Hex("${baiduSortedForm(identityForm)}&sign_key=0c2d71b9d3aee3947c59a7480df05e85")
+        val sapiRequest = Request.Builder()
+            .url("https://passport.baidu.com/v2/sapi/center/getuinfo")
+            .header("Cookie", cookie)
+            .header("User-Agent", "tpl:netdisk;android_sapi_v9.0.0.0.3")
+            .header("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
+            .post(baiduSortedForm(identityForm).toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+            .build()
+        val identity = baiduJson(sapiRequest)
+        val uid = identity.optString("uid").ifBlank { identity.optString("userid") }
+        if (!uid.matches(Regex("""^\d{1,32}$"""))) {
+            throw IllegalStateException("百度预览会话不可用（无有效 uid）")
+        }
+        val channel = "android_16_piano_bd-netdisk_1"
+        val reportQuery = LinkedHashMap(baseParams).apply {
+            put("channel", channel)
+            put("action", "ANDROID_ACTIVE_FRONTDESK")
+            put("timestamp", System.currentTimeMillis().toString())
+            if (vipType.isNotEmpty()) put("vip", vipType)
+        }
+        val activation = baiduAppGet("https://pan.baidu.com/api/report/user", reportQuery, cookie)
+        val encodedUinfo = activation.optString("uinfo")
+        if (encodedUinfo.isBlank() || encodedUinfo.length > 4096) {
+            throw IllegalStateException("百度预览会话不可用（缺少 uinfo）")
+        }
+        val secret = String(
+            rc4(uid.toByteArray(Charsets.UTF_8), java.util.Base64.getDecoder().decode(encodedUinfo)),
+            Charsets.UTF_8,
+        )
+        if (secret.isBlank()) throw IllegalStateException("百度预览会话不可用（uinfo 解密为空）")
+        val stamp = (System.currentTimeMillis() / 1000L).toString()
+        val rand = sha1Hex("${sha1Hex(bduss)}$uid$secret$stamp$deviceId")
+        return buildMap {
+            put("channel", channel)
+            put("time", stamp)
+            put("rand", rand)
+            put("use", "1")
+            if (vipType.isNotEmpty()) put("vip", vipType)
+        }
+    }
+
+    private fun baiduLocateOnce(
+        path: String,
+        baseParams: Map<String, String>,
+        extra: Map<String, String>,
+        cookie: String,
+    ): String {
+        val query = LinkedHashMap(baseParams).apply {
+            put("method", "locatedownload")
+            put("ver", "2.0")
+            put("check_blue", "1")
+            put("esl", "1")
+            put("dtype", "0")
+            put("ehps", "1")
+            put("path", path)
+            putAll(extra)
+        }
+        val json = baiduAppGet("https://d.pcs.baidu.com/rest/2.0/pcs/file", query, cookie, allowMissingCode = true)
+        val urls = json.optJSONArray("urls")
+        var fallback: String? = null
+        if (urls != null) {
+            for (i in 0 until urls.length()) {
+                val item = urls.optJSONObject(i) ?: continue
+                if (item.has("encrypt") && item.optInt("encrypt", 0) != 0) continue
+                val url = item.optString("url")
+                if (!isBaiduDownloadUrl(url)) continue
+                if (url.startsWith("https://", ignoreCase = true)) return url
+                if (fallback == null) fallback = url
+            }
+        }
+        return fallback ?: throw IllegalStateException("未返回可用百度下载链接")
+    }
+
+    private fun baiduFileMetasDlink(fsId: String, cookie: String): String {
+        val bdstoken = baiduBdstoken(cookie)
+        val fsids = URLEncoder.encode("""["$fsId"]""", "UTF-8")
+        val request = Request.Builder()
+            .url(
+                "https://pan.baidu.com/api/filemetas?dlink=1&fsids=$fsids&bdstoken=$bdstoken" +
+                    "&clienttype=0&app_id=$BAIDU_APP_ID&web=1",
+            )
+            .header("Cookie", cookie)
+            .header("User-Agent", BAIDU_UA_WEB)
+            .get()
+            .build()
+        val json = baiduJson(request)
+        checkBaidu(json, "获取下载链接失败")
+        return json.optJSONArray("info")?.optJSONObject(0)?.optString("dlink")?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("未返回下载链接")
+    }
+
+    private fun baiduAppGet(
+        endpoint: String,
+        query: Map<String, String>,
+        cookie: String,
+        allowMissingCode: Boolean = false,
+    ): JSONObject {
+        val url = if (query.isEmpty()) endpoint else "$endpoint?${baiduSortedForm(query)}"
+        val request = Request.Builder()
+            .url(url)
+            .header("Cookie", cookie)
+            .header("User-Agent", BAIDU_UA_NETDISK)
+            .get()
+            .build()
+        val json = baiduJson(request)
+        val rawCode = when {
+            json.has("errno") && !json.isNull("errno") -> json.optInt("errno", Int.MIN_VALUE)
+            json.has("error_code") && !json.isNull("error_code") -> json.optInt("error_code", Int.MIN_VALUE)
+            else -> null
+        }
+        if (rawCode == null && !allowMissingCode) throw IllegalStateException("百度接口响应缺少状态码")
+        if (rawCode != null && rawCode != 0) checkBaidu(json, "获取高速下载链接失败")
+        return json
+    }
+
+    private fun baiduJson(request: Request): JSONObject =
+        client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            runCatching { JSONObject(body) }.getOrElse {
+                throw IllegalStateException("百度接口响应解析失败（HTTP ${response.code}）")
+            }
+        }
+
+    private fun checkBaidu(json: JSONObject, fallback: String) {
+        val errno = json.optInt("errno")
+        if (errno == 0) return
+        val serverMsg = listOf("err_msg", "show_msg", "errmsg")
+            .firstNotNullOfOrNull { key -> json.optString(key).takeIf { it.isNotBlank() && it != "null" } }
+        val hint = when (errno) {
+            -6 -> "登录已失效，请在设置-云盘解析重新登录百度网盘"
+            -12 -> "提取码错误"
+            12 -> "批量转存受限或目标位置已存在同名文件"
+            8888 -> "百度接口触发校验限制，请稍后重试或重新登录"
+            9013 -> "账号可能触发百度风控限制，请前往官方客户端验证或更换账号"
+            31066 -> "文件不存在或分享已失效"
+            else -> null
+        }
+        throw IllegalStateException(
+            when {
+                serverMsg != null && hint != null && !serverMsg.contains(hint) -> "$serverMsg（errno=$errno，$hint）"
+                serverMsg != null -> "$serverMsg（errno=$errno）"
+                hint != null -> "$fallback（errno=$errno，$hint）"
+                else -> "$fallback（errno=$errno）"
+            },
+        )
+    }
+
+    /** 子目录/转存必须带本次分享的 BDCLND（= verify 的 randsk），旧分享残留的要替换掉。 */
+    private fun baiduShareCookie(cookie: String, sekey: String): String {
+        val cleaned = cookie.split(';')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("BDCLND=", ignoreCase = true) }
+        val parts = if (sekey.isNotBlank()) cleaned + "BDCLND=$sekey" else cleaned
+        return parts.joinToString("; ")
+    }
+
+    private fun baiduCookieValue(cookie: String, name: String): String? =
+        Regex("(?:^|;\\s*)" + Regex.escape(name) + "=([^;]+)")
+            .find(cookie)?.groupValues?.getOrNull(1)?.trim()
+
+    private fun baiduSortedForm(data: Map<String, String>): String =
+        data.keys.sorted().joinToString("&") { key ->
+            val encodedKey = URLEncoder.encode(key, "UTF-8").replace("+", "%20").replace("%7E", "~")
+            val encodedVal = URLEncoder.encode(data[key].orEmpty(), "UTF-8").replace("+", "%20").replace("%7E", "~")
+            "$encodedKey=$encodedVal"
+        }
+
+    private fun isBaiduDownloadUrl(value: String): Boolean {
+        val uri = runCatching { java.net.URI(value) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme != "https" && scheme != "http") return false
+        if (!uri.userInfo.isNullOrEmpty() || !uri.fragment.isNullOrEmpty()) return false
+        val host = uri.host?.lowercase() ?: return false
+        return host == "baidu.com" || host.endsWith(".baidu.com") ||
+            host == "baidupcs.com" || host.endsWith(".baidupcs.com") ||
+            host == "baidubce.com" || host.endsWith(".baidubce.com")
+    }
+
+    private fun md5Hex(text: String): String =
+        MessageDigest.getInstance("MD5").digest(text.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    private fun sha1Hex(text: String): String =
+        MessageDigest.getInstance("SHA-1").digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    private fun rc4(key: ByteArray, data: ByteArray): ByteArray {
+        val s = IntArray(256) { it }
+        var j = 0
+        for (i in 0 until 256) {
+            j = (j + s[i] + (key[i % key.size].toInt() and 0xFF)) and 0xFF
+            val tmp = s[i]; s[i] = s[j]; s[j] = tmp
+        }
+        val out = ByteArray(data.size)
+        var i = 0
+        j = 0
+        for (k in data.indices) {
+            i = (i + 1) and 0xFF
+            j = (j + s[i]) and 0xFF
+            val tmp = s[i]; s[i] = s[j]; s[j] = tmp
+            out[k] = ((data[k].toInt() and 0xFF) xor s[(s[i] + s[j]) and 0xFF]).toByte()
+        }
+        return out
+    }
+
     // ---------- 抖音 ----------
 
     private fun douyin(context: Context, action: String, text: String): String {
@@ -521,6 +1004,7 @@ internal object CloudResolveTools {
                 val badge = when (platform) {
                     "douyin" -> "抖音"
                     "quark" -> "夸克网盘"
+                    "baidu" -> "百度网盘"
                     else -> "123 云盘"
                 }
                 val cardJson = JSONObject()

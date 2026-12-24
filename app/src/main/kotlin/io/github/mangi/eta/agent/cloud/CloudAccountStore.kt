@@ -21,7 +21,8 @@ internal object CloudAccountStore {
 
     /**
      * 登录凭证形状校验：访客 Cookie 不算登录（旧版误存的也会在这里被判未登录）。
-     * 夸克须含非空 __pus/__puus；123 存的是经 user/info 校验过的 Bearer token。
+     * 夸克须含非空 __pus/__puus；123 存的是经 user/info 校验过的 Bearer token；
+     * 百度须含非空 BDUSS（YunGet 同款判据）。
      */
     fun isValidCredential(platform: String, credential: String): Boolean = when (platform) {
         "quark" -> {
@@ -31,6 +32,8 @@ internal object CloudAccountStore {
             !pairs["__pus"].isNullOrBlank() && !pairs["__puus"].isNullOrBlank()
         }
         "pan123" -> credential.startsWith("Bearer ") && credential.length > 20
+        "baidu" -> credential.split(';').map { it.trim() }
+            .any { it.startsWith("BDUSS=") && it.length > "BDUSS=".length }
         else -> credential.isNotBlank()
     }
 

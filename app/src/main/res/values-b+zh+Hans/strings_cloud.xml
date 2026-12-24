@@ -3,11 +3,12 @@
     <string name="cloud_resolve_title">云盘解析</string>
     <string name="cloud_quark">夸克网盘</string>
     <string name="cloud_pan123">123 云盘</string>
+    <string name="cloud_baidu">百度网盘</string>
     <string name="cloud_logged_in">已登录（点按重新登录）</string>
     <string name="cloud_not_logged_in">未登录（点按登录）</string>
     <string name="cloud_logout">退出 %1$s 登录</string>
     <string name="cloud_save_login">保存登录状态</string>
-    <string name="cloud_resolve_note">登录夸克/123 后，内置解析可下载大文件和需登录的分享。Cookie 仅加密保存在本机。抖音无需登录；聊天里发分享链接说“解析”即可。</string>
+    <string name="cloud_resolve_note">登录夸克/123/百度后，内置解析可下载大文件和需登录的分享（百度下载必须登录）。Cookie 仅加密保存在本机。抖音无需登录；聊天里发分享链接说“解析”即可。</string>
     <string name="cloud_login_not_detected">未检测到登录态，请先在上方网页完成登录，再点保存。</string>
     <string name="cloud_login_load_failed">登录页加载失败</string>
     <string name="cloud_retry">重试</string>

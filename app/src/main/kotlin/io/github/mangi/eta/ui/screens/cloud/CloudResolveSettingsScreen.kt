@@ -72,6 +72,9 @@ private const val QUARK_DESKTOP_UA =
 private const val PAN123_DESKTOP_UA =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
         "Chrome/127.0.0.0 Safari/537.36"
+private const val BAIDU_DESKTOP_UA =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Chrome/124.0.0.0 Safari/537.36"
 
 private val PLATFORMS = listOf(
     CloudPlatform(
@@ -89,9 +92,17 @@ private val PLATFORMS = listOf(
         cookieUrls = listOf("https://yun.123pan.cn", "https://www.123pan.com"),
         userAgent = PAN123_DESKTOP_UA,
     ),
+    CloudPlatform(
+        id = "baidu",
+        nameRes = R.string.cloud_baidu,
+        // 百度网盘主页：未登录自动进 passport 登录，登录后 BDUSS/STOKEN 写进 Cookie。
+        loginUrl = "https://pan.baidu.com/",
+        cookieUrls = listOf("https://pan.baidu.com", "https://yun.baidu.com", "https://passport.baidu.com"),
+        userAgent = BAIDU_DESKTOP_UA,
+    ),
 )
 
-/** 云盘解析设置：夸克/123 网页登录，登录凭证加密保存供内置 cloud_resolve 工具使用。 */
+/** 云盘解析设置：夸克/123/百度网页登录，登录凭证加密保存供内置 cloud_resolve 工具使用。 */
 @Composable
 internal fun CloudResolveSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -356,11 +367,12 @@ private fun CloudLoginDialog(
 /**
  * 提取并校验真实登录凭证；未登录返回 null（绝不把访客 Cookie 当登录态保存）。
  * 夸克：Cookie 必须含非空 __pus 与 __puus（YunGet 同款判据）。
+ * 百度：Cookie 必须含非空 BDUSS（YunGet 同款判据）。
  * 123：localStorage 的 authorToken，且须经 user/info 接口校验通过，保存为 Bearer 凭证。
  */
 private suspend fun extractCredential(platform: CloudPlatform, webView: WebView): String? =
     when (platform.id) {
-        "quark" -> {
+        "quark", "baidu" -> {
             val manager = CookieManager.getInstance()
             manager.flush()
             val pairs = platform.cookieUrls
@@ -369,13 +381,8 @@ private suspend fun extractCredential(platform: CloudPlatform, webView: WebView)
                 .map { it.trim() }
                 .filter { it.contains('=') }
                 .associate { it.substringBefore('=') to it.substringAfter('=') }
-            val pus = pairs["__pus"].orEmpty()
-            val puus = pairs["__puus"].orEmpty()
-            if (pus.isBlank() || puus.isBlank()) {
-                null
-            } else {
-                pairs.entries.joinToString("; ") { "${it.key}=${it.value}" }
-            }
+            val cookie = pairs.entries.joinToString("; ") { "${it.key}=${it.value}" }
+            cookie.takeIf { CloudAccountStore.isValidCredential(platform.id, it) }
         }
         else -> {
             val raw = suspendCancellableCoroutine<String?> { continuation ->

@@ -1083,7 +1083,7 @@ private fun SettingsPageContent(
                             onClick = { onNavigate(AppRoute.SpeechSettings) },
                         )
                     },
-                    SettingsRowSpec(listOf(stringResource(R.string.cloud_resolve_title), "夸克", "123", "网盘", "解析", "抖音", "下载")) {
+                    SettingsRowSpec(listOf(stringResource(R.string.cloud_resolve_title), "夸克", "123", "百度", "网盘", "解析", "抖音", "下载")) {
                         ArrowPreference(
                             title = stringResource(R.string.cloud_resolve_title),
                             summary = stringResource(R.string.cloud_quark) + " / " + stringResource(R.string.cloud_pan123),
