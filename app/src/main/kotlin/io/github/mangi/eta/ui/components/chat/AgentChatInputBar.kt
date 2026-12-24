@@ -9,12 +9,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -87,20 +82,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -126,9 +109,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.data.model.ChatBackgroundType
@@ -185,271 +166,6 @@ import androidx.compose.runtime.setValue
 private val SendButtonVisualSize = ChatInputActionIconSize
 private val SendIconSize = 16.dp
 private val StopIconSize = 10.dp
-
-private val OrchestratorDeepPurple = Color(0xFF6B21A8)
-private val OrchestratorPurple = Color(0xFF7C3AED)
-private val OrchestratorViolet = Color(0xFFA855F7)
-private val OrchestratorPink = Color(0xFFE879F9)
-private val OrchestratorLavender = Color(0xFFC084FC)
-// 边框流光用香槟金：与紫色互补、呼应白色星点，在紫色底上足够显眼又不跳脱。
-private val OrchestratorGold = Color(0xFFFFC978)
-private val OrchestratorRoseGold = Color(0xFFFF9EBC)
-
-/** 星点：x/y 为容器内比例位置，radiusDp 半径，alpha 基础不透明度，phase 闪烁相位。 */
-private data class OrchestratorStar(
-    val x: Float,
-    val y: Float,
-    val radiusDp: Float,
-    val alpha: Float,
-    val phase: Float,
-)
-
-private val OrchestratorStars = listOf(
-    OrchestratorStar(0.04f, 0.38f, 1.1f, 0.55f, 0.0f),
-    OrchestratorStar(0.09f, 0.68f, 1.6f, 0.85f, 1.3f),
-    OrchestratorStar(0.14f, 0.28f, 0.9f, 0.45f, 2.6f),
-    OrchestratorStar(0.19f, 0.55f, 1.3f, 0.75f, 0.7f),
-    OrchestratorStar(0.24f, 0.80f, 1.0f, 0.50f, 3.9f),
-    OrchestratorStar(0.29f, 0.36f, 1.8f, 0.95f, 2.1f),
-    OrchestratorStar(0.34f, 0.64f, 1.0f, 0.55f, 5.0f),
-    OrchestratorStar(0.39f, 0.24f, 1.2f, 0.65f, 1.8f),
-    OrchestratorStar(0.44f, 0.74f, 1.5f, 0.80f, 4.4f),
-    OrchestratorStar(0.49f, 0.44f, 0.9f, 0.45f, 0.4f),
-    OrchestratorStar(0.54f, 0.30f, 1.4f, 0.75f, 3.2f),
-    OrchestratorStar(0.59f, 0.66f, 1.1f, 0.60f, 5.6f),
-    OrchestratorStar(0.64f, 0.82f, 1.7f, 0.90f, 1.0f),
-    OrchestratorStar(0.69f, 0.38f, 1.0f, 0.50f, 2.9f),
-    OrchestratorStar(0.74f, 0.58f, 1.3f, 0.70f, 4.8f),
-    OrchestratorStar(0.79f, 0.26f, 0.9f, 0.45f, 0.9f),
-    OrchestratorStar(0.84f, 0.70f, 1.6f, 0.85f, 3.6f),
-    OrchestratorStar(0.89f, 0.42f, 1.1f, 0.60f, 5.3f),
-    OrchestratorStar(0.94f, 0.62f, 1.4f, 0.75f, 1.6f),
-    OrchestratorStar(0.97f, 0.30f, 0.9f, 0.50f, 4.1f),
-    OrchestratorStar(0.16f, 0.86f, 0.8f, 0.40f, 2.3f),
-    OrchestratorStar(0.47f, 0.88f, 0.8f, 0.40f, 5.9f),
-    OrchestratorStar(0.72f, 0.14f, 0.8f, 0.40f, 0.2f),
-    OrchestratorStar(0.91f, 0.86f, 0.8f, 0.40f, 3.0f),
-)
-
-/**
- * 沿边框周长截取一段以 head 为前端的弧线并绘制，跨越路径起点时分两段补齐。
- * segmentPath 由调用方 remember 复用，绘制期零分配。
- */
-private fun DrawScope.drawBorderCometSegment(
-    measure: PathMeasure,
-    segmentPath: Path,
-    head: Float,
-    segmentLength: Float,
-    totalLength: Float,
-    color: Color,
-    stroke: Stroke,
-) {
-    if (totalLength <= 0f || segmentLength <= 0f) return
-    val start = head - segmentLength
-    segmentPath.rewind()
-    if (start >= 0f) {
-        measure.getSegment(start, head, segmentPath, true)
-    } else {
-        measure.getSegment(totalLength + start, totalLength, segmentPath, true)
-        measure.getSegment(0f, head, segmentPath, false)
-    }
-    drawPath(path = segmentPath, color = color, style = stroke)
-}
-
-/**
- * 双阶段编排开启时的输入框：动态纯紫渐变 + 漂移星点 + 边框流光。
- * 渐变是半透明叠层，叠在原毛玻璃之上，底层模糊仍透得出来，不做成不透明色块；
- * progress 0→1 平滑淡入/淡出（非硬切）；关闭且过渡结束时不启动无限动画、不绘制。
- * 相位只在绘制期读取，渐变流动/星点漂移闪烁/流光不触发输入框重组；绘制复用 Path/Stroke。
- */
-@Composable
-private fun Modifier.orchestratorStarfield(progress: Float, cornerRadiusDp: Float): Modifier {
-    val flowPhaseState = if (progress > 0.01f) {
-        val transition = rememberInfiniteTransition(label = "orchestrator_flow")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "orchestrator_flow_phase",
-        )
-    } else {
-        null
-    }
-    // 慢周期相位：驱动渐变来回流动、星点横向漂移和星云光晕游走。
-    val driftPhaseState = if (progress > 0.01f) {
-        val transition = rememberInfiniteTransition(label = "orchestrator_drift")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 12000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "orchestrator_drift_phase",
-        )
-    } else {
-        null
-    }
-    val borderPath = remember { Path() }
-    val segmentPath = remember { Path() }
-    val borderMeasure = remember { PathMeasure() }
-    val density = LocalDensity.current
-    // 边框线宽按 dp 定（旧版是 1.25px/1.75px，细到几乎看不见，是流光不显眼的主因）。
-    val baseStroke = remember(density) {
-        Stroke(width = with(density) { 1.2.dp.toPx() }, cap = StrokeCap.Round)
-    }
-    val cometGlowStroke = remember(density) {
-        Stroke(width = with(density) { 7.dp.toPx() }, cap = StrokeCap.Round)
-    }
-    val cometStroke = remember(density) {
-        Stroke(width = with(density) { 3.2.dp.toPx() }, cap = StrokeCap.Round)
-    }
-    val cometCoreStroke = remember(density) {
-        Stroke(width = with(density) { 1.6.dp.toPx() }, cap = StrokeCap.Round)
-    }
-    if (progress <= 0.01f) return this
-    return this.drawWithContent {
-        val flowPhase = flowPhaseState?.value ?: 0f
-        val driftPhase = driftPhaseState?.value ?: 0f
-        val driftAngle = driftPhase * 6.28318f
-        val radius = cornerRadiusDp.dp.toPx()
-        val inset = 1.dp.toPx()
-        borderPath.rewind()
-        borderPath.addRoundRect(
-            RoundRect(
-                rect = Rect(
-                    offset = Offset(inset, inset),
-                    size = Size(size.width - inset * 2f, size.height - inset * 2f),
-                ),
-                cornerRadius = CornerRadius(radius, radius),
-            ),
-        )
-        // 动态纯紫渐变 + 星云光晕 + 漂移星点，裁剪在输入框圆角内，
-        // 画在内容之下、毛玻璃之上；半透明叠层不遮挡底层模糊。
-        clipPath(borderPath) {
-            // 渐变窗口随慢周期左右来回流动（正弦往返，无跳变硬切）。
-            val gradientShift = sin(driftAngle) * size.width * 0.38f
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        OrchestratorDeepPurple.copy(alpha = 0.62f * progress),
-                        OrchestratorPurple.copy(alpha = 0.60f * progress),
-                        OrchestratorViolet.copy(alpha = 0.58f * progress),
-                        OrchestratorLavender.copy(alpha = 0.56f * progress),
-                        OrchestratorViolet.copy(alpha = 0.58f * progress),
-                        OrchestratorPurple.copy(alpha = 0.60f * progress),
-                    ),
-                    start = Offset(-size.width * 0.45f + gradientShift, 0f),
-                    end = Offset(size.width * 1.45f + gradientShift, size.height),
-                ),
-            )
-            // 两团柔和的紫色星云光晕反向游走，径向渐变到透明，不盖住模糊。
-            val nebulaRadius = size.width * 0.42f
-            val nebulaAX = size.width * (0.28f + 0.20f * sin(driftAngle))
-            val nebulaAY = size.height * (0.50f + 0.28f * cos(driftAngle))
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        OrchestratorPink.copy(alpha = 0.20f * progress),
-                        Color.Transparent,
-                    ),
-                    center = Offset(nebulaAX, nebulaAY),
-                    radius = nebulaRadius,
-                ),
-                radius = nebulaRadius,
-                center = Offset(nebulaAX, nebulaAY),
-            )
-            val nebulaBX = size.width * (0.74f - 0.20f * sin(driftAngle + 2.1f))
-            val nebulaBY = size.height * (0.50f + 0.28f * sin(driftAngle + 1.3f))
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        OrchestratorLavender.copy(alpha = 0.18f * progress),
-                        Color.Transparent,
-                    ),
-                    center = Offset(nebulaBX, nebulaBY),
-                    radius = nebulaRadius,
-                ),
-                radius = nebulaRadius,
-                center = Offset(nebulaBX, nebulaBY),
-            )
-            OrchestratorStars.forEach { star ->
-                // 星点按大小分层横向漂移（大星更快，视差感），到边缘淡出再从另一侧淡入。
-                val speed = 0.07f + star.radiusDp * 0.055f + (star.phase % 1f) * 0.03f
-                val driftedX = (star.x + driftPhase * speed) % 1f
-                val edgeFade = minOf(driftedX / 0.045f, (1f - driftedX) / 0.045f, 1f)
-                    .coerceIn(0f, 1f)
-                val bob = sin(flowPhase * 6.28318f * 0.5f + star.phase) * 1.6f.dp.toPx()
-                val twinkle = 0.62f + 0.38f * sin(flowPhase * 6.28318f + star.phase)
-                drawCircle(
-                    color = Color.White.copy(
-                        alpha = star.alpha * twinkle * edgeFade * progress,
-                    ),
-                    radius = star.radiusDp.dp.toPx() * (0.82f + 0.30f * twinkle),
-                    center = Offset(size.width * driftedX, size.height * star.y + bob),
-                )
-            }
-        }
-        drawContent()
-        // 浅紫底边勾勒整圈轮廓，随编排开关淡入淡出。
-        drawPath(
-            path = borderPath,
-            color = OrchestratorLavender.copy(alpha = 0.80f * progress),
-            style = baseStroke,
-        )
-        // 边框流光：一道香槟金彗星沿边框周长绕圈流动（旧版是横向扫过整圈的
-        // 宽幅渐变，高光被摊得太开、又和紫色底同色系，所以看不出来）。
-        // 三层叠加做出拖尾：外层金色光晕最长最淡，中层玫瑰金，内层白色亮芯最短；
-        // 前端再加一颗亮头，流动方向一眼可辨。
-        borderMeasure.setPath(borderPath, true)
-        val perimeter = borderMeasure.length
-        if (perimeter > 0f) {
-            val head = flowPhase * perimeter
-            val cometLength = perimeter * 0.22f
-            drawBorderCometSegment(
-                measure = borderMeasure,
-                segmentPath = segmentPath,
-                head = head,
-                segmentLength = cometLength,
-                totalLength = perimeter,
-                color = OrchestratorGold.copy(alpha = 0.38f * progress),
-                stroke = cometGlowStroke,
-            )
-            drawBorderCometSegment(
-                measure = borderMeasure,
-                segmentPath = segmentPath,
-                head = head,
-                segmentLength = cometLength * 0.82f,
-                totalLength = perimeter,
-                color = OrchestratorRoseGold.copy(alpha = 0.95f * progress),
-                stroke = cometStroke,
-            )
-            drawBorderCometSegment(
-                measure = borderMeasure,
-                segmentPath = segmentPath,
-                head = head,
-                segmentLength = cometLength * 0.55f,
-                totalLength = perimeter,
-                color = Color.White.copy(alpha = 0.98f * progress),
-                stroke = cometCoreStroke,
-            )
-            val headPosition = borderMeasure.getPosition(head)
-            drawCircle(
-                color = OrchestratorGold.copy(alpha = 0.45f * progress),
-                radius = 5.dp.toPx(),
-                center = headPosition,
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = progress),
-                radius = 2.2.dp.toPx(),
-                center = headPosition,
-            )
-        }
-    }
-}
 
 /**
  * Agent 输入器始终保持同一空间结构，聚焦、输入和执行过程只改变状态，不搬动操作入口。
@@ -749,7 +465,6 @@ internal fun AgentChatInputBar(
             targetValue = when {
                 isHoldingSpeech && holdCancelling -> StatusError.copy(alpha = 0.45f)
                 isHoldingSpeech -> MiuixTheme.colorScheme.primary.copy(alpha = 0.38f)
-                orchestratorEnabled -> OrchestratorPurple.copy(alpha = 0.55f)
                 else -> defaultInputBorderColor
             },
             animationSpec = tween(durationMillis = 180),
@@ -761,12 +476,6 @@ internal fun AgentChatInputBar(
             label = "input_container_border_width",
         )
         val inputShape = remember { GlassShape(24.dp) }
-        // 双阶段编排：输入框流畅渐变紫色（非硬切），边框带流光。
-        val orchestratorProgress by animateFloatAsState(
-            targetValue = if (orchestratorEnabled) 1f else 0f,
-            animationSpec = tween(durationMillis = 500),
-            label = "orchestrator_input_progress",
-        )
         var inputContainerTopPx by remember { mutableFloatStateOf(0f) }
 
         val enterToSend = appearance.enterToSendEnabled
@@ -870,7 +579,7 @@ internal fun AgentChatInputBar(
                     inputContainerTopPx = coordinates.boundsInWindow().top
                 },
         ) {
-            val baseContainerModifier = when {
+            val containerModifier = when {
                 useLiquidGlassInput -> {
                     Modifier
                         .fillMaxWidth()
@@ -944,14 +653,6 @@ internal fun AgentChatInputBar(
                         )
                 }
             }
-
-            val containerCornerRadiusDp = when {
-                useLiquidGlassInput -> 26f
-                flatPalette != null -> flatCornerRadius.value
-                else -> 24f
-            }
-            val containerModifier = baseContainerModifier
-                .orchestratorStarfield(orchestratorProgress, containerCornerRadiusDp)
 
             if (flatPalette != null) {
                 val inputClickSource = remember { MutableInteractionSource() }
