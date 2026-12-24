@@ -43,6 +43,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
@@ -343,6 +344,7 @@ private fun CloudDownloadProgressOverlay(modifier: Modifier = Modifier) {
     val percent = if (current.fraction >= 0f) (current.fraction * 100).toInt() else null
     Column(
         modifier = modifier
+            .onSizeChanged { CloudDownloadProgress.reportOverlayHeightPx(it.height) }
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(MiuixTheme.colorScheme.surfaceContainerHigh)

@@ -35,6 +35,17 @@ internal object CloudDownloadProgress {
     private val _state = MutableStateFlow<State?>(null)
     val state: StateFlow<State?> = _state.asStateFlow()
 
+    /**
+     * 悬浮进度卡的实测高度（px）。聊天列表据此在底部多留等高空间，
+     * 进度卡出现时消息自动抬高，不再与卡片重叠；字号缩放时也准确。
+     */
+    private val _overlayHeightPx = MutableStateFlow(0)
+    val overlayHeightPx: StateFlow<Int> = _overlayHeightPx.asStateFlow()
+
+    fun reportOverlayHeightPx(heightPx: Int) {
+        if (heightPx > 0) _overlayHeightPx.value = heightPx
+    }
+
     private const val CHANNEL_ID = "eta_cloud_download"
     private const val NOTIFICATION_ID = 0xC10D
 

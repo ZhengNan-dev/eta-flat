@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.components.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -89,6 +90,7 @@ import androidx.compose.ui.util.fastCoerceIn
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
+import io.github.mangi.eta.agent.cloud.CloudDownloadProgress
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
@@ -154,6 +156,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -592,6 +595,29 @@ private fun AgentChatScaffold(
     val activeTaskSnapshot = remember(visibleMessages, isStreaming) {
         if (!isStreaming) null else extractCurrentTurnTaskListSnapshot(visibleMessages, taskListSnapshotCache)
     }
+    // 云盘下载进度卡是壳层悬浮层，不占 Scaffold 底部栏高度；这里按其实测
+    // 高度给消息列表多留底部空间，卡片出现时内容平滑抬高、不被遮挡，
+    // 消失时平滑落回。首帧高度未测得时用卡片的近似高度兜底。
+    // 只观察“是否在下载”的布尔变化，避免进度每 200ms 更新时重组整个聊天区。
+    val cloudDownloadVisible by remember {
+        CloudDownloadProgress.state.map { it != null }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+    val cloudOverlayHeightPx by CloudDownloadProgress.overlayHeightPx.collectAsStateWithLifecycle()
+    val density = LocalDensity.current
+    val cloudDownloadExtraInset by animateDpAsState(
+        targetValue = if (cloudDownloadVisible) {
+            val cardHeight = if (cloudOverlayHeightPx > 0) {
+                with(density) { cloudOverlayHeightPx.toDp() }
+            } else {
+                84.dp
+            }
+            cardHeight + 12.dp
+        } else {
+            0.dp
+        },
+        animationSpec = tween(durationMillis = 300),
+        label = "cloudDownloadExtraInset",
+    )
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -651,7 +677,7 @@ private fun AgentChatScaffold(
             )
         },
     ) { innerPadding ->
-        val bottomPadding = innerPadding.calculateBottomPadding()
+        val bottomPadding = innerPadding.calculateBottomPadding() + cloudDownloadExtraInset
         Box(
             modifier = Modifier
                 .fillMaxSize()
