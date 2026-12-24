@@ -9,7 +9,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -82,8 +87,17 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -166,6 +180,78 @@ import androidx.compose.runtime.setValue
 private val SendButtonVisualSize = ChatInputActionIconSize
 private val SendIconSize = 16.dp
 private val StopIconSize = 10.dp
+
+private val OrchestratorPurple = Color(0xFF7C3AED)
+private val OrchestratorViolet = Color(0xFFA855F7)
+private val OrchestratorPink = Color(0xFFE879F9)
+
+/**
+ * 双阶段编排开启时的边框流光：紫色底边 + 一道高光沿边框流动。
+ * progress 0→1 平滑淡入/淡出；关闭且过渡结束时不启动无限动画、不绘制。
+ * 绘制期复用 Path/Stroke，避免每帧分配（见仓库绘制规范）。
+ */
+@Composable
+private fun Modifier.orchestratorGlowBorder(progress: Float, cornerRadiusDp: Float): Modifier {
+    // 只在绘制期读取相位，避免流光每帧触发整个输入框重组。
+    val flowPhaseState = if (progress > 0.01f) {
+        val transition = rememberInfiniteTransition(label = "orchestrator_flow")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "orchestrator_flow_phase",
+        )
+    } else {
+        null
+    }
+    val borderPath = remember { Path() }
+    val baseStroke = remember { Stroke(width = 1.25f) }
+    val flowStroke = remember { Stroke(width = 1.75f) }
+    if (progress <= 0.01f) return this
+    return this.drawWithContent {
+        drawContent()
+        val flowPhase = flowPhaseState?.value ?: 0f
+        val radius = cornerRadiusDp.dp.toPx()
+        val inset = flowStroke.width / 2f
+        borderPath.rewind()
+        borderPath.addRoundRect(
+            RoundRect(
+                rect = Rect(
+                    offset = Offset(inset, inset),
+                    size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                ),
+                cornerRadius = CornerRadius(radius, radius),
+            ),
+        )
+        // 紫色底边，随编排开关淡入淡出。
+        drawPath(
+            path = borderPath,
+            color = OrchestratorPurple.copy(alpha = 0.55f * progress),
+            style = baseStroke,
+        )
+        // 流光高光带：线性渐变随相位横向扫过边框。
+        val sweep = size.width * 1.6f
+        val startX = -sweep + flowPhase * (size.width + sweep)
+        drawPath(
+            path = borderPath,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    OrchestratorViolet.copy(alpha = 0.95f * progress),
+                    Color.White.copy(alpha = 0.95f * progress),
+                    OrchestratorPink.copy(alpha = 0.9f * progress),
+                    Color.Transparent,
+                ),
+                start = Offset(startX, 0f),
+                end = Offset(startX + sweep, size.height),
+            ),
+            style = flowStroke,
+        )
+    }
+}
 
 /**
  * Agent 输入器始终保持同一空间结构，聚焦、输入和执行过程只改变状态，不搬动操作入口。
@@ -465,6 +551,7 @@ internal fun AgentChatInputBar(
             targetValue = when {
                 isHoldingSpeech && holdCancelling -> StatusError.copy(alpha = 0.45f)
                 isHoldingSpeech -> MiuixTheme.colorScheme.primary.copy(alpha = 0.38f)
+                orchestratorEnabled -> OrchestratorPurple.copy(alpha = 0.55f)
                 else -> defaultInputBorderColor
             },
             animationSpec = tween(durationMillis = 180),
@@ -476,6 +563,15 @@ internal fun AgentChatInputBar(
             label = "input_container_border_width",
         )
         val inputShape = remember { GlassShape(24.dp) }
+        // 双阶段编排：输入框流畅渐变紫色（非硬切），边框带流光。
+        val orchestratorProgress by animateFloatAsState(
+            targetValue = if (orchestratorEnabled) 1f else 0f,
+            animationSpec = tween(durationMillis = 500),
+            label = "orchestrator_input_progress",
+        )
+        val orchestratorTint = OrchestratorPurple.copy(
+            alpha = (if (isDark) 0.20f else 0.13f) * orchestratorProgress,
+        )
         var inputContainerTopPx by remember { mutableFloatStateOf(0f) }
 
         val enterToSend = appearance.enterToSendEnabled
@@ -579,7 +675,7 @@ internal fun AgentChatInputBar(
                     inputContainerTopPx = coordinates.boundsInWindow().top
                 },
         ) {
-            val containerModifier = when {
+            val baseContainerModifier = when {
                 useLiquidGlassInput -> {
                     Modifier
                         .fillMaxWidth()
@@ -653,6 +749,20 @@ internal fun AgentChatInputBar(
                         )
                 }
             }
+
+            val containerCornerRadiusDp = when {
+                useLiquidGlassInput -> 26f
+                flatPalette != null -> flatCornerRadius.value
+                else -> 24f
+            }
+            val containerShape: Shape = when {
+                useLiquidGlassInput -> liquidInputShape
+                flatPalette != null -> RoundedCornerShape(flatCornerRadius)
+                else -> inputShape
+            }
+            val containerModifier = baseContainerModifier
+                .background(orchestratorTint, containerShape)
+                .orchestratorGlowBorder(orchestratorProgress, containerCornerRadiusDp)
 
             if (flatPalette != null) {
                 val inputClickSource = remember { MutableInteractionSource() }
