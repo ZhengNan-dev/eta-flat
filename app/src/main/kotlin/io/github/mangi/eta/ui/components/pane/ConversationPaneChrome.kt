@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.components.pane
 
 import io.github.mangi.eta.ui.components.cachedGlassMaterial
+import io.github.mangi.eta.ui.components.runtimeShaderSupported
 import io.github.mangi.eta.ui.components.cachedGlassStroke
 import io.github.mangi.eta.ui.components.cachedGlassStyle
 
@@ -89,7 +90,6 @@ import top.yukonga.miuix.kmp.icon.glass.SettingsFill
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.StatusWarning
 import io.github.mangi.eta.ui.components.TopBarBackdrop
@@ -283,7 +283,7 @@ internal fun ConversationPaneBottomDock(
     val dockInsets = if (applyIme) safeDockInsets.union(WindowInsets.ime) else safeDockInsets
 
     val progressiveBlurEnabled = LocalAppearanceSettings.current.progressiveBlurEnabled
-    val activeBackdrop = if (isRuntimeShaderSupported()) backdrop else null
+    val activeBackdrop = if (runtimeShaderSupported) backdrop else null
     val progressiveBackdrop = if (progressiveBlurEnabled) activeBackdrop else null
 
     val bottomScrimBrush = remember(containerColor) {

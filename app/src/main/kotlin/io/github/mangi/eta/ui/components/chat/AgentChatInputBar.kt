@@ -73,6 +73,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -148,6 +149,7 @@ import io.github.mangi.eta.ui.model.QuotedMessageUi
 import io.github.mangi.eta.ui.components.SpeechDictationButton
 import io.github.mangi.eta.ui.components.SpeechInputFeedback
 import io.github.mangi.eta.ui.components.rememberSpeechInput
+import io.github.mangi.eta.ui.components.runtimeShaderSupported
 import io.github.mangi.eta.ui.components.shortLabel
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -167,7 +169,6 @@ import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -199,6 +200,7 @@ private fun DrawScope.drawOrchestratorBorderSegment(
     totalLength: Float,
     brush: Brush,
     stroke: Stroke,
+    alpha: Float,
 ) {
     if (totalLength <= 0f || segmentLength <= 0f) return
     var normalizedHead = head % totalLength
@@ -211,7 +213,7 @@ private fun DrawScope.drawOrchestratorBorderSegment(
         measure.getSegment(totalLength + start, totalLength, segmentPath, true)
         measure.getSegment(0f, normalizedHead, segmentPath, false)
     }
-    drawPath(path = segmentPath, brush = brush, style = stroke)
+    drawPath(path = segmentPath, brush = brush, alpha = alpha, style = stroke)
 }
 
 /**
@@ -264,6 +266,49 @@ private data class FlowStop(
     val toFactor: Float,
 )
 
+// 性能：流光每层只切固定少量小段。旧版每 1.5dp 一段，两条弧三层
+// 合计每帧上千次 drawPath + 新建渐变画刷，是开销大头。颜色/透明度
+// 沿弧长变化很平缓，每段约 9dp（柔光层更宽、更淡，约 18dp）且段间
+// 首尾同色、平头相接，拼出来仍是一整条连续光弧，没有块感/珠感，
+// 亮峰仍只沿周长单调前进。端点颜色与弧位置无关，预先算好常驻，
+// 每帧不再逐段算色；淡入淡出改走 drawPath 的 alpha 参数。
+private const val OrchestratorBloomSegments = 16
+private const val OrchestratorFlowSegments = 32
+private const val OrchestratorHighlightSegments = 20
+
+private val OrchestratorBloomColors: List<Color> =
+    List(OrchestratorBloomSegments + 1) { index ->
+        orchestratorFlowColorAt(index.toFloat() / OrchestratorBloomSegments, 0.30f, null)
+    }
+private val OrchestratorFlowColors: List<Color> =
+    List(OrchestratorFlowSegments + 1) { index ->
+        orchestratorFlowColorAt(index.toFloat() / OrchestratorFlowSegments, 1.0f, null)
+    }
+private val OrchestratorHighlightColors: List<Color> =
+    List(OrchestratorHighlightSegments + 1) { index ->
+        orchestratorFlowColorAt(
+            index.toFloat() / OrchestratorHighlightSegments,
+            0.80f,
+            OrchestratorBorderHighlight,
+        )
+    }
+
+// 流光 7.2 秒绕一圈，相位量化到每圈 216 步即 30fps：60/120Hz 屏幕
+// 都整除，不跳帧；慢速流动下与全帧率观感一致，但静止聊天时不再
+// 逼着整屏毛玻璃以 120fps 重合成，这是待机开销的最大一项。
+private const val OrchestratorFlowStepsPerLap = 216
+
+/** 边框路径与周长测量缓存：尺寸/圆角不变时每帧直接复用，不重建路径、不重测周长。 */
+private class OrchestratorFlowGeometry {
+    var width: Float = -1f
+    var height: Float = -1f
+    var radius: Float = -1f
+    var inset: Float = -1f
+    var perimeter: Float = 0f
+    val path: Path = Path()
+    val measure: PathMeasure = PathMeasure()
+}
+
 /**
  * 画一条柔和渐隐的流光弧。颜色与透明度必须按弧长参数化：输入框宽而扁，
  * 长弧会同时覆盖上边与下边，若用尾端到前端的直线渐变，亮峰在投影折叠处
@@ -277,16 +322,15 @@ private fun DrawScope.drawOrchestratorFlowArc(
     head: Float,
     arcLength: Float,
     totalLength: Float,
-    maxAlpha: Float,
+    colors: List<Color>,
+    alpha: Float,
     stroke: Stroke,
-    fixedColor: Color? = null,
 ) {
-    if (totalLength <= 0f || arcLength <= 0f || maxAlpha <= 0f) return
+    if (totalLength <= 0f || arcLength <= 0f || alpha <= 0f) return
     val tail = head - arcLength
-    // 每段约 1.5dp 且用平头笔帽、几乎不重叠：旧版 7dp 小段加圆头笔帽
-    // 并重叠 4%，每个圆头都会叠加透明度，看起来一颗一颗的。平头小段
-    // 首尾同色相接，拼出来是一整条连续光弧，没有珠感。
-    val segments = (arcLength / 1.5.dp.toPx()).toInt().coerceIn(64, 240)
+    // 平头笔帽、段间首尾同色相接：圆头小段叠加透明度会一颗一颗，
+    // 平头小段拼出来是一整条连续光弧，没有珠感。
+    val segments = colors.size - 1
     val segmentLength = arcLength / segments
     for (index in 0 until segments) {
         val t0 = index.toFloat() / segments
@@ -298,10 +342,7 @@ private fun DrawScope.drawOrchestratorFlowArc(
         var normalizedHead = segmentHead % totalLength
         if (normalizedHead < 0f) normalizedHead += totalLength
         val brush = Brush.linearGradient(
-            colors = listOf(
-                orchestratorFlowColorAt(t0, maxAlpha, fixedColor),
-                orchestratorFlowColorAt(t1, maxAlpha, fixedColor),
-            ),
+            colors = listOf(colors[index], colors[index + 1]),
             start = measure.getPosition(normalizedTail),
             end = measure.getPosition(normalizedHead),
         )
@@ -314,6 +355,7 @@ private fun DrawScope.drawOrchestratorFlowArc(
             totalLength = totalLength,
             brush = brush,
             stroke = stroke,
+            alpha = alpha,
         )
     }
 }
@@ -327,7 +369,7 @@ private fun DrawScope.drawOrchestratorFlowArc(
 private fun Modifier.orchestratorBorderFlow(progress: Float, cornerRadiusDp: Float): Modifier {
     val flowPhaseState = if (progress > 0.01f) {
         val transition = rememberInfiniteTransition(label = "orchestrator_border_flow")
-        transition.animateFloat(
+        val rawPhaseState = transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -337,12 +379,19 @@ private fun Modifier.orchestratorBorderFlow(progress: Float, cornerRadiusDp: Flo
             ),
             label = "orchestrator_border_flow_phase",
         )
+        // 相位量化到 30fps 再进绘制期：量化值不变的帧不触发重绘，
+        // 整屏毛玻璃不必跟着流光以屏幕刷新率重合成。
+        remember(rawPhaseState) {
+            derivedStateOf {
+                (rawPhaseState.value * OrchestratorFlowStepsPerLap).toInt()
+                    .toFloat() / OrchestratorFlowStepsPerLap
+            }
+        }
     } else {
         null
     }
-    val borderPath = remember { Path() }
+    val geometry = remember { OrchestratorFlowGeometry() }
     val segmentPath = remember { Path() }
-    val borderMeasure = remember { PathMeasure() }
     val density = LocalDensity.current
     val baseStroke = remember(density) {
         Stroke(width = with(density) { 0.8.dp.toPx() }, cap = StrokeCap.Round)
@@ -362,66 +411,80 @@ private fun Modifier.orchestratorBorderFlow(progress: Float, cornerRadiusDp: Flo
     return this.drawWithContent {
         drawContent()
         val flowPhase = flowPhaseState?.value ?: 0f
-        // 极轻微的呼吸感，避免机械匀速的电子感。
+        // 极轻微的呼吸感，避免机械匀速的电子感。限帧后每秒只算 30 次。
         val breathing = 0.96f + 0.04f * sin(flowPhase * 4f * PI.toFloat())
         // 路径贴在边框线上（只内缩半个底边线宽），柔光由此向边框外溢出。
         val inset = 0.75.dp.toPx()
         val radius = (cornerRadiusDp.dp.toPx() - inset)
             .coerceIn(0f, (size.minDimension / 2f - inset).coerceAtLeast(0f))
-        borderPath.rewind()
-        borderPath.addRoundRect(
-            RoundRect(
-                rect = Rect(
-                    offset = Offset(inset, inset),
-                    size = Size(size.width - inset * 2f, size.height - inset * 2f),
+        // 路径与周长只在尺寸/圆角变化时重建，静止时每帧零重建。
+        if (geometry.width != size.width || geometry.height != size.height ||
+            geometry.radius != radius || geometry.inset != inset
+        ) {
+            geometry.width = size.width
+            geometry.height = size.height
+            geometry.radius = radius
+            geometry.inset = inset
+            geometry.path.rewind()
+            geometry.path.addRoundRect(
+                RoundRect(
+                    rect = Rect(
+                        offset = Offset(inset, inset),
+                        size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                    ),
+                    cornerRadius = CornerRadius(radius, radius),
                 ),
-                cornerRadius = CornerRadius(radius, radius),
-            ),
-        )
+            )
+            geometry.measure.setPath(geometry.path, true)
+            geometry.perimeter = geometry.measure.length
+        }
         // 极淡的发丝底边勾勒整圈轮廓，随编排开关淡入淡出。
         drawPath(
-            path = borderPath,
-            color = OrchestratorBorderSoft.copy(alpha = 0.50f * progress),
+            path = geometry.path,
+            color = OrchestratorBorderSoft,
+            alpha = 0.50f * progress,
             style = baseStroke,
         )
-        borderMeasure.setPath(borderPath, true)
-        val perimeter = borderMeasure.length
+        val perimeter = geometry.perimeter
         if (perimeter > 0f) {
             val head = flowPhase * perimeter
             // 两条完全等长、等亮、等宽的光弧，相差半个周长对着分布，
             // 同方向同速绕圈；不再是一条主弧加一条更短更淡的呼应弧。
             val arcLength = perimeter * 0.36f
-            for (arcHead in listOf(head, head + perimeter * 0.5f)) {
+            for (arcIndex in 0..1) {
+                val arcHead = head + arcIndex * perimeter * 0.5f
                 // 外层柔光：宽而极淡，只负责晕开，不形成粗描边。
                 drawOrchestratorFlowArc(
-                    measure = borderMeasure,
+                    measure = geometry.measure,
                     segmentPath = segmentPath,
                     head = arcHead,
                     arcLength = arcLength,
                     totalLength = perimeter,
-                    maxAlpha = 0.30f * progress * breathing,
+                    colors = OrchestratorBloomColors,
+                    alpha = progress * breathing,
                     stroke = bloomStroke,
                 )
                 // 光弧本体：细线、低饱和紫沿弧长渐变。
                 drawOrchestratorFlowArc(
-                    measure = borderMeasure,
+                    measure = geometry.measure,
                     segmentPath = segmentPath,
                     head = arcHead,
                     arcLength = arcLength,
                     totalLength = perimeter,
-                    maxAlpha = 1.0f * progress * breathing,
+                    colors = OrchestratorFlowColors,
+                    alpha = progress * breathing,
                     stroke = flowStroke,
                 )
                 // 内层高光丝：更细的近白紫，只在峰值附近隐约可见，两条弧一致。
                 drawOrchestratorFlowArc(
-                    measure = borderMeasure,
+                    measure = geometry.measure,
                     segmentPath = segmentPath,
                     head = arcHead,
                     arcLength = arcLength * 0.66f,
                     totalLength = perimeter,
-                    maxAlpha = 0.80f * progress * breathing,
+                    colors = OrchestratorHighlightColors,
+                    alpha = progress * breathing,
                     stroke = highlightStroke,
-                    fixedColor = OrchestratorBorderHighlight,
                 )
             }
         }
@@ -661,7 +724,7 @@ internal fun AgentChatInputBar(
         val useLiquidGlassInput = flatPalette != null &&
             appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
             glassBackdrop != null &&
-            isRuntimeShaderSupported()
+            runtimeShaderSupported
         val liquidInputShape = remember { GlassShape(26.dp) }
         val focusManager = LocalFocusManager.current
         val density = LocalDensity.current
@@ -928,7 +991,7 @@ internal fun AgentChatInputBar(
                                 inputShape,
                             )
                             .then(
-                                if (isHoldingSpeech && glassBackdrop != null && isRuntimeShaderSupported()) {
+                                if (isHoldingSpeech && glassBackdrop != null && runtimeShaderSupported) {
                                     Modifier.border(inputBorderWidth, inputBorderColor, inputShape)
                                 } else {
                                     Modifier

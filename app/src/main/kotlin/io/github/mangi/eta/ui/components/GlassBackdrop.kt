@@ -72,10 +72,12 @@ internal fun cachedGlassMaterial(isDark: Boolean) =
 
 internal fun cachedGlassStroke(isDark: Boolean) = if (isDark) glassStrokeDark else glassStrokeLight
 
+// 只在组合期（主线程）调用，不加锁：每个气泡重组都走这里，
+// synchronized 的竞争与内存屏障纯属浪费。
 private val glassShapeCache = HashMap<Dp, GlassShape>()
 
 internal fun cachedGlassShape(cornerRadius: Dp): GlassShape =
-    synchronized(glassShapeCache) { glassShapeCache.getOrPut(cornerRadius) { GlassShape(cornerRadius) } }
+    glassShapeCache.getOrPut(cornerRadius) { GlassShape(cornerRadius) }
 
 @Composable
 internal fun rememberGlassBackdrop(
@@ -168,8 +170,11 @@ internal fun rememberCompositeGlassBackdrop(
 internal class CompositeBackdrop(
     private val delegates: List<Backdrop>,
 ) : Backdrop {
-    override val isCoordinatesDependent: Boolean
-        get() = delegates.any { it.isCoordinatesDependent }
+    // 是否依赖坐标只取决于 delegate 构成，构造时算好；
+    // offsetResidual 是录制期写入的亚像素残差，必须每次现读，
+    // 缓存会让采样纹理与可见背景错位。
+    override val isCoordinatesDependent: Boolean =
+        delegates.any { it.isCoordinatesDependent }
     override val offsetResidualX: Float
         get() = delegates.maxOfOrNull { it.offsetResidualX } ?: 0f
     override val offsetResidualY: Float
@@ -181,23 +186,26 @@ internal class CompositeBackdrop(
         layerBlock: (GraphicsLayerScope.() -> Unit)?,
         downscaleFactor: Float,
     ) {
-        delegates.forEach { delegate ->
-            with(delegate) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) }
+        for (index in delegates.indices) {
+            with(delegates[index]) {
+                drawBackdrop(density, coordinates, layerBlock, downscaleFactor)
+            }
         }
     }
 }
 
 @Composable
 internal fun rememberCompositeBackdrop(vararg delegates: Backdrop?): Backdrop? {
-    val present: List<Backdrop> = delegates.filterNotNull()
-    val composite: Backdrop? = remember(present) {
+    // 直接以 delegates 本身为 remember key：每次重组不再新建 List
+    // 并逐项 equals 比较，delegate 实例不变时零分配。
+    return remember(*delegates) {
+        val present: List<Backdrop> = delegates.filterNotNull()
         when {
             present.isEmpty() -> null
             present.size == 1 -> present.single()
             else -> CompositeBackdrop(present)
         }
     }
-    return composite
 }
 
 /**
@@ -255,7 +263,12 @@ internal class DemandSceneBackdrop(
         layerBlock: (GraphicsLayerScope.() -> Unit)?,
         downscaleFactor: Float,
     ) {
-        lastSampledNanos = System.nanoTime()
+        // 空闲超时是 350ms，采样时间戳最多每 50ms 更新一次即可，
+        // 不必每次采样都写 volatile 字段。
+        val nowNanos = System.nanoTime()
+        if (nowNanos - lastSampledNanos > SAMPLE_STAMP_INTERVAL_NANOS) {
+            lastSampledNanos = nowNanos
+        }
         if (!activeVolatile && activationPosted.compareAndSet(false, true)) {
             mainHandler.post {
                 activationPosted.set(false)
@@ -278,6 +291,7 @@ internal class DemandSceneBackdrop(
 
     private companion object {
         const val IDLE_TIMEOUT_NANOS = 350_000_000L
+        const val SAMPLE_STAMP_INTERVAL_NANOS = 50_000_000L
     }
 }
 

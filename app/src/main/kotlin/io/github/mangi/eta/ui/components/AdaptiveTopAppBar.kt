@@ -10,7 +10,6 @@ import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -22,7 +21,7 @@ fun AdaptiveTopAppBar(
     title: String,
     modifier: Modifier = Modifier,
     backdrop: Backdrop? = null,
-    progressiveBlur: Boolean = isRuntimeShaderSupported() && LocalAppearanceSettings.current.progressiveBlurEnabled,
+    progressiveBlur: Boolean = runtimeShaderSupported && LocalAppearanceSettings.current.progressiveBlurEnabled,
     expandable: Boolean = !rememberIsWideScreen(),
     subtitle: String = "",
     scrollBehavior: ScrollBehavior? = null,

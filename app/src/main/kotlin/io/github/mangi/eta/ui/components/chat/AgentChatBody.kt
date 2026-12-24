@@ -111,6 +111,7 @@ import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.app.LocalChatContentBackdrop
 import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
 import io.github.mangi.eta.ui.components.plugin.PluginInstallConfirmCard
+import io.github.mangi.eta.ui.components.runtimeShaderSupported
 import io.github.mangi.eta.ui.state.AgentConversationRevisionReducer
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.FlatScrollToBottomButton
@@ -151,7 +152,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShadows
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -565,7 +565,7 @@ private fun AgentChatScaffold(
     val appearance = LocalAppearanceSettings.current
     val useLiquidGlass = flatShell &&
         appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
-        isRuntimeShaderSupported()
+        runtimeShaderSupported
     val wallpaperBackdrop = LocalChatWallpaperBackdrop.current
     // 消息层只录消息列表本身（单层 capture，内部不再嵌套 capture）；
     // 输入框/侧栏组合采样壁纸层 + 消息层。miuix 会跳过祖先 capture /
@@ -1067,7 +1067,7 @@ internal fun AgentConversationMessages(
         appearance.chatBackground.type != ChatBackgroundType.NONE
     val useLiquidGlass = flatShell && !assistantOverlay &&
         appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
-        isRuntimeShaderSupported()
+        runtimeShaderSupported
     val wallpaperBackdrop = LocalChatWallpaperBackdrop.current
     // 液态玻璃下消息列表已被外层消息层 capture 录制，这里不能再嵌一层
     // capture，否则输入框/侧栏采到的只有背景没有文字；回到底部按钮改采

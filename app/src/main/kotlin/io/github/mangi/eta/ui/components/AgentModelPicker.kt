@@ -110,7 +110,6 @@ import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -167,7 +166,7 @@ internal fun AgentTopBarChatHeader(
     val useLiquidGlassPill = isFlatMode &&
         appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
         pageBackdrop != null &&
-        isRuntimeShaderSupported()
+        runtimeShaderSupported
     val hasCustomBg = isFlatMode && chatBg.type != ChatBackgroundType.NONE
     val useFloatingTitleShadow = isFlatMode && !useLiquidGlassPill && chatBg.type == ChatBackgroundType.CUSTOM_IMAGE
     val headerTextShadow = if (useFloatingTitleShadow) {

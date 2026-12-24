@@ -53,6 +53,7 @@ import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.components.AdaptiveTopAppBar
+import io.github.mangi.eta.ui.components.runtimeShaderSupported
 import io.github.mangi.eta.ui.components.AgentTopBarChatHeader
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.chat.shell.ChatBackgroundLayer
@@ -102,7 +103,6 @@ import top.yukonga.miuix.kmp.icon.glass.NewMessage
 import top.yukonga.miuix.kmp.icon.glass.Sidebar
 import top.yukonga.miuix.kmp.icon.glass.VolumeOff
 import top.yukonga.miuix.kmp.icon.glass.VolumeUp
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -173,7 +173,7 @@ internal fun AgentAppShell(
         val hasCustomHomeBg = useFlatHomeShell && chatBg.type != ChatBackgroundType.NONE
         val useLiquidGlassHome = useFlatHomeShell &&
             appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
-            isRuntimeShaderSupported()
+            runtimeShaderSupported
         // 首页顶栏高度固定，不参与折叠；未绑定顶栏的滚动行为会吞掉聊天列表的单向滑动。
         val scrollBehavior = if (currentRoute is AppRoute.Home) null else MiuixScrollBehavior()
         val flatPalette = if (useFlatHomeShell) rememberFlatChatPalette() else null
