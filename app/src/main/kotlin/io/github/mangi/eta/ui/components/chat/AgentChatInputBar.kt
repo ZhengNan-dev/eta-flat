@@ -299,7 +299,8 @@ private fun Modifier.orchestratorBorderFlow(progress: Float, cornerRadiusDp: Flo
         Stroke(width = with(density) { 0.8.dp.toPx() }, cap = StrokeCap.Round)
     }
     val bloomStroke = remember(density) {
-        Stroke(width = with(density) { 3.5.dp.toPx() }, cap = StrokeCap.Round)
+        // 柔光宽于边框并向外溢出几 dp；绘制层在容器裁剪之外，不会被切掉。
+        Stroke(width = with(density) { 5.5.dp.toPx() }, cap = StrokeCap.Round)
     }
     val flowStroke = remember(density) {
         Stroke(width = with(density) { 1.35.dp.toPx() }, cap = StrokeCap.Round)
@@ -313,9 +314,10 @@ private fun Modifier.orchestratorBorderFlow(progress: Float, cornerRadiusDp: Flo
         val flowPhase = flowPhaseState?.value ?: 0f
         // 极轻微的呼吸感，避免机械匀速的电子感。
         val breathing = 0.92f + 0.08f * sin(flowPhase * 4f * PI.toFloat())
-        val inset = 1.5.dp.toPx()
-        val radius = cornerRadiusDp.dp.toPx()
-            .coerceAtMost((size.minDimension / 2f - inset).coerceAtLeast(0f))
+        // 路径贴在边框线上（只内缩半个底边线宽），柔光由此向边框外溢出。
+        val inset = 0.75.dp.toPx()
+        val radius = (cornerRadiusDp.dp.toPx() - inset)
+            .coerceIn(0f, (size.minDimension / 2f - inset).coerceAtLeast(0f))
         borderPath.rewind()
         borderPath.addRoundRect(
             RoundRect(
@@ -808,87 +810,92 @@ internal fun AgentChatInputBar(
                     inputContainerTopPx = coordinates.boundsInWindow().top
                 },
         ) {
-            val containerModifier = when {
-                useLiquidGlassInput -> {
-                    Modifier
-                        .fillMaxWidth()
-                        .glassPanel(
-                            backdrop = glassBackdrop,
-                            shape = liquidInputShape,
-                            style = cachedGlassStyle(isDark),
-                            material = cachedGlassMaterial(isDark),
-                            stroke = cachedGlassStroke(isDark),
-                            shadow = GlassShadows.Float,
-                            shading = false,
-                        )
-                        // 毛玻璃之上叠 tint，避免壁纸颜色（蓝天等）整块透出显得突兀；
-                        // 只去加号/发送的圆形底，输入框本身的背景保留。
-                        .background(
-                            flatPalette.surfaceElevated.copy(alpha = if (isDark) 0.16f else 0.24f),
-                            liquidInputShape,
-                        )
-                        .then(
-                            if (isHoldingSpeech) {
-                                Modifier.border(inputBorderWidth, inputBorderColor, liquidInputShape)
-                            } else {
-                                Modifier
-                            },
-                        )
-                }
-                flatPalette != null -> {
-                    Modifier
-                        .fillMaxWidth()
-                        .flatInputContainer(
-                            palette = flatPalette,
-                            borderColor = inputBorderColor,
-                            borderWidth = inputBorderWidth,
-                            cornerRadius = flatCornerRadius,
-                            chatBackground = appearance.chatBackground,
-                            useHighlightBorder = !isHoldingSpeech,
-                        )
-                }
-                else -> {
-                    Modifier
-                        .fillMaxWidth()
-                        .glassPanel(
-                            backdrop = glassBackdrop,
-                            shape = inputShape,
-                            style = cachedGlassStyle(isDark),
-                            material = cachedGlassMaterial(isDark),
-                            stroke = cachedGlassStroke(isDark),
-                            shadow = GlassShadows.Regular,
-                            shading = false,
-                            fallback = Modifier
-                                .squircleSurface(
-                                    color = inputBg,
-                                    cornerRadius = 24.dp,
-                                )
-                                .squircleBorder(
-                                    width = inputBorderWidth,
-                                    color = inputBorderColor,
-                                    cornerRadius = 24.dp,
-                                ),
-                        )
-                        .background(
-                            inputBg.copy(alpha = if (isDark) 0.16f else 0.24f),
-                            inputShape,
-                        )
-                        .then(
-                            if (isHoldingSpeech && glassBackdrop != null && isRuntimeShaderSupported()) {
-                                Modifier.border(inputBorderWidth, inputBorderColor, inputShape)
-                            } else {
-                                Modifier
-                            },
-                        )
-                }
-            }.orchestratorBorderFlow(
-                progress = orchestratorBorderProgress,
-                cornerRadiusDp = when {
-                    useLiquidGlassInput -> 26f
-                    flatPalette != null -> flatCornerRadius.value
-                    else -> 24f
-                },
-            )
+            // 流光必须挂在修饰链最外层：玻璃/扁平容器都带圆角裁剪，
+            // 挂在内层时超出边框的光晕会被容器切掉（底部硬截断）。
+            val containerModifier = Modifier
+                .fillMaxWidth()
+                .orchestratorBorderFlow(
+                    progress = orchestratorBorderProgress,
+                    cornerRadiusDp = when {
+                        useLiquidGlassInput -> 26f
+                        flatPalette != null -> flatCornerRadius.value
+                        else -> 24f
+                    },
+                )
+                .then(when {
+                    useLiquidGlassInput -> {
+                        Modifier
+                            .fillMaxWidth()
+                            .glassPanel(
+                                backdrop = glassBackdrop,
+                                shape = liquidInputShape,
+                                style = cachedGlassStyle(isDark),
+                                material = cachedGlassMaterial(isDark),
+                                stroke = cachedGlassStroke(isDark),
+                                shadow = GlassShadows.Float,
+                                shading = false,
+                            )
+                            // 毛玻璃之上叠 tint，避免壁纸颜色（蓝天等）整块透出显得突兀；
+                            // 只去加号/发送的圆形底，输入框本身的背景保留。
+                            .background(
+                                flatPalette.surfaceElevated.copy(alpha = if (isDark) 0.16f else 0.24f),
+                                liquidInputShape,
+                            )
+                            .then(
+                                if (isHoldingSpeech) {
+                                    Modifier.border(inputBorderWidth, inputBorderColor, liquidInputShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                    }
+                    flatPalette != null -> {
+                        Modifier
+                            .fillMaxWidth()
+                            .flatInputContainer(
+                                palette = flatPalette,
+                                borderColor = inputBorderColor,
+                                borderWidth = inputBorderWidth,
+                                cornerRadius = flatCornerRadius,
+                                chatBackground = appearance.chatBackground,
+                                useHighlightBorder = !isHoldingSpeech,
+                            )
+                    }
+                    else -> {
+                        Modifier
+                            .fillMaxWidth()
+                            .glassPanel(
+                                backdrop = glassBackdrop,
+                                shape = inputShape,
+                                style = cachedGlassStyle(isDark),
+                                material = cachedGlassMaterial(isDark),
+                                stroke = cachedGlassStroke(isDark),
+                                shadow = GlassShadows.Regular,
+                                shading = false,
+                                fallback = Modifier
+                                    .squircleSurface(
+                                        color = inputBg,
+                                        cornerRadius = 24.dp,
+                                    )
+                                    .squircleBorder(
+                                        width = inputBorderWidth,
+                                        color = inputBorderColor,
+                                        cornerRadius = 24.dp,
+                                    ),
+                            )
+                            .background(
+                                inputBg.copy(alpha = if (isDark) 0.16f else 0.24f),
+                                inputShape,
+                            )
+                            .then(
+                                if (isHoldingSpeech && glassBackdrop != null && isRuntimeShaderSupported()) {
+                                    Modifier.border(inputBorderWidth, inputBorderColor, inputShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                    }
+                })
 
             if (flatPalette != null) {
                 val inputClickSource = remember { MutableInteractionSource() }
