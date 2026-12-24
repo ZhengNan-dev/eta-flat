@@ -175,7 +175,6 @@ internal object AgentModelClient {
                 memoryWritable = roleplayContext == null,
                 capabilities = capabilities,
                 localWebSearch = !effectiveConfig.usesHostedWebSearch,
-                cloudResolveTools = Prefs.isEnabled(Prefs.Keys.AGENT_CLOUD_RESOLVE_ENABLED),
                 disabledTools = Prefs.disabledTools(),
             )
             for (index in 0 until additionalTools.length()) {

@@ -3,17 +3,8 @@ package io.github.mangi.eta.ui.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
-import io.github.mangi.eta.agent.cloud.CloudDownloadProgress
 import io.github.mangi.eta.config.Prefs
-import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -43,7 +34,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
@@ -320,114 +310,7 @@ internal fun AgentAppShell(
                 shellContent()
             }
         }
-        CloudDownloadProgressOverlay(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 104.dp),
-        )
     }
-}
-
-/** 云盘下载实时进度悬浮卡：文件名、百分比、已下/总大小与速度，下载中常驻，完成/失败后自动消失。 */
-@Composable
-private fun CloudDownloadProgressOverlay(modifier: Modifier = Modifier) {
-    val state by CloudDownloadProgress.state.collectAsStateWithLifecycle()
-    val current = state ?: return
-    LaunchedEffect(current.done, current.failed) {
-        if (current.done || current.failed) {
-            delay(2_500)
-            CloudDownloadProgress.clear()
-        }
-    }
-    val percent = if (current.fraction >= 0f) (current.fraction * 100).toInt() else null
-    Column(
-        modifier = modifier
-            .onSizeChanged { CloudDownloadProgress.reportOverlayHeightPx(it.height) }
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = current.filename,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.size(12.dp))
-            Text(
-                text = when {
-                    current.failed -> stringResource(R.string.cloud_download_failed)
-                    current.done -> stringResource(R.string.cloud_download_done)
-                    percent != null -> "$percent%"
-                    else -> stringResource(R.string.cloud_downloading)
-                },
-                style = MiuixTheme.textStyles.body2,
-                color = if (current.failed) {
-                    MiuixTheme.colorScheme.error
-                } else {
-                    MiuixTheme.colorScheme.primary
-                },
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(MiuixTheme.colorScheme.outline.copy(alpha = 0.35f)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(
-                        when {
-                            current.done -> 1f
-                            current.fraction >= 0f -> current.fraction.coerceAtLeast(0.02f)
-                            else -> 0.15f
-                        },
-                    )
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(
-                        if (current.failed) {
-                            MiuixTheme.colorScheme.error
-                        } else {
-                            MiuixTheme.colorScheme.primary
-                        },
-                    ),
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = buildString {
-                append(formatCloudBytes(current.downloadedBytes))
-                if (current.totalBytes > 0) {
-                    append(" / ")
-                    append(formatCloudBytes(current.totalBytes))
-                }
-                if (!current.done && !current.failed && current.speedBytesPerSecond > 0) {
-                    append(" · ")
-                    append(formatCloudBytes(current.speedBytesPerSecond))
-                    append("/s")
-                }
-            },
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
-}
-
-private fun formatCloudBytes(bytes: Long): String = when {
-    bytes >= 1_073_741_824L -> String.format("%.2f GB", bytes / 1_073_741_824.0)
-    bytes >= 1_048_576L -> String.format("%.1f MB", bytes / 1_048_576.0)
-    bytes >= 1024L -> String.format("%.0f KB", bytes / 1024.0)
-    else -> "$bytes B"
 }
 
 @Composable
@@ -839,7 +722,6 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.SystemEnhance -> stringResource(R.string.route_system_enhancements)
     is AppRoute.Settings -> stringResource(R.string.route_settings)
     is AppRoute.SpeechSettings -> stringResource(R.string.speech_settings_title)
-    is AppRoute.CloudResolveSettings -> stringResource(R.string.cloud_resolve_title)
     is AppRoute.SpeechRecognition -> stringResource(R.string.speech_recognition_title)
     is AppRoute.SpeechSynthesis -> stringResource(R.string.speech_synthesis_title)
     is AppRoute.SpeechOss -> stringResource(R.string.speech_oss_title)

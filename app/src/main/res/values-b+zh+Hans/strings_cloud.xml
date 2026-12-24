@@ -1,23 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="cloud_resolve_title">云盘解析</string>
-    <string name="cloud_quark">夸克网盘</string>
-    <string name="cloud_pan123">123 云盘</string>
-    <string name="cloud_baidu">百度网盘</string>
-    <string name="cloud_logged_in">已登录（点按重新登录）</string>
-    <string name="cloud_not_logged_in">未登录（点按登录）</string>
-    <string name="cloud_logout">退出 %1$s 登录</string>
-    <string name="cloud_save_login">保存登录状态</string>
-    <string name="cloud_resolve_note">登录夸克/123/百度后，内置解析可下载大文件和需登录的分享（百度下载必须登录）。Cookie 仅加密保存在本机。抖音无需登录；聊天里发分享链接说“解析”即可。</string>
-    <string name="cloud_login_not_detected">未检测到登录态，请先在上方网页完成登录，再点保存。</string>
-    <string name="cloud_login_load_failed">登录页加载失败</string>
-    <string name="cloud_retry">重试</string>
-    <string name="cloud_validating_login">正在校验登录态…</string>
-    <string name="cloud_resolve_enabled">启用云盘解析</string>
-    <string name="cloud_resolve_enabled_summary">关闭后解析工具不发送给模型，省 token；需要解析时再打开</string>
-    <string name="cloud_download_channel">云盘下载</string>
-    <string name="cloud_downloading">正在下载…</string>
-    <string name="cloud_downloading_percent">正在下载 %1$d%%</string>
-    <string name="cloud_download_done">下载完成</string>
-    <string name="cloud_download_failed">下载失败</string>
-</resources>
+<resources />

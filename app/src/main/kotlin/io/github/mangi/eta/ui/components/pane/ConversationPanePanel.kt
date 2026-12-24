@@ -188,8 +188,7 @@ internal fun ConversationPanePanel(
         state.conversations.filter { it.projectId != null }.groupBy { it.projectId!! }
     }
     var projectsSectionExpanded by remember { mutableStateOf(true) }
-    // 云盘解析 / 破甲 两个总开关从右上角溢出菜单、设置页挪到侧栏随手开关。
-    var cloudResolveEnabled by remember { mutableStateOf(Prefs.isEnabled(Prefs.Keys.AGENT_CLOUD_RESOLVE_ENABLED)) }
+    // 破甲总开关在侧栏随手开关。
     var purgeEnabled by remember { mutableStateOf(Prefs.isEnabled(Prefs.Keys.AGENT_PURGE_ENABLED)) }
     val expandedProjectIds = remember { mutableStateMapOf<String, Boolean>() }
     val shownAllProjectIds = remember { mutableStateMapOf<String, Boolean>() }
@@ -318,18 +317,6 @@ internal fun ConversationPanePanel(
                                                     icon = MiuixIcons.Glass.ClockOutline,
                                                     title = stringResource(R.string.route_scheduled_tasks),
                                                     onClick = onOpenScheduledTasks,
-                                                ),
-                                                FlatPaneNavEntry(
-                                                    icon = MiuixIcons.Glass.Download,
-                                                    title = stringResource(R.string.cloud_resolve_title),
-                                                    isToggle = true,
-                                                    checked = cloudResolveEnabled,
-                                                    onCheckedChange = { value ->
-                                                        cloudResolveEnabled = value
-                                                        Prefs.localAgentPreferences()?.edit()
-                                                            ?.putBoolean(Prefs.Keys.AGENT_CLOUD_RESOLVE_ENABLED, value)
-                                                            ?.apply()
-                                                    },
                                                 ),
                                                 FlatPaneNavEntry(
                                                     icon = Icons.Rounded.Security,

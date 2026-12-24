@@ -87,7 +87,7 @@ internal object AgentPromptBuilder {
     private val TERMINAL_AND_FILE_TOOL_NAMES =
         AgentTerminalToolCatalog.names + AgentFileToolCatalog.names + "read_image"
 
-    private val WEB_AND_BROWSER_TOOL_NAMES = setOf("web_search", "image_search", "fetch_url", "browser_use", "cloud_resolve")
+    private val WEB_AND_BROWSER_TOOL_NAMES = setOf("web_search", "image_search", "fetch_url", "browser_use")
 
     /**
      * 面向外部客户端的自包含 GUI 操作规范。
@@ -169,7 +169,7 @@ internal object AgentPromptBuilder {
             (visibleToolNames == null || visibleToolNames.any { it in TERMINAL_AND_FILE_TOOL_NAMES })
         val hasWebOrBrowserTools = visibleToolNames != emptySet<String>() && (
             config.usesHostedWebSearch ||
-                ((config.browserTools || visibleToolNames == null || "cloud_resolve" in visibleToolNames) && (visibleToolNames == null || visibleToolNames.any { it in WEB_AND_BROWSER_TOOL_NAMES }))
+                ((config.browserTools || visibleToolNames == null) && (visibleToolNames == null || visibleToolNames.any { it in WEB_AND_BROWSER_TOOL_NAMES }))
             )
         val hasSubagentTools = config.subagentTools &&
             (visibleToolNames == null || AgentSubagentToolCatalog.TOOL_NAME in visibleToolNames)
@@ -408,10 +408,6 @@ internal object AgentPromptBuilder {
                 appendLine("- 静态网页读取使用 fetch_url。")
             hasBrowserUse ->
                 appendLine("- 需 JS、登录、网页交互或截图使用 browser_use（复用会话页面与登录态，用户接管时等待离开）；仅交给外部 App 打开用 open_uri。")
-        }
-        // 云盘解析关掉时提示词也不带这一段，省 token（visibleToolNames 不含 cloud_resolve）。
-        if (visibleToolNames == null || "cloud_resolve" in visibleToolNames) {
-            appendLine("- 用户说解析、发夸克/123/百度网盘分享链接或抖音链接时，默认直接调用 cloud_resolve（resolve 列文件、download 下载），不要用浏览器打开分享页。cloud_resolve resolve 返回带 index 编号的文件列表，回复时按编号列出让用户选，用户报几号就用 file_index=几下载（说几下载几）。cloud_resolve 下载结果含 video_card 时，回复必须原样输出该 eta-video 代码块让用户在卡片内播放，不要只报路径。")
         }
         appendLine("- 引用来源时附标题与原始 URL 的 Markdown 链接；遇验证码、限流或截断如实说明。")
         appendLine("</web_and_browser>")

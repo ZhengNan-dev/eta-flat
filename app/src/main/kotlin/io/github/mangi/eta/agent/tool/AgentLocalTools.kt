@@ -4,7 +4,6 @@ import android.content.Context
 import android.view.Display
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
-import io.github.mangi.eta.agent.cloud.CloudResolveTools
 import io.github.mangi.eta.agent.context.PersonalSearchTools
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.device.DeviceControlUnavailableException
@@ -278,7 +277,6 @@ internal class AgentLocalTools(
             }
             when (effectiveName) {
                 "get_current_context" -> textResult(DeviceContextTool.current(context))
-                "cloud_resolve" -> textResult(CloudResolveTools.execute(context, args))
                 "search_apps" -> textResult(appLaunchTools.searchApps(args))
                 "launch_app" -> {
                     guiTools.clearObservation()

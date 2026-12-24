@@ -49,7 +49,6 @@ internal object Prefs {
         const val AGENT_AUTO_COMPACTION_ENABLED = "agent_auto_compaction_enabled"
         const val AGENT_SUBAGENT_ENABLED = "agent_subagent_enabled"
         const val AGENT_SKILL_GITHUB_TOOLS = "agent_skill_github_tools"
-        const val AGENT_CLOUD_RESOLVE_ENABLED = "agent_cloud_resolve_enabled"
         const val AGENT_VIRTUAL_DISPLAY_ENABLED = "agent_virtual_display_enabled"
         const val AGENT_KEEP_SCREEN_ON_ENABLED = "agent_keep_screen_on_enabled"
         const val AGENT_APP_INSPECT_ENABLED = "agent_app_inspect_enabled"
@@ -81,7 +80,6 @@ internal object Prefs {
             AGENT_AUTO_COMPACTION_ENABLED to true,
             AGENT_SUBAGENT_ENABLED to true,
             AGENT_SKILL_GITHUB_TOOLS to false,
-            AGENT_CLOUD_RESOLVE_ENABLED to true,
             AGENT_VIRTUAL_DISPLAY_ENABLED to true,
             AGENT_KEEP_SCREEN_ON_ENABLED to true,
             AGENT_APP_INSPECT_ENABLED to false,
@@ -102,7 +100,6 @@ internal object Prefs {
             AGENT_AUTO_COMPACTION_ENABLED,
             AGENT_SUBAGENT_ENABLED,
             AGENT_SKILL_GITHUB_TOOLS,
-            AGENT_CLOUD_RESOLVE_ENABLED,
             AGENT_VIRTUAL_DISPLAY_ENABLED,
             AGENT_KEEP_SCREEN_ON_ENABLED,
             AGENT_APP_INSPECT_ENABLED,

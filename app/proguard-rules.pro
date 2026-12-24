@@ -86,7 +86,3 @@
 -keep class io.github.mangi.eta.agent.inspect.AppInspectCalibrationProbe {
     *;
 }
-
-# TurboDL 原生引擎 JNI 桥（YunGet 同款）：类名/方法名被 .so 按签名查找，禁止混淆改名。
--keep class dev.turbodl.nativebridge.NativeBridge { *; }
--keep class dev.turbodl.nativebridge.NativeSnapshot { public <init>(long[],java.lang.String,java.lang.String); *; }

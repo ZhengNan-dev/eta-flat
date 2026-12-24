@@ -25,15 +25,12 @@ internal object AgentToolCatalog {
         memoryWritable: Boolean = true,
         capabilities: AgentToolCapabilities = AgentToolCapabilities(rootAvailable = true),
         localWebSearch: Boolean = true,
-        cloudResolveTools: Boolean = true,
         disabledTools: Set<String> = emptySet(),
     ): JSONArray =
         capabilities.project(JSONArray().also { tools ->
             AgentTaskListToolCatalog.appendTo(tools)
             AgentUserQuestionToolCatalog.appendTo(tools)
             AgentContextAppToolCatalog.appendTo(tools)
-            // 云盘解析关掉时工具不进目录，模型看不到它，省下每轮的工具描述 token。
-            if (cloudResolveTools) AgentCloudToolCatalog.appendTo(tools)
             if (appInspectTools) {
                 AppInspectToolCatalog.appendTo(tools, advanced = appInspectAdvanced)
             }
