@@ -96,8 +96,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -124,6 +124,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.data.model.ChatBackgroundType
@@ -184,15 +185,54 @@ private val StopIconSize = 10.dp
 private val OrchestratorPurple = Color(0xFF7C3AED)
 private val OrchestratorViolet = Color(0xFFA855F7)
 private val OrchestratorPink = Color(0xFFE879F9)
+private val OrchestratorBlue = Color(0xFF2F6BFF)
+private val OrchestratorIndigo = Color(0xFF635BFF)
+private val OrchestratorLavender = Color(0xFFB06CFF)
+
+/** 星点：x/y 为容器内比例位置，radiusDp 半径，alpha 基础不透明度，phase 闪烁相位。 */
+private data class OrchestratorStar(
+    val x: Float,
+    val y: Float,
+    val radiusDp: Float,
+    val alpha: Float,
+    val phase: Float,
+)
+
+private val OrchestratorStars = listOf(
+    OrchestratorStar(0.04f, 0.38f, 1.1f, 0.55f, 0.0f),
+    OrchestratorStar(0.09f, 0.68f, 1.6f, 0.85f, 1.3f),
+    OrchestratorStar(0.14f, 0.28f, 0.9f, 0.45f, 2.6f),
+    OrchestratorStar(0.19f, 0.55f, 1.3f, 0.75f, 0.7f),
+    OrchestratorStar(0.24f, 0.80f, 1.0f, 0.50f, 3.9f),
+    OrchestratorStar(0.29f, 0.36f, 1.8f, 0.95f, 2.1f),
+    OrchestratorStar(0.34f, 0.64f, 1.0f, 0.55f, 5.0f),
+    OrchestratorStar(0.39f, 0.24f, 1.2f, 0.65f, 1.8f),
+    OrchestratorStar(0.44f, 0.74f, 1.5f, 0.80f, 4.4f),
+    OrchestratorStar(0.49f, 0.44f, 0.9f, 0.45f, 0.4f),
+    OrchestratorStar(0.54f, 0.30f, 1.4f, 0.75f, 3.2f),
+    OrchestratorStar(0.59f, 0.66f, 1.1f, 0.60f, 5.6f),
+    OrchestratorStar(0.64f, 0.82f, 1.7f, 0.90f, 1.0f),
+    OrchestratorStar(0.69f, 0.38f, 1.0f, 0.50f, 2.9f),
+    OrchestratorStar(0.74f, 0.58f, 1.3f, 0.70f, 4.8f),
+    OrchestratorStar(0.79f, 0.26f, 0.9f, 0.45f, 0.9f),
+    OrchestratorStar(0.84f, 0.70f, 1.6f, 0.85f, 3.6f),
+    OrchestratorStar(0.89f, 0.42f, 1.1f, 0.60f, 5.3f),
+    OrchestratorStar(0.94f, 0.62f, 1.4f, 0.75f, 1.6f),
+    OrchestratorStar(0.97f, 0.30f, 0.9f, 0.50f, 4.1f),
+    OrchestratorStar(0.16f, 0.86f, 0.8f, 0.40f, 2.3f),
+    OrchestratorStar(0.47f, 0.88f, 0.8f, 0.40f, 5.9f),
+    OrchestratorStar(0.72f, 0.14f, 0.8f, 0.40f, 0.2f),
+    OrchestratorStar(0.91f, 0.86f, 0.8f, 0.40f, 3.0f),
+)
 
 /**
- * 双阶段编排开启时的边框流光：紫色底边 + 一道高光沿边框流动。
- * progress 0→1 平滑淡入/淡出；关闭且过渡结束时不启动无限动画、不绘制。
- * 绘制期复用 Path/Stroke，避免每帧分配（见仓库绘制规范）。
+ * 双阶段编排开启时的输入框：蓝紫渐变 + 白色星点 + 边框流光。
+ * 渐变是半透明叠层，叠在原毛玻璃之上，底层模糊仍透得出来，不做成不透明色块；
+ * progress 0→1 平滑淡入/淡出（非硬切）；关闭且过渡结束时不启动无限动画、不绘制。
+ * 相位只在绘制期读取，星点闪烁/流光不触发输入框重组；绘制复用 Path/Stroke。
  */
 @Composable
-private fun Modifier.orchestratorGlowBorder(progress: Float, cornerRadiusDp: Float): Modifier {
-    // 只在绘制期读取相位，避免流光每帧触发整个输入框重组。
+private fun Modifier.orchestratorStarfield(progress: Float, cornerRadiusDp: Float): Modifier {
     val flowPhaseState = if (progress > 0.01f) {
         val transition = rememberInfiniteTransition(label = "orchestrator_flow")
         transition.animateFloat(
@@ -212,7 +252,6 @@ private fun Modifier.orchestratorGlowBorder(progress: Float, cornerRadiusDp: Flo
     val flowStroke = remember { Stroke(width = 1.75f) }
     if (progress <= 0.01f) return this
     return this.drawWithContent {
-        drawContent()
         val flowPhase = flowPhaseState?.value ?: 0f
         val radius = cornerRadiusDp.dp.toPx()
         val inset = flowStroke.width / 2f
@@ -226,6 +265,28 @@ private fun Modifier.orchestratorGlowBorder(progress: Float, cornerRadiusDp: Flo
                 cornerRadius = CornerRadius(radius, radius),
             ),
         )
+        // 蓝→紫横向渐变 + 星点，裁剪在输入框圆角内，画在内容之下、毛玻璃之上。
+        clipPath(borderPath) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        OrchestratorBlue.copy(alpha = 0.62f * progress),
+                        OrchestratorIndigo.copy(alpha = 0.60f * progress),
+                        OrchestratorViolet.copy(alpha = 0.58f * progress),
+                        OrchestratorLavender.copy(alpha = 0.56f * progress),
+                    ),
+                ),
+            )
+            OrchestratorStars.forEach { star ->
+                val twinkle = 0.70f + 0.30f * sin(flowPhase * 6.28318f + star.phase)
+                drawCircle(
+                    color = Color.White.copy(alpha = star.alpha * twinkle * progress),
+                    radius = star.radiusDp.dp.toPx(),
+                    center = Offset(size.width * star.x, size.height * star.y),
+                )
+            }
+        }
+        drawContent()
         // 紫色底边，随编排开关淡入淡出。
         drawPath(
             path = borderPath,
@@ -569,9 +630,6 @@ internal fun AgentChatInputBar(
             animationSpec = tween(durationMillis = 500),
             label = "orchestrator_input_progress",
         )
-        val orchestratorTint = OrchestratorPurple.copy(
-            alpha = (if (isDark) 0.20f else 0.13f) * orchestratorProgress,
-        )
         var inputContainerTopPx by remember { mutableFloatStateOf(0f) }
 
         val enterToSend = appearance.enterToSendEnabled
@@ -755,14 +813,8 @@ internal fun AgentChatInputBar(
                 flatPalette != null -> flatCornerRadius.value
                 else -> 24f
             }
-            val containerShape: Shape = when {
-                useLiquidGlassInput -> liquidInputShape
-                flatPalette != null -> RoundedCornerShape(flatCornerRadius)
-                else -> inputShape
-            }
             val containerModifier = baseContainerModifier
-                .background(orchestratorTint, containerShape)
-                .orchestratorGlowBorder(orchestratorProgress, containerCornerRadiusDp)
+                .orchestratorStarfield(orchestratorProgress, containerCornerRadiusDp)
 
             if (flatPalette != null) {
                 val inputClickSource = remember { MutableInteractionSource() }
