@@ -4,14 +4,20 @@ import android.content.ContentValues
 import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
+import dev.turbodl.core.DownloadRequest
+import dev.turbodl.core.TurboClient
+import dev.turbodl.core.TurboConfig
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
 import io.github.mangi.eta.config.Prefs
+import java.io.File
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Calendar
 import java.util.TimeZone
 import java.util.concurrent.ThreadLocalRandom
 import java.util.zip.CRC32
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -23,9 +29,14 @@ import org.json.JSONObject
  * 解析链路移植自 YunGet/YunX（AGPL-3.0，https://github.com/jiayuxuan123/YunGet）：
  * 夸克走游客取链（免登录，约 50MB 上限）、123 走分享列表 + 签名取链、抖音走分享页 _ROUTER_DATA；
  * 百度走 share/verify → xpan/share 列表，下载须登录后转存到临时目录再 locatedownload 取直链。
+ * 下载内核为 YunGet 原项目同款 TurboDL（dev.turbodl.core，MIT，源码随仓 vendored，
+ * 见 dev/turbodl/LICENSE-TurboDL.txt）：多连接分片、动态分段、断点续传、限流退避。
  */
 internal object CloudResolveTools {
     private val client get() = AgentHttpClient.client
+
+    /** TurboDL 下载内核（进程内单例；默认配置与 YunGet 一致：每任务 16 连接）。 */
+    private val turboClient by lazy { TurboClient(TurboConfig()) }
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     private const val QUARK_UA =
@@ -42,6 +53,14 @@ internal object CloudResolveTools {
     private const val BAIDU_APP_ID = "250528"
     private const val BAIDU_APP_VERSION = "13.15.4"
     private const val BAIDU_TEMP_DIR = "/EtaX临时转存"
+
+    /**
+     * 夸克游客态令牌 `__pugs`（未登录访问分享时由响应 Set-Cookie 下发，约 3 小时有效）。
+     * 游客直链（dl-guest-*）必须回带与取链同响应的令牌，缺失/过期/与登录 Cookie 混杂
+     * 都会被 CDN 回 HTTP 412。进程内缓存最新一份，取链请求也回带（与 YunGet 一致）。
+     */
+    @Volatile
+    private var quarkGuestPugs: String? = null
 
     private data class CloudFile(
         val id: String,
@@ -101,6 +120,7 @@ internal object CloudResolveTools {
             JSONObject().put("pwd_id", shareId).put("passcode", pwd)
                 .put("support_visit_limit_private_share", true).toString(),
             cookieHeaders(mapOf("User-Agent" to QUARK_UA), cookie),
+            onSetCookies = { captureQuarkPugs(it) },
         )
         checkQuark(tokenJson, "获取分享凭证失败（提取码可能不对）")
         val data = tokenJson.optJSONObject("data") ?: return error("RESOLVE_FAILED", "未获取到分享凭证")
@@ -110,8 +130,40 @@ internal object CloudResolveTools {
         val files = quarkList(shareId, stoken, dirId, cookie)
         if (action != "download") return listResult("quark", title, files)
         val file = pickFile(files, args) ?: return error("FILE_NOT_FOUND", "没有可下载的文件，先 resolve 查看列表")
+        val displayTitle = title.ifBlank { file.name }
         val link = quarkGuestLink(shareId, stoken, file, cookie)
-        return download(context, "quark", link, title.ifBlank { file.name })
+        return try {
+            download(context, "quark", link, displayTitle, reportFailure = false)
+        } catch (failure: IllegalStateException) {
+            if (!failure.message.orEmpty().contains("HTTP 412")) {
+                CloudDownloadProgress.fail(context)
+                throw failure
+            }
+            if (file.size > 55L * 1024 * 1024) {
+                // 超出游客上限的大文件换游客链路也下不了，多半是登录状态失效。
+                CloudDownloadProgress.fail(context)
+                throw IllegalStateException(
+                    "夸克下载被服务器拒绝（HTTP 412）：登录状态可能已失效，" +
+                        "请在设置-云盘解析重新登录夸克后再试",
+                )
+            }
+            // CDN 412 = 直链绑定的 Cookie 组合被拒（登录 Cookie 与游客 __pugs 混杂、
+            // 令牌过期或重复旧值）。丢弃缓存令牌，按 YunGet 游客链路只带本次
+            // 取链新下发的 __pugs 重新取链重试一次，不再混入登录 Cookie。
+            quarkGuestPugs = null
+            try {
+                val guestLink = quarkGuestLink(shareId, stoken, file, cookie = null, guestOnly = true)
+                download(context, "quark", guestLink, displayTitle)
+            } catch (retryFailure: IllegalStateException) {
+                if (retryFailure.message.orEmpty().contains("HTTP 412")) {
+                    throw IllegalStateException(
+                        "夸克下载被服务器拒绝（HTTP 412）：游客令牌或登录状态已失效，" +
+                            "请在设置-云盘解析重新登录夸克后再试，或稍等几分钟重试",
+                    )
+                }
+                throw retryFailure
+            }
+        }
     }
 
     private fun quarkList(shareId: String, stoken: String, dirId: String, cookie: String?): List<CloudFile> {
@@ -132,6 +184,7 @@ internal object CloudResolveTools {
                     ),
                     cookie,
                 ),
+                onSetCookies = { captureQuarkPugs(it) },
             )
             checkQuark(json, "获取文件列表失败")
             val array = json.optJSONObject("data")?.optJSONArray("list") ?: JSONArray()
@@ -151,7 +204,13 @@ internal object CloudResolveTools {
         return all
     }
 
-    private fun quarkGuestLink(shareId: String, stoken: String, file: CloudFile, cookie: String?): DirectLink {
+    private fun quarkGuestLink(
+        shareId: String,
+        stoken: String,
+        file: CloudFile,
+        cookie: String?,
+        guestOnly: Boolean = false,
+    ): DirectLink {
         val body = JSONObject()
             .put("fids", JSONArray().put(file.id))
             .put("fids_token", JSONArray().put(file.token))
@@ -160,16 +219,23 @@ internal object CloudResolveTools {
             .put("speedup_session", "")
             .put("token", "")
             .toString()
+        // 游客链路只回带缓存的游客令牌；登录链路合并登录 Cookie 与最新令牌，
+        // 同名 Cookie 去重且新值胜出，避免存量 Cookie 里的旧 __pugs 抢先被 CDN 读到。
+        val requestCookie = if (guestOnly) {
+            mergeCookies(quarkGuestPugs)
+        } else {
+            mergeCookies(cookie, quarkGuestPugs)
+        }
         val request = Request.Builder()
             .url("$QUARK_API/1/clouddrive/file/download?pr=ucpro&fr=pc&sys=win32&ve=3.23.2")
             .header("User-Agent", QUARK_UA)
-            .apply { if (!cookie.isNullOrBlank()) header("Cookie", cookie) }
+            .apply { if (requestCookie.isNotBlank()) header("Cookie", requestCookie) }
             .post(body.toRequestBody(jsonType))
             .build()
         client.newCall(request).execute().use { response ->
-            val pugs = response.headers("Set-Cookie").asSequence()
-                .map { it.substringBefore(';').trim() }
-                .firstOrNull { it.startsWith("__pugs=") && it.length > 7 }
+            // 本次响应新下发的 __pugs 与本次直链绑定；没下发时回退到缓存的最新一份，
+            // 不能让下载请求裸奔（缺令牌 CDN 直接 412）。
+            val pugs = captureQuarkPugs(response.headers("Set-Cookie")) ?: quarkGuestPugs
             val json = JSONObject(response.body?.string().orEmpty())
             val code = json.optInt("code")
             if (json.optInt("status") != 200 && code != 0) {
@@ -184,7 +250,8 @@ internal object CloudResolveTools {
             val item = json.optJSONArray("data")?.optJSONObject(0)
                 ?: throw IllegalStateException("未返回下载链接")
             val headers = mutableMapOf("Referer" to "https://pan.quark.cn/", "User-Agent" to QUARK_UA)
-            headers["Cookie"] = listOfNotNull(cookie, pugs).joinToString("; ")
+            val downloadCookie = if (guestOnly) mergeCookies(pugs) else mergeCookies(cookie, pugs)
+            if (downloadCookie.isNotBlank()) headers["Cookie"] = downloadCookie
             return DirectLink(
                 url = item.optString("download_url"),
                 filename = item.optString("file_name").ifBlank { file.name },
@@ -192,6 +259,29 @@ internal object CloudResolveTools {
                 headers = headers,
             )
         }
+    }
+
+    /** 从响应 Set-Cookie 捕获游客令牌并刷新缓存；没有新令牌时返回 null。 */
+    private fun captureQuarkPugs(setCookies: List<String>): String? {
+        val pugs = setCookies.asSequence()
+            .map { it.substringBefore(';').trim() }
+            .firstOrNull { it.startsWith("__pugs=") && it.length > "__pugs=".length }
+        if (pugs != null) quarkGuestPugs = pugs
+        return pugs
+    }
+
+    /** 合并多份 Cookie 串：同名只保留最后一份（新值胜出），空串不产生空 Cookie 头。 */
+    private fun mergeCookies(vararg parts: String?): String {
+        val merged = LinkedHashMap<String, String>()
+        for (part in parts) {
+            if (part.isNullOrBlank()) continue
+            for (pair in part.split(';')) {
+                val trimmed = pair.trim()
+                val name = trimmed.substringBefore('=').trim()
+                if (name.isNotEmpty() && trimmed.contains('=')) merged[name] = trimmed
+            }
+        }
+        return merged.values.joinToString("; ")
     }
 
     private fun checkQuark(json: JSONObject, fallback: String) {
@@ -922,17 +1012,23 @@ internal object CloudResolveTools {
             .toString()
     }
 
-    private fun download(context: Context, platform: String, link: DirectLink, displayTitle: String = link.filename, posterUrl: String? = null): String {
+    private fun download(
+        context: Context,
+        platform: String,
+        link: DirectLink,
+        displayTitle: String = link.filename,
+        posterUrl: String? = null,
+        reportFailure: Boolean = true,
+    ): String {
         require(link.url.startsWith("http")) { "直链无效" }
         val filename = link.filename.replace(Regex("""[\\/:*?"<>|]"""), "_").ifBlank { "download.bin" }
-        val requestBuilder = Request.Builder().url(link.url).get()
-        link.headers.forEach { (k, v) -> requestBuilder.header(k, v) }
         // 先亮进度（悬浮卡 + 通知），用户立刻知道已经开始下载，而不是下完才有消息。
         CloudDownloadProgress.start(context, filename, link.size)
         try {
-            return downloadBody(context, platform, link, filename, displayTitle, posterUrl, requestBuilder)
+            return downloadBody(context, platform, link, filename, displayTitle, posterUrl)
         } catch (failure: Throwable) {
-            CloudDownloadProgress.fail(context)
+            // 调用方准备重试（如夸克 412 换游客链路）时先不亮失败态，避免进度卡闪烁。
+            if (reportFailure) CloudDownloadProgress.fail(context)
             throw failure
         }
     }
@@ -944,81 +1040,92 @@ internal object CloudResolveTools {
         filename: String,
         displayTitle: String,
         posterUrl: String?,
-        requestBuilder: Request.Builder,
     ): String {
-        client.newCall(requestBuilder.build()).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IllegalStateException("下载失败 HTTP ${response.code}")
-            }
-            val body = response.body ?: throw IllegalStateException("下载响应为空")
-            val totalBytes = body.contentLength().takeIf { it > 0 } ?: link.size
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, filename)
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/EtaX")
-                put(MediaStore.Downloads.IS_PENDING, 1)
-            }
-            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: throw IllegalStateException("无法创建下载文件")
-            var written = 0L
-            try {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    body.byteStream().use { input ->
-                        val buffer = ByteArray(64 * 1024)
-                        var lastReportAt = 0L
-                        var lastReportBytes = 0L
-                        var speed = 0L
-                        CloudDownloadProgress.update(context, 0L, totalBytes, 0L)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            out.write(buffer, 0, read)
-                            written += read
-                            val now = System.currentTimeMillis()
-                            // 节流上报：最多每 200ms 刷一次悬浮卡与通知，避免刷爆 UI。
-                            if (now - lastReportAt >= 200) {
-                                if (lastReportAt > 0) {
-                                    val instant = (written - lastReportBytes) * 1000 / (now - lastReportAt)
-                                    speed = if (speed == 0L) instant else (speed * 3 + instant) / 4
-                                }
-                                lastReportAt = now
-                                lastReportBytes = written
-                                CloudDownloadProgress.update(context, written, totalBytes, speed)
-                            }
-                        }
+        // TurboDL 内核需要真实文件做分片/续传：先下到缓存目录，完成后落 MediaStore。
+        val tempDir = File(context.cacheDir, "cloud-downloads").apply { mkdirs() }
+        val destination = File(tempDir, filename)
+        val taskId = turboClient.submit(
+            DownloadRequest(
+                url = link.url,
+                destination = destination,
+                headers = link.headers,
+                knownSize = link.size.takeIf { it > 0 } ?: -1,
+                // 稳定键使同一文件重试/换链（如夸克 412 换游客链路）能复用已下分片续传。
+                stableKey = "eta-$platform-${filename.hashCode()}-${link.size}",
+            ),
+        )
+        val result = runBlocking {
+            val progressJob = launch {
+                turboClient.progress.collect { byId ->
+                    byId[taskId]?.let { progress ->
+                        CloudDownloadProgress.update(
+                            context,
+                            progress.downloadedBytes,
+                            progress.totalBytes.takeIf { it > 0 } ?: link.size,
+                            progress.speedBytesPerSec,
+                        )
                     }
-                } ?: throw IllegalStateException("无法写入下载文件")
-                values.clear()
-                values.put(MediaStore.Downloads.IS_PENDING, 0)
-                context.contentResolver.update(uri, values, null, null)
-            } catch (failure: Throwable) {
-                context.contentResolver.delete(uri, null, null)
-                throw failure
-            }
-            CloudDownloadProgress.finish(context, written)
-            val result = JSONObject()
-                .put("ok", true).put("platform", platform)
-                .put("filename", filename).put("size", written)
-                .put("path", "Download/EtaX/$filename")
-                .put("uri", uri.toString())
-            if (isVideoFilename(filename)) {
-                val badge = when (platform) {
-                    "douyin" -> "抖音"
-                    "quark" -> "夸克网盘"
-                    "baidu" -> "百度网盘"
-                    else -> "123 云盘"
                 }
-                val cardJson = JSONObject()
-                    .put("url", uri.toString())
-                    .put("title", displayTitle.ifBlank { filename })
-                    .put("subtitle", "已下载到 Download/EtaX")
-                    .put("badge", badge)
-                if (!posterUrl.isNullOrBlank()) cardJson.put("poster", posterUrl)
-                result.put("is_video", true)
-                    .put("video_card", "```eta-video\n" + cardJson.toString() + "\n```")
-                    .put("hint", "下载的是视频：回复时必须原样输出 video_card 代码块，让用户在卡片里直接播放，不要只报文件路径")
             }
-            return result.toString()
+            try {
+                turboClient.await(taskId)
+            } finally {
+                progressJob.cancel()
+                // 等分片清理收尾，避免紧接着的重试与旧任务抢同一分片目录。
+                runCatching { turboClient.awaitSettled(taskId) }
+            }
         }
+        result.exceptionOrNull()?.let { failure ->
+            val reason = turboClient.progress.value[taskId]?.error
+                ?: failure.message
+                ?: "下载失败"
+            throw IllegalStateException(reason)
+        }
+        val written = destination.length()
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, filename)
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/EtaX")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("无法创建下载文件")
+        try {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                destination.inputStream().use { input -> input.copyTo(out, 256 * 1024) }
+            } ?: throw IllegalStateException("无法写入下载文件")
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            context.contentResolver.update(uri, values, null, null)
+        } catch (failure: Throwable) {
+            context.contentResolver.delete(uri, null, null)
+            throw failure
+        } finally {
+            destination.delete()
+        }
+        CloudDownloadProgress.finish(context, written)
+        val resultJson = JSONObject()
+            .put("ok", true).put("platform", platform)
+            .put("filename", filename).put("size", written)
+            .put("path", "Download/EtaX/$filename")
+            .put("uri", uri.toString())
+        if (isVideoFilename(filename)) {
+            val badge = when (platform) {
+                "douyin" -> "抖音"
+                "quark" -> "夸克网盘"
+                "baidu" -> "百度网盘"
+                else -> "123 云盘"
+            }
+            val cardJson = JSONObject()
+                .put("url", uri.toString())
+                .put("title", displayTitle.ifBlank { filename })
+                .put("subtitle", "已下载到 Download/EtaX")
+                .put("badge", badge)
+            if (!posterUrl.isNullOrBlank()) cardJson.put("poster", posterUrl)
+            resultJson.put("is_video", true)
+                .put("video_card", "```eta-video\n" + cardJson.toString() + "\n```")
+                .put("hint", "下载的是视频：回复时必须原样输出 video_card 代码块，让用户在卡片里直接播放，不要只报文件路径")
+        }
+        return resultJson.toString()
     }
 
     private fun isVideoFilename(filename: String): Boolean =
@@ -1032,23 +1139,37 @@ internal object CloudResolveTools {
     private fun pan123Headers(base: Map<String, String>, credential: String?): Map<String, String> =
         if (credential.isNullOrBlank()) base else base + ("Authorization" to credential)
 
-    private fun getJson(url: String, headers: Map<String, String>): JSONObject =
-        JSONObject(getText(url, headers))
+    private fun getJson(
+        url: String,
+        headers: Map<String, String>,
+        onSetCookies: ((List<String>) -> Unit)? = null,
+    ): JSONObject = JSONObject(getText(url, headers, onSetCookies))
 
-    private fun getText(url: String, headers: Map<String, String>): String {
+    private fun getText(
+        url: String,
+        headers: Map<String, String>,
+        onSetCookies: ((List<String>) -> Unit)? = null,
+    ): String {
         val builder = Request.Builder().url(url).get()
         headers.forEach { (k, v) -> builder.header(k, v) }
         return client.newCall(builder.build()).execute().use { response ->
+            onSetCookies?.invoke(response.headers("Set-Cookie"))
             val body = response.body?.string().orEmpty()
             if (body.isBlank()) throw IllegalStateException("响应为空 HTTP ${response.code}")
             body
         }
     }
 
-    private fun postJson(url: String, body: String, headers: Map<String, String>): JSONObject {
+    private fun postJson(
+        url: String,
+        body: String,
+        headers: Map<String, String>,
+        onSetCookies: ((List<String>) -> Unit)? = null,
+    ): JSONObject {
         val builder = Request.Builder().url(url).post(body.toRequestBody(jsonType))
         headers.forEach { (k, v) -> builder.header(k, v) }
         return client.newCall(builder.build()).execute().use { response ->
+            onSetCookies?.invoke(response.headers("Set-Cookie"))
             JSONObject(response.body?.string().orEmpty())
         }
     }
