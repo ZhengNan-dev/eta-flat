@@ -215,9 +215,61 @@ private fun DrawScope.drawOrchestratorBorderSegment(
 }
 
 /**
- * 画一条柔和渐隐的流光弧：整条弧作为一条连续路径一次绘制，颜色与透明度
- * 用尾端到前端的线性渐变平滑过渡，不分段拼接，避免一块一块的断续感。
- * 边框是凸形且弧长不足半圈，沿弧的投影单调，渐变顺序与弧长顺序一致。
+ * 流光弧在弧长比例 t（0=尾端，1=前端）处的颜色与透明度：尾部拖长、
+ * 峰值偏向前端、两端平滑归零。按弧长取色而不是按直线投影取色，
+ * 亮峰位置只随弧长单调前进，不会在上下边折叠处反向回弹。
+ */
+private fun orchestratorFlowColorAt(t: Float, maxAlpha: Float, fixedColor: Color?): Color {
+    val alpha = maxAlpha.coerceIn(0f, 1f)
+    if (fixedColor != null) {
+        val factor = when {
+            t <= 0f -> 0f
+            t < 0.45f -> t / 0.45f * 0.55f
+            t < 0.78f -> 0.55f + (t - 0.45f) / 0.33f * 0.45f
+            t < 1f -> 1f - (t - 0.78f) / 0.22f
+            else -> 0f
+        }
+        return fixedColor.copy(alpha = alpha * factor)
+    }
+    // 颜色停靠点与透明度系数停靠点一一对应，段内线性插值。
+    val (from, to, localT, fromFactor, toFactor) = when {
+        t <= 0f -> FlowStop(OrchestratorBorderDeep, OrchestratorBorderDeep, 0f, 0f, 0f)
+        t < 0.28f -> FlowStop(
+            OrchestratorBorderDeep, OrchestratorBorderDeep, t / 0.28f, 0f, 0.55f,
+        )
+        t < 0.55f -> FlowStop(
+            OrchestratorBorderDeep, OrchestratorBorderMid, (t - 0.28f) / 0.27f, 0.55f, 0.88f,
+        )
+        t < 0.76f -> FlowStop(
+            OrchestratorBorderMid, OrchestratorBorderSoft, (t - 0.55f) / 0.21f, 0.88f, 1f,
+        )
+        t < 0.92f -> FlowStop(
+            OrchestratorBorderSoft, OrchestratorBorderHighlight, (t - 0.76f) / 0.16f, 1f, 0.85f,
+        )
+        t < 1f -> FlowStop(
+            OrchestratorBorderHighlight, OrchestratorBorderSoft, (t - 0.92f) / 0.08f, 0.85f, 0f,
+        )
+        else -> FlowStop(OrchestratorBorderSoft, OrchestratorBorderSoft, 0f, 0f, 0f)
+    }
+    val color = androidx.compose.ui.graphics.lerp(from, to, localT)
+    return color.copy(alpha = alpha * (fromFactor + (toFactor - fromFactor) * localT))
+}
+
+/** 流光渐变的一段停靠点：起止颜色、段内比例、起止透明度系数。 */
+private data class FlowStop(
+    val from: Color,
+    val to: Color,
+    val localT: Float,
+    val fromFactor: Float,
+    val toFactor: Float,
+)
+
+/**
+ * 画一条柔和渐隐的流光弧。颜色与透明度必须按弧长参数化：输入框宽而扁，
+ * 长弧会同时覆盖上边与下边，若用尾端到前端的直线渐变，亮峰在投影折叠处
+ * 会先反向移动再跳到另一边，看起来像回弹一下。因此把弧切成许多小段，
+ * 每段用自己两端弧长位置的颜色做线性渐变，段内近似直线、段间首尾相接，
+ * 拼出来仍是一整条连续流光，亮峰只沿周长匀速前进。
  */
 private fun DrawScope.drawOrchestratorFlowArc(
     measure: PathMeasure,
@@ -230,45 +282,38 @@ private fun DrawScope.drawOrchestratorFlowArc(
     fixedColor: Color? = null,
 ) {
     if (totalLength <= 0f || arcLength <= 0f || maxAlpha <= 0f) return
-    var normalizedHead = head % totalLength
-    if (normalizedHead < 0f) normalizedHead += totalLength
-    var tail = (normalizedHead - arcLength) % totalLength
-    if (tail < 0f) tail += totalLength
-    val alpha = maxAlpha.coerceIn(0f, 1f)
-    val brush = if (fixedColor != null) {
-        Brush.linearGradient(
-            colorStops = arrayOf(
-                0f to fixedColor.copy(alpha = 0f),
-                0.45f to fixedColor.copy(alpha = alpha * 0.55f),
-                0.78f to fixedColor.copy(alpha = alpha),
-                1f to fixedColor.copy(alpha = 0f),
+    val tail = head - arcLength
+    // 每段约 7dp：段内渐变连续，段间首尾同色，肉眼看不出分段。
+    val segments = (arcLength / 7.dp.toPx()).toInt().coerceIn(32, 72)
+    val segmentLength = arcLength / segments
+    for (index in 0 until segments) {
+        val t0 = index.toFloat() / segments
+        val t1 = (index + 1).toFloat() / segments
+        val segmentTail = tail + arcLength * t0
+        val segmentHead = tail + arcLength * t1
+        var normalizedTail = segmentTail % totalLength
+        if (normalizedTail < 0f) normalizedTail += totalLength
+        var normalizedHead = segmentHead % totalLength
+        if (normalizedHead < 0f) normalizedHead += totalLength
+        val brush = Brush.linearGradient(
+            colors = listOf(
+                orchestratorFlowColorAt(t0, maxAlpha, fixedColor),
+                orchestratorFlowColorAt(t1, maxAlpha, fixedColor),
             ),
-            start = measure.getPosition(tail),
+            start = measure.getPosition(normalizedTail),
             end = measure.getPosition(normalizedHead),
         )
-    } else {
-        Brush.linearGradient(
-            colorStops = arrayOf(
-                0f to OrchestratorBorderDeep.copy(alpha = 0f),
-                0.28f to OrchestratorBorderDeep.copy(alpha = alpha * 0.55f),
-                0.55f to OrchestratorBorderMid.copy(alpha = alpha * 0.88f),
-                0.76f to OrchestratorBorderSoft.copy(alpha = alpha),
-                0.92f to OrchestratorBorderHighlight.copy(alpha = alpha * 0.85f),
-                1f to OrchestratorBorderSoft.copy(alpha = 0f),
-            ),
-            start = measure.getPosition(tail),
-            end = measure.getPosition(normalizedHead),
+        drawOrchestratorBorderSegment(
+            measure = measure,
+            segmentPath = segmentPath,
+            head = segmentHead,
+            // 相邻小段极轻微重叠，避免段间出现缝隙；渐变连续，重叠不产生块感。
+            segmentLength = segmentLength * 1.04f,
+            totalLength = totalLength,
+            brush = brush,
+            stroke = stroke,
         )
     }
-    drawOrchestratorBorderSegment(
-        measure = measure,
-        segmentPath = segmentPath,
-        head = head,
-        segmentLength = arcLength,
-        totalLength = totalLength,
-        brush = brush,
-        stroke = stroke,
-    )
 }
 
 /**
