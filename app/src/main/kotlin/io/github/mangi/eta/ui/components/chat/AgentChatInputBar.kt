@@ -88,10 +88,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -126,7 +123,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.data.model.ChatBackgroundType
@@ -167,6 +171,7 @@ import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.agsl.MaterialAgsl
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -192,17 +197,21 @@ private const val OrchestratorFlowStepsPerLap = 216
 private const val OrchestratorFlowLapMillis = 7200f
 
 /**
- * 边框流光着色器：按圆角矩形边框的弧长逐像素解析计算颜色/透明度，
+ * 边框流光着色器：按边框弧长逐像素解析计算颜色/透明度，
  * 柔光、本体、高光丝、发丝底边四层在一次绘制里合成。
  *
  * 旧版把光弧切成小段逐段绘制，段间重叠处透明度叠加、平头笔帽在圆角处
  * 留楔形缝，看起来一段一段；段数压低省开销，段感反而更明显。着色器里
  * 整条弧数学上连续，没有段、没有缝、没有珠感，亮峰只沿周长匀速前进
  * 不回弹；绘制从每帧上百次 drawPath 降到沿边框窄带的几次 drawRect。
+ *
+ * 轮廓距离直接复用 miuix 官方 [MaterialAgsl.SilhouetteSdf]：玻璃容器是
+ * GlassShape 的连续曲率（smoothing = 1）圆角，圆角瓦片比半径大
+ * 1.53 倍、矮容器时还会被半高截断，自己按普通圆弧算 SDF 会在四角
+ * 与玻璃边缘错开几 dp；扁平容器是普通圆角则传 smoothing = 0。
+ * 流光中心线是轮廓向内偏 uInset 的等距线（sdf = -uInset）。
  */
-private val OrchestratorFlowShaderSource = """
-uniform float2 uSize;
-uniform float uRadius;
+private val OrchestratorFlowShaderSource = MaterialAgsl.SilhouetteSdf + """
 uniform float uInset;
 uniform float uPhase;
 uniform float uProgress;
@@ -279,22 +288,30 @@ float4 addArc(float4 result, float u, float dist, float head, float breathing) {
 }
 
 half4 main(float2 fragCoord) {
-    float2 center = uSize * 0.5;
+    float2 center = in_size * 0.5;
     float2 p = fragCoord - center;
-    float2 halfSize = center - float2(uInset);
-    float r = min(uRadius, min(halfSize.x, halfSize.y));
-    float2 inner = max(halfSize - float2(r), float2(0.0));
-    float2 q = abs(p) - inner;
-    float sd = length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - r;
-    float dist = abs(sd);
+    // 与玻璃轮廓的等距线：中心线在轮廓内侧 uInset 处，四角与容器
+    // 实际圆角（连续曲率或普通圆弧）严丝合缝，不再各算各的。
+    float dist = abs(silhouetteSdf(fragCoord) + uInset);
     if (dist > 2.75 * uDensity + 1.0) return half4(0.0);
 
     // 沿边框周长的弧长位置：上边左到右、右边上到下、下边右到左、
-    // 左边下到上，圆角按角度计。按弧长取色而不是按直线投影取色，
-    // 亮峰只随弧长单调前进，不会在上下边折叠处反向回弹。
+    // 左边下到上。直边与圆角的分界按连续曲率瓦片（tile）取而不是按
+    // 半径取——瓦片比半径大，曲线在距角 tile 处就开始弯，按半径分界
+    // 会在四角出现弧长跳变。圆角段按绕瓦片内角的角度计，弧长取
+    // 连续曲率曲线的实测值 1.4931 * tile（普通圆弧为 1.5708 * r），
+    // 分界处与直边连续、整圈单调，亮峰不回弹也不跳边。
+    float minHalf = min(center.x, center.y);
+    float r = min(in_radii.x, minHalf);
+    float tile = r;
+    float corner = 1.5707963 * r;
+    if (in_smoothing > 0.001 && r >= 0.5 && (minHalf - r) > 1.0) {
+        tile = min(1.5286649 * r, minHalf);
+        corner = 1.4931 * tile;
+    }
+    float2 inner = max(center - float2(tile), float2(0.0));
     float straightX = 2.0 * inner.x;
     float straightY = 2.0 * inner.y;
-    float corner = 1.5707963 * r;
     float perimeter = 2.0 * straightX + 2.0 * straightY + 4.0 * corner;
     float s;
     if (abs(p.x) <= inner.x) {
@@ -309,15 +326,15 @@ half4 main(float2 fragCoord) {
         float2 cornerCenter = float2(sign(p.x) * inner.x, sign(p.y) * inner.y);
         float angle = atan(p.y - cornerCenter.y, p.x - cornerCenter.x);
         if (p.x > 0.0 && p.y < 0.0) {
-            s = straightX + (angle + 1.5707963) * r;
+            s = straightX + (angle + 1.5707963) / 1.5707963 * corner;
         } else if (p.x > 0.0) {
-            s = straightX + corner + straightY + angle * r;
+            s = straightX + corner + straightY + angle / 1.5707963 * corner;
         } else if (p.y > 0.0) {
             s = 2.0 * straightX + straightY + 2.0 * corner
-                + (angle - 1.5707963) * r;
+                + (angle - 1.5707963) / 1.5707963 * corner;
         } else {
             s = 2.0 * straightX + 2.0 * straightY + 3.0 * corner
-                + (angle + 3.1415927) * r;
+                + (angle + 3.1415927) / 1.5707963 * corner;
         }
     }
     float u = s / perimeter;
@@ -344,9 +361,113 @@ private class OrchestratorFlowGeometry {
     var height: Float = -1f
     var radius: Float = -1f
     var inset: Float = -1f
+    var smoothing: Float = -1f
     var perimeter: Float = 0f
     val path: Path = Path()
     val measure: PathMeasure = PathMeasure()
+}
+
+/**
+ * [MaterialAgsl.SilhouetteSdf] 的 Kotlin 复刻（回退路径采样轮廓用；
+ * 着色器路径直接 include 官方片段）。负值在轮廓内。
+ */
+private fun orchestratorSilhouetteSdf(
+    x: Float,
+    y: Float,
+    width: Float,
+    height: Float,
+    radius: Float,
+    smoothing: Float,
+): Float {
+    val halfWidth = width * 0.5f
+    val halfHeight = height * 0.5f
+    val minHalf = min(halfWidth, halfHeight)
+    val r = min(radius, minHalf)
+    val px = abs(x - halfWidth)
+    val py = abs(y - halfHeight)
+    val dx = px - halfWidth + r
+    val dy = py - halfHeight + r
+    val box = min(max(dx, dy), 0f) + hypot(max(dx, 0f), max(dy, 0f)) - r
+    if (smoothing <= 0.001f || r < 0.5f || (minHalf - r) <= 1f) return box
+    val tile = min(1.5286649465560913f * r, minHalf)
+    val offX = px - halfWidth
+    val offY = py - halfHeight
+    val qx = max(0f, (tile + offX) / tile)
+    val qy = max(0f, (tile + offY) / tile)
+    val hi = max(qx, qy)
+    val ratio = if (hi == 0f) 0f else (min(qx, qy) / hi).coerceIn(0f, 1f)
+    val fit = (((-0.7391197269f * ratio + 2.4034927648f) * ratio -
+        2.4907319173f) * ratio + 0.4768708960f) * ratio + 0.4747847594f
+    val length = hypot(qx, qy)
+    val distBase = (length + 1f) -
+        1f / (1f - ratio * ratio * length.coerceIn(0f, 1f) * fit)
+    val supercircle = min(max(tile + offX, tile + offY), 0f) +
+        tile * (distBase - 1f)
+    return box + (supercircle - box) * smoothing
+}
+
+/**
+ * 采样轮廓向内偏 [inset] 的等距线成路径（回退绘制用）：直边两端点
+ * 加四角各 24 个采样点，采样点沿瓦片内角射线二分求 sdf = -inset，
+ * 与着色器中心线同一条曲线，四角不另算一套圆弧。只在尺寸变化时重建。
+ */
+private fun buildOrchestratorFlowPath(
+    path: Path,
+    width: Float,
+    height: Float,
+    radius: Float,
+    inset: Float,
+    smoothing: Float,
+) {
+    path.rewind()
+    if (width <= 0f || height <= 0f) return
+    val halfWidth = width * 0.5f
+    val halfHeight = height * 0.5f
+    val minHalf = min(halfWidth, halfHeight)
+    val r = min(radius, minHalf)
+    val tile = if (smoothing > 0.001f && r >= 0.5f && (minHalf - r) > 1f) {
+        min(1.5286649465560913f * r, minHalf)
+    } else {
+        r
+    }
+    val innerX = max(halfWidth - tile, 0f)
+    val innerY = max(halfHeight - tile, 0f)
+    path.moveTo(halfWidth - innerX, inset)
+    path.lineTo(halfWidth + innerX, inset)
+    // 右上、右下、左下、左上四角：瓦片内角为圆心，角度顺时针扫 90°。
+    val corners = arrayOf(
+        floatArrayOf(innerX, -innerY, (-PI / 2).toFloat()),
+        floatArrayOf(innerX, innerY, 0f),
+        floatArrayOf(-innerX, innerY, (PI / 2).toFloat()),
+        floatArrayOf(-innerX, -innerY, PI.toFloat()),
+    )
+    val segmentsPerCorner = 24
+    for (corner in corners) {
+        for (i in 1..segmentsPerCorner) {
+            val angle = corner[2] + (PI / 2).toFloat() * i / segmentsPerCorner
+            val dirX = cos(angle)
+            val dirY = sin(angle)
+            var lo = 0f
+            var hi = tile * 1.6f + inset
+            repeat(32) {
+                val mid = (lo + hi) * 0.5f
+                val sdf = orchestratorSilhouetteSdf(
+                    x = halfWidth + corner[0] + mid * dirX,
+                    y = halfHeight + corner[1] + mid * dirY,
+                    width = width,
+                    height = height,
+                    radius = radius,
+                    smoothing = smoothing,
+                )
+                if (sdf < -inset) lo = mid else hi = mid
+            }
+            path.lineTo(
+                halfWidth + corner[0] + lo * dirX,
+                halfHeight + corner[1] + lo * dirY,
+            )
+        }
+    }
+    path.close()
 }
 
 /**
@@ -391,6 +512,8 @@ private fun DrawScope.drawOrchestratorBorderSegment(
 private fun OrchestratorBorderFlowOverlay(
     progress: () -> Float,
     cornerRadiusDp: Float,
+    // 与容器圆角同款：玻璃容器 GlassShape 连续曲率传 1，扁平普通圆角传 0。
+    smoothing: Float,
     modifier: Modifier = Modifier,
 ) {
     val active by remember { derivedStateOf { progress() > 0.01f } }
@@ -448,23 +571,38 @@ private fun OrchestratorBorderFlowOverlay(
                 val flowProgress = progress()
                 if (flowProgress <= 0.01f) return@drawWithContent
                 val phase = phaseState.floatValue
-                // 路径贴在边框线上（只内缩半个底边线宽），柔光由此向边框外溢出。
+                // 中心线贴在边框内侧 0.75dp，柔光由此向边框外溢出。
                 val inset = 0.75.dp.toPx()
-                val radius = (cornerRadiusDp.dp.toPx() - inset)
-                    .coerceIn(0f, (size.minDimension / 2f - inset).coerceAtLeast(0f))
+                val radius = cornerRadiusDp.dp.toPx()
                 if (shader != null && shaderBrush != null &&
                     drawContext.canvas.nativeCanvas.isHardwareAccelerated
                 ) {
-                    shader.setFloatUniform("uSize", size.width, size.height)
-                    shader.setFloatUniform("uRadius", radius)
+                    shader.setFloatUniform("in_size", size.width, size.height)
+                    shader.setFloatUniform("in_radii", radius, radius, radius, radius)
+                    shader.setFloatUniform("in_smoothing", smoothing)
                     shader.setFloatUniform("uInset", inset)
                     shader.setFloatUniform("uPhase", phase)
                     shader.setFloatUniform("uProgress", flowProgress)
                     shader.setFloatUniform("uDensity", density.density)
                     // 只画边框一圈的窄带（上下整宽、左右中间段，无重叠），
                     // 不整框跑着色器；pad 让光晕完整溢出边框外不被截断。
+                    // band 必须盖住圆角斜边：斜边中点距上下/左右边都有
+                    // 对角内缩（连续曲率 0.171*tile、圆弧 0.293*r）再加
+                    // 光晕半径，旧版固定 4dp 把四角斜边漏在带外，流光
+                    // 在四角断开、看起来与玻璃圆角对不上。
                     val pad = 4.dp.toPx()
-                    val band = 4.dp.toPx()
+                    val minHalf = size.minDimension / 2f
+                    val clampedRadius = min(radius, minHalf)
+                    val tile = if (smoothing > 0.001f && clampedRadius >= 0.5f &&
+                        (minHalf - clampedRadius) > 1f
+                    ) {
+                        min(1.5286649465560913f * clampedRadius, minHalf)
+                    } else {
+                        clampedRadius
+                    }
+                    val diagonalInset = tile * if (tile > clampedRadius) 0.171f else 0.293f
+                    val band = (diagonalInset + 3.5.dp.toPx())
+                        .coerceIn(4.dp.toPx(), max(size.height / 2f, 4.dp.toPx()))
                     val bandHeight = band + pad
                     drawRect(
                         brush = shaderBrush,
@@ -493,24 +631,21 @@ private fun OrchestratorBorderFlowOverlay(
                     // 回退：非硬件画布/着色器不可用时每条弧整段一次绘制，
                     // 仍连续不分段，只是没有沿弧长的渐变。
                     if (geometry.width != size.width || geometry.height != size.height ||
-                        geometry.radius != radius || geometry.inset != inset
+                        geometry.radius != radius || geometry.inset != inset ||
+                        geometry.smoothing != smoothing
                     ) {
                         geometry.width = size.width
                         geometry.height = size.height
                         geometry.radius = radius
                         geometry.inset = inset
-                        geometry.path.rewind()
-                        geometry.path.addRoundRect(
-                            RoundRect(
-                                rect = Rect(
-                                    offset = Offset(inset, inset),
-                                    size = Size(
-                                        size.width - inset * 2f,
-                                        size.height - inset * 2f,
-                                    ),
-                                ),
-                                cornerRadius = CornerRadius(radius, radius),
-                            ),
+                        geometry.smoothing = smoothing
+                        buildOrchestratorFlowPath(
+                            path = geometry.path,
+                            width = size.width,
+                            height = size.height,
+                            radius = radius,
+                            inset = inset,
+                            smoothing = smoothing,
                         )
                         geometry.measure.setPath(geometry.path, true)
                         geometry.perimeter = geometry.measure.length
@@ -1605,6 +1740,9 @@ internal fun AgentChatInputBar(
                     flatPalette != null -> flatCornerRadius.value
                     else -> 24f
                 },
+                // 与容器同款圆角：GlassShape(26/24dp) 是连续曲率，
+                // 扁平 RoundedCornerShape 是普通圆弧；传错四角就错位。
+                smoothing = if (flatPalette != null && !useLiquidGlassInput) 0f else 1f,
                 modifier = Modifier.matchParentSize(),
             )
         }
