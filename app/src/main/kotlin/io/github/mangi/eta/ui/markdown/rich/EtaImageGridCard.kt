@@ -30,18 +30,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
@@ -94,7 +93,7 @@ internal fun EtaImageGridCard(
     }
     val isSingle = !useStack && visibleItems.size == 1
     val previewer = LocalChatImagePreviewer.current
-    val itemBounds = remember(spec) { mutableStateMapOf<Int, Rect>() }
+    val itemCoordinates = remember(spec) { HashMap<Int, LayoutCoordinates>() }
     val imageUrls = remember(visibleItems) { visibleItems.map { it.url } }
     val imageReferers = remember(visibleItems) { visibleItems.map { it.referer } }
     val imageFallbacks = remember(visibleItems) { visibleItems.map { it.fallbackUrl } }
@@ -105,7 +104,9 @@ internal fun EtaImageGridCard(
                 images = imageUrls,
                 initialIndex = idx,
                 groupKey = spec,
-                sourceBoundsProvider = { page -> itemBounds[page] },
+                sourceBoundsProvider = { page ->
+                    itemCoordinates[page]?.takeIf { it.isAttached }?.boundsInWindow()
+                },
                 sourceCornerRadius = if (isSingle || useStack) 18.dp else 12.dp,
                 referers = imageReferers,
                 fallbacks = imageFallbacks,
@@ -120,7 +121,7 @@ internal fun EtaImageGridCard(
             previewer = previewer,
             style = style,
             modifier = modifier,
-            onBoundsChanged = { idx, rect -> itemBounds[idx] = rect },
+            onBoundsChanged = { idx, coords -> itemCoordinates[idx] = coords },
             onCardClick = openPreviewAt,
         )
         return
@@ -149,7 +150,7 @@ internal fun EtaImageGridCard(
                 groupKey = spec,
                 previewer = previewer,
                 style = style,
-                onBoundsChanged = { rect -> itemBounds[0] = rect },
+                onBoundsChanged = { coords -> itemCoordinates[0] = coords },
                 onClick = { openPreviewAt(0) },
             )
         } else {
@@ -172,7 +173,7 @@ internal fun EtaImageGridCard(
                                     modifier = Modifier
                                         .weight(1f)
                                         .aspectRatio(1f),
-                                    onBoundsChanged = { rect -> itemBounds[globalIdx] = rect },
+                                    onBoundsChanged = { coords -> itemCoordinates[globalIdx] = coords },
                                     onClick = { openPreviewAt(globalIdx) },
                                 )
                             }
@@ -194,7 +195,7 @@ private fun StackedSearchGalleryCard(
     previewer: ChatImagePreviewer?,
     style: MarkdownStyle,
     modifier: Modifier = Modifier,
-    onBoundsChanged: (Int, Rect) -> Unit,
+    onBoundsChanged: (Int, LayoutCoordinates) -> Unit,
     onCardClick: (Int) -> Unit,
 ) {
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { items.size })
@@ -309,7 +310,7 @@ private fun StackedSearchGalleryCard(
                     style = style,
                     cornerRadius = 18.dp,
                     modifier = Modifier.fillMaxSize(),
-                    onBoundsChanged = { rect -> onBoundsChanged(page, rect) },
+                    onBoundsChanged = { coords -> onBoundsChanged(page, coords) },
                     onPreviewClick = { onCardClick(page) },
                     onRetryClick = { retryNonce += 1 },
                 ) {
@@ -393,7 +394,7 @@ private fun SingleImageBlock(
     groupKey: Any,
     previewer: ChatImagePreviewer?,
     style: MarkdownStyle,
-    onBoundsChanged: (Rect) -> Unit,
+    onBoundsChanged: (LayoutCoordinates) -> Unit,
     onClick: () -> Unit,
 ) {
     var retryNonce by remember(item.url) { mutableIntStateOf(0) }
@@ -498,7 +499,7 @@ private fun GridImageTile(
     previewer: ChatImagePreviewer?,
     style: MarkdownStyle,
     modifier: Modifier = Modifier,
-    onBoundsChanged: (Rect) -> Unit,
+    onBoundsChanged: (LayoutCoordinates) -> Unit,
     onClick: () -> Unit,
 ) {
     var retryNonce by remember(item.url) { mutableIntStateOf(0) }
@@ -562,7 +563,7 @@ private fun ImageTileFrame(
     style: MarkdownStyle,
     cornerRadius: Dp,
     modifier: Modifier = Modifier,
-    onBoundsChanged: (Rect) -> Unit,
+    onBoundsChanged: (LayoutCoordinates) -> Unit,
     onPreviewClick: () -> Unit,
     onRetryClick: () -> Unit,
     overlayContent: @Composable BoxScope.() -> Unit,
@@ -574,7 +575,7 @@ private fun ImageTileFrame(
     Box(
         modifier = modifier
             .onGloballyPositioned { coords ->
-                if (coords.isAttached) onBoundsChanged(coords.boundsInWindow())
+                if (coords.isAttached) onBoundsChanged(coords)
             }
             .graphicsLayer {
                 alpha = if (previewer?.isPresenting(groupKey, index) == true) 0f else 1f

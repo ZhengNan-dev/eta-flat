@@ -225,7 +225,7 @@ internal fun ContextCompactionMarker(
                 contentDescription = null,
                 modifier = Modifier
                     .size(12.5.dp)
-                    .graphicsLayer(alpha = if (running) pulseAlpha else 1f),
+                    .graphicsLayer { alpha = pulseAlpha?.value ?: 1f },
                 tint = iconTint,
             )
             Spacer(modifier = Modifier.width(6.dp))

@@ -61,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,7 +71,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -367,19 +368,19 @@ fun AITypingIndicator(modifier: Modifier = Modifier) {
     ) {
         repeat(3) { index ->
             val delay = index * 150
-            val alpha by infiniteTransition.animateFloat(
+            val alpha = infiniteTransition.animateFloat(
                 initialValue = 0.3f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(
                     animation = tween(600, delayMillis = delay, easing = FastOutSlowInEasing),
                     repeatMode = RepeatMode.Reverse
                 ),
-                label = "alpha"
+                label = "alpha_$index"
             )
             Box(
                 modifier = Modifier
                     .size(6.dp)
-                    .graphicsLayer(alpha = alpha)
+                    .graphicsLayer { this.alpha = alpha.value }
                     .background(MiuixTheme.colorScheme.onSurfaceVariantSummary, CircleShape)
             )
         }
@@ -389,15 +390,17 @@ fun AITypingIndicator(modifier: Modifier = Modifier) {
 /**
  * 只有正在执行的状态才持有无限动画。历史思考和工具条目保持静态，避免长会话里
  * 每个已完成节点都持续产生帧时钟与状态更新。
+ *
+ * 返回 [State] 交给调用方在 graphicsLayer 中读取，动画帧只使图层失效，不触发重组。
  */
 @Composable
 internal fun rememberActivePulse(
     active: Boolean,
     label: String,
-): Float {
-    if (!active) return 1f
+): State<Float>? {
+    if (!active) return null
     val transition = rememberInfiniteTransition(label = label)
-    val alpha by transition.animateFloat(
+    return transition.animateFloat(
         initialValue = 0.58f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -406,7 +409,6 @@ internal fun rememberActivePulse(
         ),
         label = "${label}_alpha",
     )
-    return alpha
 }
 
 @Composable
@@ -802,8 +804,8 @@ private fun UserMessageImages(
         single -> 16.dp
         else -> 14.dp
     }
-    // 普通 HashMap 只在点击瞬间或飞行绘制时读取，列表滚动更新坐标不触发任何组合状态写入。
-    val itemBounds = remember(messageId) { HashMap<Int, Rect>() }
+    // 普通 HashMap 保存布局坐标引用，点击瞬间才换算窗口矩形；列表滚动更新坐标不触发任何状态写入。
+    val itemCoordinates = remember(messageId) { HashMap<Int, LayoutCoordinates>() }
 
     if (single) {
         val bitmap = rememberDataUrlBitmap(images[0]) ?: return
@@ -829,14 +831,16 @@ private fun UserMessageImages(
             borderWidth = borderWidth,
             borderColor = borderColor,
             isHiddenInViewer = { previewer?.isPresenting(messageId, 0) == true },
-            onBoundsChanged = { itemBounds[0] = it },
+            onBoundsChanged = { coords -> itemCoordinates[0] = coords },
             onClick = previewer?.let { viewer ->
                 {
                     viewer.open(
                         images = images,
                         initialIndex = 0,
                         groupKey = messageId,
-                        sourceBoundsProvider = { itemBounds[it] },
+                        sourceBoundsProvider = { page ->
+                            itemCoordinates[page]?.takeIf { it.isAttached }?.boundsInWindow()
+                        },
                         sourceCornerRadius = cornerRadius,
                     )
                 }
@@ -880,14 +884,16 @@ private fun UserMessageImages(
                 borderWidth = borderWidth,
                 borderColor = borderColor,
                 isHiddenInViewer = { previewer?.isPresenting(messageId, index) == true },
-                onBoundsChanged = { itemBounds[index] = it },
+                onBoundsChanged = { coords -> itemCoordinates[index] = coords },
                 onClick = previewer?.let { viewer ->
                     {
                         viewer.open(
                             images = images,
                             initialIndex = index,
                             groupKey = messageId,
-                            sourceBoundsProvider = { itemBounds[it] },
+                            sourceBoundsProvider = { page ->
+                                itemCoordinates[page]?.takeIf { it.isAttached }?.boundsInWindow()
+                            },
                             sourceCornerRadius = cornerRadius,
                         )
                     }
@@ -907,7 +913,7 @@ private fun UserMessageImageCard(
     borderWidth: Dp,
     borderColor: Color,
     isHiddenInViewer: () -> Boolean,
-    onBoundsChanged: (Rect) -> Unit,
+    onBoundsChanged: (LayoutCoordinates) -> Unit,
     onClick: (() -> Unit)?,
 ) {
     val clickModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
@@ -915,7 +921,7 @@ private fun UserMessageImageCard(
         modifier = Modifier
             .size(width = width, height = height)
             .onGloballyPositioned { coords ->
-                if (coords.isAttached) onBoundsChanged(coords.boundsInWindow())
+                if (coords.isAttached) onBoundsChanged(coords)
             }
             .graphicsLayer {
                 alpha = if (isHiddenInViewer()) 0f else 1f
@@ -1440,7 +1446,7 @@ internal fun ThinkingRow(
                     contentDescription = null,
                     modifier = Modifier
                         .size(15.dp)
-                        .graphicsLayer(alpha = if (message.isStreaming) pulseAlpha else 1f),
+                        .graphicsLayer { alpha = pulseAlpha?.value ?: 1f },
                     tint = if (message.isStreaming) {
                         MiuixTheme.colorScheme.primary
                     } else {
@@ -1545,6 +1551,12 @@ private fun ThinkingTailWindow(
     val maxHeight = with(LocalDensity.current) {
         (THINKING_TAIL_WINDOW_LINES * THINKING_LINE_HEIGHT_SP).sp.toDp()
     }
+    val tailFadeBrush = remember {
+        Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.35f to Color.Black,
+        )
+    }
     Box(
         modifier = modifier
             .heightIn(max = maxHeight)
@@ -1555,10 +1567,7 @@ private fun ThinkingTailWindow(
                 drawContent()
                 if (size.height >= maxHeight.toPx() - 1f) {
                     drawRect(
-                        brush = Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.35f to Color.Black,
-                        ),
+                        brush = tailFadeBrush,
                         blendMode = BlendMode.DstIn,
                     )
                 }

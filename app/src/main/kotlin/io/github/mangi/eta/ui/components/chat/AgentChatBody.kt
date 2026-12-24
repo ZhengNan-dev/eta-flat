@@ -91,10 +91,12 @@ import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.AgentToolProfile
+import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
 import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.question.FormattedUserQuestionReply
 import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
+import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
 import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
 import io.github.mangi.eta.core.CrashReportStore
@@ -279,7 +281,9 @@ internal fun AgentChatBody(
     val isKeyboardVisible = imeBottomPx > 0
     val browserSnapshot = LocalAgentBrowserSession.current?.snapshots?.collectAsStateWithLifecycle()?.value
         ?: BrowserSessionSnapshot()
-    val contextUsage = remember(messages, earlierStatsPrefix, liveTurnUsage, modelPickerState.selectedModel) {
+    // 流式 delta 只改正文时统计签名不变，避免每帧对全表重跑统计折叠与子代理命令解析。
+    val sessionStatsKey = remember(messages) { messages.sessionStatsKey() }
+    val contextUsage = remember(sessionStatsKey, earlierStatsPrefix, liveTurnUsage, modelPickerState.selectedModel) {
         latestContextUsage(
             messages = messages,
             selectedModel = modelPickerState.selectedModel,
@@ -584,8 +588,9 @@ private fun AgentChatScaffold(
     val compositeInputBackdrop: Backdrop? =
         rememberCompositeBackdrop(wallpaperBackdrop, chatBackdrop)
     val inputGlassBackdrop: Backdrop? = if (useLiquidGlass) compositeInputBackdrop else chatBackdrop
+    val taskListSnapshotCache = remember { TaskListSnapshotDecodeCache() }
     val activeTaskSnapshot = remember(visibleMessages, isStreaming) {
-        if (!isStreaming) null else extractCurrentTurnTaskListSnapshot(visibleMessages)
+        if (!isStreaming) null else extractCurrentTurnTaskListSnapshot(visibleMessages, taskListSnapshotCache)
     }
 
     Scaffold(
@@ -1459,7 +1464,19 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
 
 private fun AgentTimelineEntry.contentType(): Any = when (this) {
     is AgentTimelineEntry.WorkProcess -> AgentTimelineEntry.WorkProcess::class
-    is AgentTimelineEntry.Message -> message::class
+    is AgentTimelineEntry.Message -> when (val message = message) {
+        is ToolActivityMessageUi -> when (message.toolName) {
+            ImageGenToolCatalog.TOOL_NAME -> "chat-item:imagegen"
+            AgentUserQuestionToolCatalog.TOOL_NAME -> "chat-item:user-question"
+            else -> "chat-item:tool-activity"
+        }
+        is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) {
+            "chat-item:compaction"
+        } else {
+            "chat-item:notice"
+        }
+        else -> message::class
+    }
 }
 
 private fun AgentChatMessageUi.isWorkProcessMessage(): Boolean =
@@ -1505,6 +1522,41 @@ private fun List<AgentChatMessageUi>.messageStructureKey(): Long {
             }
             is ToolSummaryMessageUi -> mix(6)
             else -> mix(7)
+        }
+    }
+    return hash
+}
+
+/**
+ * 统计折叠签名：只混入会被 [SessionStatsFold] 消费的字段，忽略纯正文流式增量。
+ * 签名不变时上下文用量投影可直接复用，避免每个流式 delta 重扫诊断与子代理命令。
+ */
+private fun List<AgentChatMessageUi>.sessionStatsKey(): Long {
+    var hash = 0xcbf29ce484222325uL.toLong()
+    fun mix(value: Int) {
+        hash = (hash xor value.toLong()) * 0x100000001b3L
+    }
+    mix(size)
+    for (message in this) {
+        when (message) {
+            is AgentMessageUi -> {
+                mix(1)
+                mix(message.usage?.hashCode() ?: 0)
+            }
+            is SystemNoticeMessageUi -> {
+                mix(2)
+                mix(message.hashCode())
+            }
+            is ToolActivityMessageUi -> {
+                if ((message.toolName == AgentSubagentToolCatalog.TOOL_NAME ||
+                        message.toolName == AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME) &&
+                    !message.command.isNullOrBlank()
+                ) {
+                    mix(3)
+                    mix(message.command?.hashCode() ?: 0)
+                }
+            }
+            else -> Unit
         }
     }
     return hash
@@ -1725,14 +1777,30 @@ private fun AgentChatBottomBar(
 
 private fun extractCurrentTurnTaskListSnapshot(
     messages: List<AgentChatMessageUi>,
+    cache: TaskListSnapshotDecodeCache,
 ): TaskListSnapshot? {
     val lastUserIndex = messages.indexOfLast { it is UserMessageUi }
     for (i in messages.lastIndex downTo (lastUserIndex + 1).coerceAtLeast(0)) {
         val tool = messages[i] as? ToolActivityMessageUi ?: continue
         if (tool.toolName != AgentTaskListToolCatalog.TOOL_NAME) continue
-        TaskListSnapshot.decode(tool.command)?.let { return it }
+        cache.decode(tool.command)?.let { return it }
     }
     return null
+}
+
+private class TaskListSnapshotDecodeCache {
+    private var hasEntry = false
+    private var lastCommand: String? = null
+    private var lastSnapshot: TaskListSnapshot? = null
+
+    fun decode(command: String?): TaskListSnapshot? {
+        if (hasEntry && lastCommand == command) return lastSnapshot
+        val decoded = TaskListSnapshot.decode(command)
+        hasEntry = true
+        lastCommand = command
+        lastSnapshot = decoded
+        return decoded
+    }
 }
 
 private const val BOTTOM_FOLLOW_RESPONSE_SECONDS = 0.085f
