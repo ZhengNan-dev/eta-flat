@@ -11,6 +11,7 @@ import io.github.mangi.eta.agent.device.BoundedFileCopy
 import io.github.mangi.eta.agent.media.AgentImageCodec
 import io.github.mangi.eta.agent.media.AgentAudioCodec
 import io.github.mangi.eta.agent.media.AgentVideoCodec
+import io.github.mangi.eta.agent.media.AgentVideoFrameExtractor
 import io.github.mangi.eta.agent.media.MAX_SCREEN_IMAGE_BYTES
 import io.github.mangi.eta.agent.media.ModelImageBudget
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
@@ -180,8 +181,14 @@ internal object AgentRuntimeImageTransfer {
         }
 
         val budget = ModelImageBudget.forProviderType(request.request.config.providerType)
+        // 除 GPT 外的模型默认把视频抽帧成图片序列发送：多数兼容端点不接受
+        // video_url / input_video 参数（直接 HTTP 400），图片输入才是通用能力。
+        val gptVideoModel = AgentVideoFrameExtractor.isGptModel(
+            request.request.config.model,
+            request.request.config.modelDisplayName,
+        )
         var totalMaterializedBytes = 0L
-        val images = request.images.mapIndexed { index, image ->
+        val images = request.images.flatMapIndexed { index, image ->
             image.fileDescriptor?.let { descriptor ->
                 val startedAt = SystemClock.elapsedRealtime()
                 val statSize = descriptor.statSize
@@ -193,7 +200,7 @@ internal object AgentRuntimeImageTransfer {
                         ),
                     )
                 }
-                val materialized = if (image.mimeType.startsWith("audio/", ignoreCase = true)) {
+                val materialized: List<AgentModelClient.ModelImage> = if (image.mimeType.startsWith("audio/", ignoreCase = true)) {
                     if (statSize > AgentAudioCodec.MAX_AUDIO_BYTES) {
                         throw ImageTransferException(
                             AppStrings.get(
@@ -211,14 +218,16 @@ internal object AgentRuntimeImageTransfer {
                             AppStrings.get(R.string.runtime_err_image_incomplete, "图片传输不完整"),
                         )
                     }
-                    AgentModelClient.ModelImage(
-                        reference = "data:${image.mimeType};base64," +
-                            Base64.encodeToString(bytes, Base64.NO_WRAP),
-                        mimeType = image.mimeType,
-                        bytes = bytes.size,
-                        width = image.width,
-                        height = image.height,
-                        source = image.source,
+                    listOf(
+                        AgentModelClient.ModelImage(
+                            reference = "data:${image.mimeType};base64," +
+                                Base64.encodeToString(bytes, Base64.NO_WRAP),
+                            mimeType = image.mimeType,
+                            bytes = bytes.size,
+                            width = image.width,
+                            height = image.height,
+                            source = image.source,
+                        ),
                     )
                 } else if (image.mimeType.startsWith("video/", ignoreCase = true)) {
                     if (statSize > AgentVideoCodec.MAX_VIDEO_BYTES) {
@@ -238,15 +247,21 @@ internal object AgentRuntimeImageTransfer {
                             AppStrings.get(R.string.runtime_err_image_incomplete, "图片传输不完整"),
                         )
                     }
-                    AgentModelClient.ModelImage(
-                        reference = "data:${image.mimeType};base64," +
-                            Base64.encodeToString(bytes, Base64.NO_WRAP),
-                        mimeType = image.mimeType,
-                        bytes = bytes.size,
-                        width = image.width,
-                        height = image.height,
-                        source = image.source,
-                    )
+                    if (gptVideoModel) {
+                        listOf(
+                            AgentModelClient.ModelImage(
+                                reference = "data:${image.mimeType};base64," +
+                                    Base64.encodeToString(bytes, Base64.NO_WRAP),
+                                mimeType = image.mimeType,
+                                bytes = bytes.size,
+                                width = image.width,
+                                height = image.height,
+                                source = image.source,
+                            ),
+                        )
+                    } else {
+                        extractVideoFramesOrThrow(bytes)
+                    }
                 } else if (image.preserveOriginal) {
                     if (statSize > MAX_SCREEN_IMAGE_BYTES) {
                         throw ImageTransferException(
@@ -265,17 +280,19 @@ internal object AgentRuntimeImageTransfer {
                             AppStrings.get(R.string.runtime_err_image_incomplete, "图片传输不完整"),
                         )
                     }
-                    AgentImageCodec.fromScreenBytes(bytes, image.source, image.mimeType)
+                    listOf(AgentImageCodec.fromScreenBytes(bytes, image.source, image.mimeType))
                 } else {
-                    materializeAttachmentDescriptor(
-                        descriptor = descriptor,
-                        expectedSize = statSize,
-                        source = image.source,
-                        mimeHint = image.mimeType,
-                        budget = budget,
+                    listOf(
+                        materializeAttachmentDescriptor(
+                            descriptor = descriptor,
+                            expectedSize = statSize,
+                            source = image.source,
+                            mimeHint = image.mimeType,
+                            budget = budget,
+                        ),
                     )
                 }
-                totalMaterializedBytes += materialized.bytes
+                totalMaterializedBytes += materialized.sumOf { it.bytes.toLong() }
                 if (totalMaterializedBytes > MAX_TOTAL_MATERIALIZED_IMAGE_BYTES) {
                     throw ImageTransferException(
                         AppStrings.get(
@@ -285,11 +302,11 @@ internal object AgentRuntimeImageTransfer {
                         ),
                     )
                 }
-                return@mapIndexed materialized.also {
+                return@flatMapIndexed materialized.also {
                     AndroidAgentLogger.debug {
                         "Agent image action=materialize index=$index " +
-                            "input_bytes=$statSize output_bytes=${materialized.bytes} " +
-                            "output=${materialized.width}x${materialized.height} " +
+                            "input_bytes=$statSize output_bytes=${materialized.sumOf { it.bytes }} " +
+                            "output_count=${materialized.size} " +
                             "elapsed_ms=${SystemClock.elapsedRealtime() - startedAt}"
                     }
                 }
@@ -302,14 +319,16 @@ internal object AgentRuntimeImageTransfer {
                         AppStrings.get(R.string.runtime_err_image_remote_url_long, "远程图片链接过长"),
                     )
                 }
-                return@mapIndexed AgentModelClient.ModelImage(
-                    reference = reference,
-                    mimeType = image.mimeType,
-                    bytes = image.bytes,
-                    width = image.width,
-                    height = image.height,
-                    source = image.source,
-                    preserveOriginal = image.preserveOriginal,
+                return@flatMapIndexed listOf(
+                    AgentModelClient.ModelImage(
+                        reference = reference,
+                        mimeType = image.mimeType,
+                        bytes = image.bytes,
+                        width = image.width,
+                        height = image.height,
+                        source = image.source,
+                        preserveOriginal = image.preserveOriginal,
+                    ),
                 )
             }
             if (image.mimeType.startsWith("audio/", ignoreCase = true) &&
@@ -324,13 +343,15 @@ internal object AgentRuntimeImageTransfer {
                         ),
                     )
                 }
-                return@mapIndexed AgentModelClient.ModelImage(
-                    reference = reference,
-                    mimeType = image.mimeType,
-                    bytes = image.bytes,
-                    width = image.width,
-                    height = image.height,
-                    source = image.source,
+                return@flatMapIndexed listOf(
+                    AgentModelClient.ModelImage(
+                        reference = reference,
+                        mimeType = image.mimeType,
+                        bytes = image.bytes,
+                        width = image.width,
+                        height = image.height,
+                        source = image.source,
+                    ),
                 )
             }
             if (image.mimeType.startsWith("video/", ignoreCase = true) &&
@@ -345,14 +366,22 @@ internal object AgentRuntimeImageTransfer {
                         ),
                     )
                 }
-                return@mapIndexed AgentModelClient.ModelImage(
-                    reference = reference,
-                    mimeType = image.mimeType,
-                    bytes = image.bytes,
-                    width = image.width,
-                    height = image.height,
-                    source = image.source,
-                )
+                if (gptVideoModel) {
+                    return@flatMapIndexed listOf(
+                        AgentModelClient.ModelImage(
+                            reference = reference,
+                            mimeType = image.mimeType,
+                            bytes = image.bytes,
+                            width = image.width,
+                            height = image.height,
+                            source = image.source,
+                        ),
+                    )
+                }
+                val videoBytes = reference.openDataUrlStream().use { input ->
+                    input.readBytesLimited(AgentVideoCodec.MAX_VIDEO_BYTES.toInt())
+                }
+                return@flatMapIndexed extractVideoFramesOrThrow(videoBytes)
             }
             if (reference.length > MAX_ENCODED_IMAGE_CHARS) {
                 throw ImageTransferException(
@@ -378,9 +407,31 @@ internal object AgentRuntimeImageTransfer {
                     ),
                 )
             }
-            materialized
+            listOf(materialized)
         }
         request.materializeText().copy(images = images)
+    }
+
+    /** 非 GPT 模型：视频字节落临时文件抽帧，抽不到帧就明确报错，不把视频原样发出吃 400。 */
+    private fun extractVideoFramesOrThrow(
+        videoBytes: ByteArray,
+    ): List<AgentModelClient.ModelImage> {
+        val tempFile = File.createTempFile("eta-video-frames-", ".video")
+        try {
+            tempFile.writeBytes(videoBytes)
+            val frames = AgentVideoFrameExtractor.extractFrames(tempFile)
+            if (frames.isEmpty()) {
+                throw ImageTransferException(
+                    AppStrings.get(
+                        R.string.runtime_err_video_frame_extract_failed,
+                        "视频抽帧失败，无法把画面发给当前模型",
+                    ),
+                )
+            }
+            return frames
+        } finally {
+            tempFile.delete()
+        }
     }
 
     private fun materializeAttachmentDescriptor(
