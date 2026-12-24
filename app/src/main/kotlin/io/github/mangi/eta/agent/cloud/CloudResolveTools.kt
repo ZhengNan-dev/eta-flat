@@ -9,6 +9,16 @@ import dev.turbodl.core.HttpVersionPolicy
 import dev.turbodl.core.TaskState
 import dev.turbodl.core.TurboClient
 import dev.turbodl.core.TurboConfig
+import com.yunget.app.data.download.ProviderDownloadPolicy
+import com.yunget.app.data.network.BaiduApi
+import com.yunget.app.data.network.Pan123Api
+import com.yunget.app.data.network.QuarkApi
+import com.yunget.app.data.repository.BaiduResolveRepository
+import com.yunget.app.data.repository.Pan123ResolveRepository
+import com.yunget.app.data.repository.QuarkResolveRepository
+import com.yunget.app.data.repository.ShareResolveRepository
+import dev.turbodl.nativebridge.NativeBridge
+import dev.turbodl.nativebridge.NativeTransferClient
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
 import io.github.mangi.eta.config.Prefs
 import java.io.File
@@ -63,27 +73,27 @@ internal object CloudResolveTools {
     private val turboClient by lazy {
         TurboClient(
             TurboConfig(
-                maxConnectionsPerTask = 128,
+                maxConnectionsPerTask = 64,
                 maxConcurrentTasks = 1,
-                maxRetries = 5,
+                maxRetries = 3,
                 dynamicSegmentation = true,
                 tailAssist = true,
-                segmentsPerConnection = 8,
-                minSegmentSize = 1024L * 1024,
-                blockSize = 32L * 1024 * 1024,
+                segmentsPerConnection = 4,
+                minSegmentSize = 256L * 1024,
+                blockSize = 16L * 1024 * 1024,
                 forceHttp1 = true,
                 httpVersionPolicy = HttpVersionPolicy.AUTO,
                 warmUpConnections = true,
-                warmUpMaxParallel = 16,
+                warmUpMaxParallel = 4,
                 slowStart = false,
                 adaptiveConcurrency = false,
                 backpressureConsecutiveFailures = 3,
-                ioBufferSize = 2 * 1024 * 1024,
-                ioBufferTotalBudgetBytes = 64 * 1024 * 1024,
-                progressIntervalMs = 500,
-                stallTimeoutMs = 20_000,
+                ioBufferSize = 1024 * 1024,
+                ioBufferTotalBudgetBytes = 32 * 1024 * 1024,
+                progressIntervalMs = 200,
+                stallTimeoutMs = 30_000,
                 skipProbeWhenSizeKnown = true,
-                maxIdleConnections = 512,
+                maxIdleConnections = 256,
             ),
         )
     }
@@ -96,11 +106,10 @@ internal object CloudResolveTools {
      * 若某平台 CDN 对高并发回 429/503，背压（连续失败 3）会自动减半并发，
      * 不会像早期 16 连接单 CDN 那样被整任务限速到百 KB/s 级。
      */
-    private fun connectionsFor(platform: String): Int = when (platform) {
-        "baidu" -> 16
-        "quark", "pan123" -> 64
-        else -> 32
-    }
+    private fun connectionsFor(platform: String): Int =
+        // YunGet ProviderDownloadPolicy 安全并发表：百度 4（严格限速）、夸克/123 各 32。
+        // 极致档翻倍实测更慢（触发 CDN 限速），已收回安全档；速度靠原生引擎补。
+        ProviderDownloadPolicy.safeConnectionCap(platform) ?: 16
 
     /**
      * 当前活跃的 TurboDL 任务 id。下载在工具线程同步等待，正常情况下同一时刻
@@ -178,11 +187,224 @@ internal object CloudResolveTools {
         require(text.isNotBlank()) { "缺少 url" }
         val password = args.optString("password").takeIf { it.isNotBlank() }
         val platform = detect(text) ?: return error("UNSUPPORTED_LINK", "未识别为夸克/123/百度/抖音链接")
+        if (platform != "douyin") {
+            // YunGet 三件套内置：解析直接调用 YunGet :core 仓库（夸克/123/百度统一接口），
+            // 登录态用 Eta 现有云盘登录凭证。核心链失败时回退到下方手写移植链兜底，
+            // 不让单点解析差异把原本能用的平台弄坏。
+            runCatching { coreResolve(context, platform, action, text, password, args) }
+                .getOrElse { failure ->
+                    if (failure is IllegalStateException &&
+                        failure.message.orEmpty().contains("HTTP 412")
+                    ) throw failure
+                    null
+                }?.let { return it }
+        }
         return when (platform) {
             "douyin" -> douyin(context, action, text)
             "quark" -> quark(context, action, text, password, args)
             "baidu" -> baidu(context, action, text, password, args)
             else -> pan123(context, action, text, password, args)
+        }
+    }
+
+
+    // ---------- YunGet :core 直调（解析内核内置） ----------
+
+    private fun coreRepository(platform: String, credential: String): ShareResolveRepository =
+        when (platform) {
+            "quark" -> QuarkResolveRepository(QuarkApi())
+            "baidu" -> BaiduResolveRepository(BaiduApi())
+            else -> Pan123ResolveRepository(Pan123Api()) { credential.ifBlank { null } }
+        }
+
+    private fun coreResolve(
+        context: Context,
+        platform: String,
+        action: String,
+        text: String,
+        password: String?,
+        args: JSONObject,
+    ): String {
+        val stored = CloudAccountStore.cookie(context, platform).orEmpty()
+        // 123 在 Eta 存的是 "Bearer xxx"，YunGet core 要裸 token（内部自己拼 Bearer）。
+        val credential = if (platform == "pan123") stored.removePrefix("Bearer ").trim() else stored
+        val repo = coreRepository(platform, credential)
+        val pwd = extractPassword(text, password)
+        return runBlocking {
+            val session = repo.createSession(text, pwd, credential).getOrThrow()
+            val dirId = args.optString("dir_id", "0").ifBlank { "0" }
+            val shareFiles = repo.listFiles(session, dirId, credential).getOrThrow()
+            val files = shareFiles.map { file ->
+                CloudFile(
+                    id = file.fid,
+                    name = file.fname,
+                    size = file.fsize,
+                    isDir = file.isdir,
+                    token = file.fidToken,
+                    parentId = file.pdirFid,
+                )
+            }
+            if (action != "download") {
+                return@runBlocking listResult(platform, session.title, files)
+            }
+            val picked = pickFile(files, args)
+                ?: throw IllegalStateException("没有可下载的文件，先 resolve 查看列表")
+            val shareFile = shareFiles.first { it.fid == picked.id }
+            val linkResult = when {
+                platform == "quark" && credential.isBlank() ->
+                    repo.getGuestShareDownloadLink(session, shareFile)
+                platform == "quark" ->
+                    repo.getShareDownloadLinkWithoutSave(session, shareFile, credential)
+                        .recoverCatching {
+                            repo.getShareDownloadLink(session, shareFile, credential).getOrThrow()
+                        }
+                else -> repo.getShareDownloadLink(session, shareFile, credential)
+            }
+            val coreLink = linkResult.getOrThrow()
+            val headers = coreLink.headers.toMutableMap()
+            if (coreLink.guestCookie.isNotBlank()) {
+                headers["Cookie"] = mergeCookies(headers["Cookie"], coreLink.guestCookie)
+            }
+            if (platform == "baidu") {
+                // 百度 appall 直链需 BDUSS + 手机 UA 才满速（YunGet 同款）。
+                if (credential.isNotBlank()) headers.putIfAbsent("Cookie", credential)
+                headers.putIfAbsent("User-Agent", BAIDU_UA_NETDISK)
+            }
+            if (platform == "quark") headers.putIfAbsent("User-Agent", QUARK_UA)
+            val direct = DirectLink(
+                url = coreLink.downloadUrl,
+                filename = coreLink.filename.ifBlank { picked.name },
+                size = coreLink.size.takeIf { it > 0 } ?: picked.size,
+                headers = headers,
+            )
+            try {
+                download(context, platform, direct, session.title.ifBlank { picked.name })
+            } finally {
+                coreLink.cleanupDirFid?.let { dir ->
+                    runCatching { repo.cleanupTempDir(dir, credential) }
+                }
+            }
+        }
+    }
+
+    // ---------- TurboDL 原生引擎（下载内核内置） ----------
+
+    @Volatile
+    private var nativeClient: NativeTransferClient? = null
+
+    private fun nativeEngine(context: Context): NativeTransferClient? {
+        nativeClient?.let { return it }
+        return synchronized(this) {
+            nativeClient ?: runCatching {
+                NativeBridge.loadPackaged()
+                NativeTransferClient(
+                    checkpointDirectory = File(context.filesDir, "native-checkpoints")
+                        .apply { mkdirs() },
+                    maxTasks = 1,
+                    maxConnections = 64,
+                    // 与 YunGet 一致：64MiB 缓冲预算支撑高并发大窗异步写盘。
+                    bufferBudgetBytes = 64L * 1024 * 1024,
+                )
+            }.getOrNull()?.also { nativeClient = it }
+        }
+    }
+
+    /**
+     * 原生引擎优先下载：成功返回 true；引擎不可用/停滞/失败返回 false，
+     * 由调用方回退 JVM 内核。夸克 412 直接抛出，交给上层换游客链路重试，
+     * 不被回退掩盖。调参对齐 YunGet 应用侧：安全并发、HTTP/1.1 分片、
+     * 关自适应与慢启动、请求窗 = blockSize。
+     */
+    private fun downloadNative(
+        context: Context,
+        platform: String,
+        link: DirectLink,
+        filename: String,
+        destination: File,
+    ): Boolean {
+        val engine = nativeEngine(context) ?: return false
+        val connections = connectionsFor(platform)
+        val taskId = runCatching {
+            engine.submitHttp(
+                source = NativeTransferClient.HttpSource(link.url, link.headers),
+                destination = destination,
+                stableKey = "eta-$platform-${filename.hashCode()}-${link.size}",
+                knownSize = link.size.takeIf { it > 0 },
+                policy = NativeTransferClient.Policy(
+                    connections = connections,
+                    requestWindowBytes = 16L * 1024 * 1024,
+                    retries = 3,
+                    maxConnectionsPerHost = connections,
+                    cooldownGroup = runCatching {
+                        java.net.URI(link.url).host.orEmpty()
+                    }.getOrDefault(""),
+                    connectTimeoutMs = 15_000,
+                    readTimeoutMs = 30_000,
+                ),
+                network = NativeTransferClient.Network(
+                    httpVersion = if (connections > 1) 1 else 0,
+                    autoConcurrency = false,
+                    slowStart = false,
+                ),
+            )
+        }.getOrElse { return false }
+        var lastBytes = 0L
+        var lastProgressAt = System.currentTimeMillis()
+        var lastSampleAt = lastProgressAt
+        var lastSampleBytes = 0L
+        try {
+            while (true) {
+                if (Thread.currentThread().isInterrupted) {
+                    runCatching { engine.cancel(taskId) }
+                    throw InterruptedException("下载已中断")
+                }
+                val snapshot = runCatching { engine.query(taskId) }.getOrNull()
+                    ?: return false
+                val now = System.currentTimeMillis()
+                if (snapshot.downloadedBytes > lastBytes) {
+                    lastBytes = snapshot.downloadedBytes
+                    lastProgressAt = now
+                }
+                val elapsed = (now - lastSampleAt).coerceAtLeast(1)
+                val speed = (snapshot.downloadedBytes - lastSampleBytes) * 1000 / elapsed
+                if (now - lastSampleAt >= 500) {
+                    lastSampleAt = now
+                    lastSampleBytes = snapshot.downloadedBytes
+                    CloudDownloadProgress.update(
+                        context,
+                        snapshot.downloadedBytes,
+                        snapshot.totalBytes.takeIf { it > 0 } ?: link.size,
+                        speed.coerceAtLeast(0),
+                    )
+                }
+                when (snapshot.state) {
+                    NativeTransferClient.COMPLETED -> {
+                        runCatching { engine.forget(taskId) }
+                        return destination.isFile && destination.length() > 0
+                    }
+                    NativeTransferClient.FAILED, NativeTransferClient.CANCELLED -> {
+                        runCatching { engine.forget(taskId) }
+                        if (snapshot.httpStatus == 412 ||
+                            snapshot.message.contains("412")
+                        ) {
+                            throw IllegalStateException(
+                                "下载失败 HTTP 412 ${snapshot.message}",
+                            )
+                        }
+                        return false
+                    }
+                }
+                // 停滞看门狗：30 秒无字节进展（校验阶段除外）取消原生任务回退 JVM。
+                if (snapshot.state != NativeTransferClient.VERIFYING &&
+                    now - lastProgressAt > 30_000
+                ) {
+                    runCatching { engine.cancel(taskId) }
+                    return false
+                }
+                Thread.sleep(250)
+            }
+        } catch (interrupted: InterruptedException) {
+            throw interrupted
         }
     }
 
@@ -1139,6 +1361,10 @@ internal object CloudResolveTools {
         // TurboDL 内核需要真实文件做分片/续传：先下到缓存目录，完成后落 MediaStore。
         val tempDir = File(context.cacheDir, "cloud-downloads").apply { mkdirs() }
         val destination = File(tempDir, filename)
+        // YunGet 三件套：原生引擎优先（与 YunGet 本体同款 libturbodl_engine.so），
+        // 不可用/停滞/失败才回退下方 JVM 内核，再失败单连接兜底。
+        val nativeDone = downloadNative(context, platform, link, filename, destination)
+        if (!nativeDone) {
         // 上一个被中断任务留下的孤儿下载先取消，否则新任务排队/撞租约停在 0%。
         cancelOrphanTurboTask()
         val taskId = turboClient.submit(
@@ -1227,6 +1453,7 @@ internal object CloudResolveTools {
             // 停滞或 TurboDL 失败：单连接直下兜底一次（带同样请求头）。
             // 兜底再失败才把真实错误抛给上层（含 HTTP 状态码）。
             downloadSingleConnection(context, link, destination)
+        }
         }
         val written = destination.length()
         val values = ContentValues().apply {

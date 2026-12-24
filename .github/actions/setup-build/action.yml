@@ -41,3 +41,24 @@ runs:
     - name: 安装 Android SDK 37.2
       shell: bash
       run: sdkmanager --channel=3 "platforms;android-37.2"
+
+    # TurboDL 原生下载引擎（YunGet 三件套之一）：.so 不在 TurboDL Release 资产里，
+    # 只随 YunGet 官方 APK 分发。固定版本下载官方 arm64 APK、校验 SHA-256 后
+    # 提取 libturbodl_engine.so 到 jniLibs，与 YunGet v2.8.19 / TurboDL 0.8.2-beta.3 对齐。
+    # 提取失败不阻断构建：运行时原生加载失败会自动回退 JVM 内核下载。
+    - name: 提取 TurboDL 原生引擎
+      shell: bash
+      run: |
+        set -u
+        url="https://github.com/jiayuxuan123/YunGet/releases/download/v2.8.19/app-arm64-v8a-release.apk"
+        expected="22b3488370f1dbd793ea95ec64bc8fa14ebcec411bd579123a9544dd480549f1"
+        tmp="$(mktemp -d)"
+        if curl -fsSL --retry 3 --max-time 300 -o "$tmp/yunget.apk" "$url" \
+           && echo "$expected  $tmp/yunget.apk" | sha256sum -c - \
+           && unzip -o -q "$tmp/yunget.apk" "lib/arm64-v8a/libturbodl_engine.so" -d "$tmp/out"; then
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp "$tmp/out/lib/arm64-v8a/libturbodl_engine.so" app/src/main/jniLibs/arm64-v8a/
+          ls -lh app/src/main/jniLibs/arm64-v8a/libturbodl_engine.so
+        else
+          echo "::warning::TurboDL 原生引擎提取失败，本次构建回退 JVM 内核下载"
+        fi
