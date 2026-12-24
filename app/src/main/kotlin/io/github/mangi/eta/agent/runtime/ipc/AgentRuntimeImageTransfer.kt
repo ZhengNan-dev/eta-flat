@@ -9,6 +9,7 @@ import android.util.Base64InputStream
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.BoundedFileCopy
 import io.github.mangi.eta.agent.media.AgentImageCodec
+import io.github.mangi.eta.agent.media.AgentAudioCodec
 import io.github.mangi.eta.agent.media.AgentVideoCodec
 import io.github.mangi.eta.agent.media.MAX_SCREEN_IMAGE_BYTES
 import io.github.mangi.eta.agent.media.ModelImageBudget
@@ -37,6 +38,7 @@ internal object AgentRuntimeImageTransfer {
     private const val MAX_REMOTE_URL_CHARS = 16 * 1024
     private const val MAX_ENCODED_IMAGE_CHARS = MAX_SCREEN_IMAGE_BYTES * 2
     private const val MAX_ENCODED_VIDEO_CHARS = (AgentVideoCodec.MAX_VIDEO_BYTES * 4 / 3 + 1024).toInt()
+    private const val MAX_ENCODED_AUDIO_CHARS = (AgentAudioCodec.MAX_AUDIO_BYTES * 4 / 3 + 1024).toInt()
     private const val CACHE_DIRECTORY = "agent-runtime-transfer"
     private const val STALE_FILE_AGE_MILLIS = 6 * 60 * 60 * 1_000L
 
@@ -191,7 +193,34 @@ internal object AgentRuntimeImageTransfer {
                         ),
                     )
                 }
-                val materialized = if (image.mimeType.startsWith("video/", ignoreCase = true)) {
+                val materialized = if (image.mimeType.startsWith("audio/", ignoreCase = true)) {
+                    if (statSize > AgentAudioCodec.MAX_AUDIO_BYTES) {
+                        throw ImageTransferException(
+                            AppStrings.get(
+                                R.string.runtime_err_audio_single_too_large,
+                                "单个音频不能超过 %1\$d MiB",
+                                (AgentAudioCodec.MAX_AUDIO_BYTES / 1024 / 1024).toInt(),
+                            ),
+                        )
+                    }
+                    val bytes = ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
+                        input.readBytesLimited(AgentAudioCodec.MAX_AUDIO_BYTES.toInt())
+                    }
+                    if (bytes.size.toLong() != statSize) {
+                        throw ImageTransferException(
+                            AppStrings.get(R.string.runtime_err_image_incomplete, "图片传输不完整"),
+                        )
+                    }
+                    AgentModelClient.ModelImage(
+                        reference = "data:${image.mimeType};base64," +
+                            Base64.encodeToString(bytes, Base64.NO_WRAP),
+                        mimeType = image.mimeType,
+                        bytes = bytes.size,
+                        width = image.width,
+                        height = image.height,
+                        source = image.source,
+                    )
+                } else if (image.mimeType.startsWith("video/", ignoreCase = true)) {
                     if (statSize > AgentVideoCodec.MAX_VIDEO_BYTES) {
                         throw ImageTransferException(
                             AppStrings.get(
@@ -281,6 +310,27 @@ internal object AgentRuntimeImageTransfer {
                     height = image.height,
                     source = image.source,
                     preserveOriginal = image.preserveOriginal,
+                )
+            }
+            if (image.mimeType.startsWith("audio/", ignoreCase = true) &&
+                reference.startsWith("data:audio/", ignoreCase = true)
+            ) {
+                if (reference.length > MAX_ENCODED_AUDIO_CHARS) {
+                    throw ImageTransferException(
+                        AppStrings.get(
+                            R.string.runtime_err_audio_single_too_large,
+                            "单个音频不能超过 %1\$d MiB",
+                            (AgentAudioCodec.MAX_AUDIO_BYTES / 1024 / 1024).toInt(),
+                        ),
+                    )
+                }
+                return@mapIndexed AgentModelClient.ModelImage(
+                    reference = reference,
+                    mimeType = image.mimeType,
+                    bytes = image.bytes,
+                    width = image.width,
+                    height = image.height,
+                    source = image.source,
                 )
             }
             if (image.mimeType.startsWith("video/", ignoreCase = true) &&
@@ -420,7 +470,8 @@ internal object AgentRuntimeImageTransfer {
         preserveOriginal: Boolean,
     ) {
         val isDataUrl = reference.startsWith("data:image/", ignoreCase = true) ||
-            reference.startsWith("data:video/", ignoreCase = true)
+            reference.startsWith("data:video/", ignoreCase = true) ||
+            reference.startsWith("data:audio/", ignoreCase = true)
         val input = when {
             isDataUrl -> reference.openDataUrlStream()
 
@@ -443,7 +494,9 @@ internal object AgentRuntimeImageTransfer {
         try {
             input.use { source ->
                 FileOutputStream(outputFile).use { target ->
-                    if (reference.startsWith("data:video/", ignoreCase = true)) {
+                    if (reference.startsWith("data:audio/", ignoreCase = true)) {
+                        source.copyToLimited(target, AgentAudioCodec.MAX_AUDIO_BYTES.toInt())
+                    } else if (reference.startsWith("data:video/", ignoreCase = true)) {
                         source.copyToLimited(target, AgentVideoCodec.MAX_VIDEO_BYTES.toInt())
                     } else if (isDataUrl || preserveOriginal) {
                         source.copyToLimited(target, MAX_SCREEN_IMAGE_BYTES)
@@ -497,7 +550,9 @@ internal object AgentRuntimeImageTransfer {
             )
         }
         val encoded = substring(separator + 1)
-        val maxChars = if (startsWith("data:video/", ignoreCase = true)) {
+        val maxChars = if (startsWith("data:audio/", ignoreCase = true)) {
+            MAX_ENCODED_AUDIO_CHARS
+        } else if (startsWith("data:video/", ignoreCase = true)) {
             MAX_ENCODED_VIDEO_CHARS
         } else {
             MAX_ENCODED_IMAGE_CHARS

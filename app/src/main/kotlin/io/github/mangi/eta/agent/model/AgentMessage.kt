@@ -193,7 +193,17 @@ internal sealed interface AgentMessage {
             val parts = buildList {
                 add(AgentUserContentPart.Text(text))
                 images.forEach { image ->
-                    if (image.mimeType.startsWith("video/", ignoreCase = true)) {
+                    if (image.mimeType.startsWith("audio/", ignoreCase = true)) {
+                        require(isProviderAudioReference(image.reference)) {
+                            "模型音频尚未在 Agent Runtime 中物化"
+                        }
+                        add(
+                            AgentUserContentPart.Audio(
+                                reference = image.reference,
+                                mimeType = image.mimeType,
+                            ),
+                        )
+                    } else if (image.mimeType.startsWith("video/", ignoreCase = true)) {
                         require(isProviderVideoReference(image.reference)) {
                             "模型视频尚未在 Agent Runtime 中物化"
                         }
@@ -287,6 +297,12 @@ internal sealed interface AgentMessage {
                 reference.startsWith("data:image/", ignoreCase = true) ||
                 reference.startsWith("gs://", ignoreCase = true)
 
+        fun isProviderAudioReference(reference: String): Boolean =
+            reference.startsWith("https://", ignoreCase = true) ||
+                reference.startsWith("http://", ignoreCase = true) ||
+                reference.startsWith("data:audio/", ignoreCase = true) ||
+                reference.startsWith("gs://", ignoreCase = true)
+
         fun isProviderVideoReference(reference: String): Boolean =
             reference.startsWith("https://", ignoreCase = true) ||
                 reference.startsWith("http://", ignoreCase = true) ||
@@ -319,6 +335,10 @@ internal sealed interface AgentUserContentPart {
     data class Video(
         val reference: String,
         val mimeType: String = "video/mp4",
+    ) : AgentUserContentPart
+    data class Audio(
+        val reference: String,
+        val mimeType: String = "audio/mpeg",
     ) : AgentUserContentPart
 }
 

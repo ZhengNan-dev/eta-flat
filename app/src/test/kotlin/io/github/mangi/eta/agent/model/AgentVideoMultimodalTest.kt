@@ -5,9 +5,9 @@ import io.github.mangi.eta.agent.model.provider.gemini.VertexGenerateContentRequ
 import io.github.mangi.eta.agent.model.provider.openai.OpenAiRequestMessages
 import io.github.mangi.eta.agent.model.provider.openai.OpenAiResponsesProvider
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
-import io.github.mangi.eta.data.provider.GeminiEndpointMode
-import io.github.mangi.eta.data.provider.GeminiProviderSetting
-import io.github.mangi.eta.data.provider.ProviderTypes
+import io.github.mangi.eta.data.model.GeminiEndpointMode
+import io.github.mangi.eta.data.model.GeminiProviderSetting
+import io.github.mangi.eta.data.model.ProviderTypes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -65,6 +65,54 @@ class AgentVideoMultimodalTest {
             .getJSONArray("parts").getJSONObject(1).getJSONObject("inlineData")
         assertEquals("video/mp4", inline.getString("mimeType"))
         assertEquals("AAAA", inline.getString("data"))
+    }
+
+    @Test
+    fun chatCompletionsUsesInputAudioData() {
+        val audioMessage = AgentMessage.user(
+            text = "听这个音频",
+            images = listOf(AgentModelClient.ModelImage("data:audio/mpeg;base64,AAAA", "audio/mpeg", 3)),
+        )
+        val wire = OpenAiRequestMessages.forChatCompletions(listOf(audioMessage))
+        val part = wire.getJSONObject(0).getJSONArray("content").getJSONObject(1)
+        assertEquals("input_audio", part.getString("type"))
+        assertEquals("AAAA", part.getJSONObject("input_audio").getString("data"))
+        assertEquals("mp3", part.getJSONObject("input_audio").getString("format"))
+    }
+
+    @Test
+    fun responsesUsesInputAudioDataUrl() {
+        val audioMessage = AgentMessage.user(
+            text = "听这个音频",
+            images = listOf(AgentModelClient.ModelImage("data:audio/mpeg;base64,AAAA", "audio/mpeg", 3)),
+        )
+        val request = OpenAiResponsesProvider.buildRequestJson(
+            config = AgentModelClient.ModelConfig(
+                providerSourceType = "custom",
+                baseUrl = "https://example.com/v1",
+                apiKey = "test-key",
+                model = "test-model",
+                systemPrompt = "",
+                openAiEndpointMode = OpenAiEndpointMode.RESPONSES,
+            ),
+            messages = listOf(audioMessage),
+            tools = emptyList(),
+        )
+        val part = request.getJSONArray("input").getJSONObject(0)
+            .getJSONArray("content").getJSONObject(1)
+        assertEquals("input_audio", part.getString("type"))
+        assertEquals("data:audio/mpeg;base64,AAAA", part.getString("audio_url"))
+    }
+
+    @Test
+    fun durableHistoryOmitsAudioBase64() {
+        val audioMessage = AgentMessage.user(
+            text = "听这个音频",
+            images = listOf(AgentModelClient.ModelImage("data:audio/mpeg;base64,AAAA", "audio/mpeg", 3)),
+        )
+        val durable = AgentConversationCodec.durableMessage(audioMessage)
+        assertFalse(durable.contentJson.contains("base64"))
+        assertTrue(durable.contentJson.contains(AgentConversationCodec.AUDIO_OMITTED_TEXT))
     }
 
     @Test
