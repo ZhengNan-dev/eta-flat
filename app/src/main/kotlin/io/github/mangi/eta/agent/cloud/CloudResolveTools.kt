@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
 import dev.turbodl.core.DownloadRequest
+import dev.turbodl.core.HttpVersionPolicy
 import dev.turbodl.core.TurboClient
 import dev.turbodl.core.TurboConfig
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
@@ -35,8 +36,46 @@ import org.json.JSONObject
 internal object CloudResolveTools {
     private val client get() = AgentHttpClient.client
 
-    /** TurboDL 下载内核（进程内单例；默认配置与 YunGet 一致：每任务 16 连接）。 */
-    private val turboClient by lazy { TurboClient(TurboConfig()) }
+    /**
+     * TurboDL 下载内核（进程内单例）。
+     *
+     * 只移植内核源码不够：YunGet 应用侧还会覆盖引擎默认调参。引擎默认开
+     * 自适应并发 + 慢启动，网盘每连接限速时自适应会误判聚合封顶并一路降并发，
+     * 社区实测关掉后 3MB/s → 40MB/s 级别（YunGet SettingsRepository 同款注释）。
+     * 这里对齐 YunGet 应用侧默认：关自适应、关慢启动、强制分片走 HTTP/1.1
+     * （h2 多路复用单 TCP 会把多连接塌缩成单连接速度）、连接预热开。
+     * 单任务连接上限抬到 32，具体每平台连接数在 downloadBody 按 YunGet
+     * 安全并发表收窄（百度严格限速只给 4，见 connectionsFor）。
+     */
+    private val turboClient by lazy {
+        TurboClient(
+            TurboConfig(
+                maxConnectionsPerTask = 32,
+                maxConcurrentTasks = 1,
+                maxRetries = 3,
+                dynamicSegmentation = true,
+                segmentsPerConnection = 4,
+                forceHttp1 = true,
+                httpVersionPolicy = HttpVersionPolicy.AUTO,
+                warmUpConnections = true,
+                slowStart = false,
+                adaptiveConcurrency = false,
+                backpressureConsecutiveFailures = 3,
+            ),
+        )
+    }
+
+    /**
+     * 每平台连接数（对齐 YunGet ProviderDownloadPolicy 安全并发表）：
+     * 百度是严格限速来源，16 连接会触发整任务限速到百 KB/s 级，
+     * YunGet 默认只给 4 连接反而快；夸克/123 安全上限 32；抖音直链 16。
+     */
+    private fun connectionsFor(platform: String): Int = when (platform) {
+        "baidu" -> 4
+        "quark", "pan123" -> 32
+        else -> 16
+    }
+
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     private const val QUARK_UA =
@@ -76,6 +115,8 @@ internal object CloudResolveTools {
         val filename: String,
         val size: Long,
         val headers: Map<String, String> = emptyMap(),
+        /** 同一文件的其他 CDN 直链（百度 locatedownload 一次返回多条），作镜像分流。 */
+        val mirrors: List<String> = emptyList(),
     )
 
     fun execute(context: Context, args: JSONObject): String {
@@ -453,9 +494,10 @@ internal object CloudResolveTools {
         baiduCreateDir(BAIDU_TEMP_DIR, cookie)
         val transferred = baiduTransfer(share.shareId, share.uk, sekey, file.id, BAIDU_TEMP_DIR, cookie)
         try {
-            val url = baiduLocateDownload(transferred.second, transferred.first, cookie)
+            val urls = baiduLocateDownload(transferred.second, transferred.first, cookie)
             val link = DirectLink(
-                url = url,
+                url = urls.first(),
+                mirrors = urls.drop(1),
                 filename = file.name,
                 size = file.size,
                 headers = mapOf(
@@ -633,9 +675,10 @@ internal object CloudResolveTools {
 
     /**
      * 取下载直链（YunGet 三级链路）：预览动态签名 locatedownload → 普通 locatedownload → filemetas dlink。
-     * 速度取决于账号权益与百度限速，这里只负责拿到直链，不做多线程加速。
+     * locatedownload 一次返回多条不同 CDN 节点的直链，全部保留作 TurboDL 镜像池分流：
+     * 分片摊到多台 CDN，每台只承受少量连接，避免单 host 被严格限速。
      */
-    private fun baiduLocateDownload(path: String, fsId: String, cookie: String): String {
+    private fun baiduLocateDownload(path: String, fsId: String, cookie: String): List<String> {
         val bduss = baiduCookieValue(cookie, "BDUSS").orEmpty()
         if (bduss.isBlank()) throw IllegalStateException("请先在设置-云盘解析登录百度网盘")
         val deviceId = md5Hex("yunx|$bduss").uppercase() + "|0"
@@ -668,7 +711,7 @@ internal object CloudResolveTools {
         }
         if (fsId.matches(Regex("""^\d{1,32}$"""))) {
             runCatching { baiduFileMetasDlink(fsId, cookie) }
-                .onSuccess { return it }.onFailure { lastError = it }
+                .onSuccess { return listOf(it) }.onFailure { lastError = it }
         }
         throw IllegalStateException(lastError?.message ?: "获取百度下载链接失败，请稍后重试")
     }
@@ -737,7 +780,7 @@ internal object CloudResolveTools {
         baseParams: Map<String, String>,
         extra: Map<String, String>,
         cookie: String,
-    ): String {
+    ): List<String> {
         val query = LinkedHashMap(baseParams).apply {
             put("method", "locatedownload")
             put("ver", "2.0")
@@ -750,18 +793,20 @@ internal object CloudResolveTools {
         }
         val json = baiduAppGet("https://d.pcs.baidu.com/rest/2.0/pcs/file", query, cookie, allowMissingCode = true)
         val urls = json.optJSONArray("urls")
-        var fallback: String? = null
+        val https = mutableListOf<String>()
+        val http = mutableListOf<String>()
         if (urls != null) {
             for (i in 0 until urls.length()) {
                 val item = urls.optJSONObject(i) ?: continue
                 if (item.has("encrypt") && item.optInt("encrypt", 0) != 0) continue
                 val url = item.optString("url")
                 if (!isBaiduDownloadUrl(url)) continue
-                if (url.startsWith("https://", ignoreCase = true)) return url
-                if (fallback == null) fallback = url
+                if (url.startsWith("https://", ignoreCase = true)) https += url else http += url
             }
         }
-        return fallback ?: throw IllegalStateException("未返回可用百度下载链接")
+        // https 优先作主链，其余全部作镜像；去重并限量，避免镜像池过大拖慢冷启动实测。
+        val all = (https + http).distinct().take(8)
+        return all.ifEmpty { throw IllegalStateException("未返回可用百度下载链接") }
     }
 
     private fun baiduFileMetasDlink(fsId: String, cookie: String): String {
@@ -1050,6 +1095,8 @@ internal object CloudResolveTools {
                 destination = destination,
                 headers = link.headers,
                 knownSize = link.size.takeIf { it > 0 } ?: -1,
+                connectionsOverride = connectionsFor(platform),
+                mirrors = link.mirrors,
                 // 稳定键使同一文件重试/换链（如夸克 412 换游客链路）能复用已下分片续传。
                 stableKey = "eta-$platform-${filename.hashCode()}-${link.size}",
             ),
