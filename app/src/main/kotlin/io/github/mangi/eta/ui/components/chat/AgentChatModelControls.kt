@@ -102,6 +102,9 @@ internal fun AgentContextUsageButton(
         anchorTopPx = buttonTopPx,
         anchorBottomPx = buttonBottomPx,
         measuredHeightPx = measuredPopupHeightPx,
+        // Token 统计卡含额度区后高于玻璃弹窗默认上限；放高到输入框上方可用空间，
+        // 让全部内容一次显示完整，不再截断底部按钮。
+        defaultMaxHeightDp = 760.dp,
     )
     val indicatorContent: @Composable () -> Unit = {
         CircularProgressIndicator(

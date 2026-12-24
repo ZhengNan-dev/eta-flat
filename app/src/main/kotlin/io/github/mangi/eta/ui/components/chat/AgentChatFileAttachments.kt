@@ -185,6 +185,7 @@ internal fun rememberInputBarPopupLayout(
     anchorTopPx: Float,
     anchorBottomPx: Float,
     measuredHeightPx: Float,
+    defaultMaxHeightDp: Dp = GlassPopupDefaults.MaxHeight,
 ): InputBarPopupLayout {
     val density = LocalDensity.current
     // miuix-glass 0.9.5-rc01 的 GlassPopupSurface 内部仅读取 systemBars 与 displayCutout，
@@ -203,6 +204,7 @@ internal fun rememberInputBarPopupLayout(
             safeMarginPx = GlassPopupDefaults.SafeMargin.toPx(),
             marginPx = ChatInputPopupMargin.toPx(),
             density = this.density,
+            defaultMaxHeightDp = defaultMaxHeightDp,
         )
     }
 }

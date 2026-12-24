@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -380,7 +383,7 @@ internal fun ContextUsageStatsPopoverPopup(
             }
 
             if (codexQuotaState != null) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 val quotaPlan = (codexQuotaState as? CodexQuotaState.Loaded)
                     ?.snapshot?.planType
                     ?.takeIf { it.isNotBlank() }
@@ -441,7 +444,7 @@ internal fun ContextUsageStatsPopoverPopup(
             }
 
             if (stats.hasPerformanceStats) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 StatsSectionHeader(
                     icon = ChatActionIcons.Gauge,
                     title = stringResource(R.string.stats_session_title),
@@ -477,7 +480,7 @@ internal fun ContextUsageStatsPopoverPopup(
             }
 
             if (canCompact) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 val compactLabel = stringResource(R.string.context_compact_action)
                 TextButton(
                     text = compactLabel,
@@ -520,8 +523,8 @@ internal fun ContextUsageStatsPopoverPopup(
                 backdrop = overlayBackdrop,
                 gap = gap,
                 sizing = GlassPopupSizing(
-                    minWidth = 240.dp,
-                    maxWidth = 300.dp,
+                    minWidth = 276.dp,
+                    maxWidth = 324.dp,
                     maxHeight = maxHeight,
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -550,7 +553,8 @@ internal fun ChatStatsPopoverPopup(
         properties = PopupProperties(focusable = true),
     ) {
         val cardModifier = Modifier
-            .widthIn(min = 240.dp, max = 300.dp)
+            .widthIn(min = 276.dp, max = 324.dp)
+            .heightIn(max = 680.dp)
             .dropShadow(
                 shape = RoundedCornerShape(18.dp),
                 shadow = Shadow(radius = 16.dp, color = Color.Black, alpha = 0.12f),
@@ -566,7 +570,9 @@ internal fun ChatStatsPopoverPopup(
             )
 
         Column(
-            modifier = cardModifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = cardModifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             content = content,
         )
     }
@@ -629,7 +635,7 @@ private fun StatsSectionDivider() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 8.dp)
+            .padding(top = 5.dp, bottom = 6.dp)
             .height(0.5.dp)
             .background(MiuixTheme.colorScheme.dividerLine),
     )
@@ -656,9 +662,8 @@ private fun StatsDetailRow(
             color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
         )
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(10.dp))
         Text(
             text = value,
             style = MiuixTheme.textStyles.footnote1.copy(
@@ -669,6 +674,8 @@ private fun StatsDetailRow(
             color = valueColor,
             textAlign = TextAlign.End,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
     }
 }
