@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -97,19 +98,16 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.BookOutline
 import top.yukonga.miuix.kmp.icon.glass.ChevronForward
 import top.yukonga.miuix.kmp.icon.glass.ClockOutline
 import top.yukonga.miuix.kmp.icon.glass.Contacts
 import top.yukonga.miuix.kmp.icon.glass.Delete
 import top.yukonga.miuix.kmp.icon.glass.Download
 import top.yukonga.miuix.kmp.icon.glass.Edit
-import top.yukonga.miuix.kmp.icon.glass.GridView
 import top.yukonga.miuix.kmp.icon.glass.More
 import top.yukonga.miuix.kmp.icon.glass.Pin
 import top.yukonga.miuix.kmp.icon.glass.Processor
 import top.yukonga.miuix.kmp.icon.glass.Search
-import top.yukonga.miuix.kmp.icon.glass.SecurityStatus
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -192,12 +190,6 @@ internal fun ConversationPanePanel(
     // 云盘解析 / 破甲 两个总开关从右上角溢出菜单、设置页挪到侧栏随手开关。
     var cloudResolveEnabled by remember { mutableStateOf(Prefs.isEnabled(Prefs.Keys.AGENT_CLOUD_RESOLVE_ENABLED)) }
     var purgeEnabled by remember { mutableStateOf(Prefs.isEnabled(Prefs.Keys.AGENT_PURGE_ENABLED)) }
-    val cloudResolveToggleText = stringResource(
-        if (cloudResolveEnabled) R.string.cloud_resolve_disable else R.string.cloud_resolve_enable,
-    )
-    val purgeToggleText = stringResource(
-        if (purgeEnabled) R.string.purge_disable else R.string.purge_enable,
-    )
     val expandedProjectIds = remember { mutableStateMapOf<String, Boolean>() }
     val shownAllProjectIds = remember { mutableStateMapOf<String, Boolean>() }
     LaunchedEffect(state.activeProjectId) {
@@ -325,22 +317,24 @@ internal fun ConversationPanePanel(
                                                 ),
                                                 FlatPaneNavEntry(
                                                     icon = MiuixIcons.Glass.Download,
-                                                    title = cloudResolveToggleText,
+                                                    title = stringResource(R.string.cloud_resolve_title),
                                                     isToggle = true,
-                                                    onClick = {
-                                                        cloudResolveEnabled = !cloudResolveEnabled
+                                                    checked = cloudResolveEnabled,
+                                                    onCheckedChange = { value ->
+                                                        cloudResolveEnabled = value
                                                         Prefs.localAgentPreferences()?.edit()
-                                                            ?.putBoolean(Prefs.Keys.AGENT_CLOUD_RESOLVE_ENABLED, cloudResolveEnabled)
+                                                            ?.putBoolean(Prefs.Keys.AGENT_CLOUD_RESOLVE_ENABLED, value)
                                                             ?.apply()
                                                     },
                                                 ),
                                                 FlatPaneNavEntry(
-                                                    icon = MiuixIcons.Glass.SecurityStatus,
-                                                    title = purgeToggleText,
+                                                    icon = Icons.Rounded.Security,
+                                                    title = stringResource(R.string.route_purge),
                                                     isToggle = true,
-                                                    onClick = {
-                                                        purgeEnabled = !purgeEnabled
-                                                        PurgeRuntime.setEnabled(paneContext, purgeEnabled)
+                                                    checked = purgeEnabled,
+                                                    onCheckedChange = { value ->
+                                                        purgeEnabled = value
+                                                        PurgeRuntime.setEnabled(paneContext, value)
                                                         PurgeRuntime.refresh(paneContext)
                                                     },
                                                 ),

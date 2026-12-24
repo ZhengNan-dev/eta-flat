@@ -19,8 +19,4 @@
     <string name="cloud_downloading_percent">正在下載 %1$d%%</string>
     <string name="cloud_download_done">下載完成</string>
     <string name="cloud_download_failed">下載失敗</string>
-    <string name="cloud_resolve_enable">開啟雲盤解析</string>
-    <string name="cloud_resolve_disable">關閉雲盤解析（省 token）</string>
-    <string name="purge_enable">開啟破甲</string>
-    <string name="purge_disable">關閉破甲</string>
 </resources>

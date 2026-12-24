@@ -59,6 +59,7 @@ import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
 import io.github.mangi.eta.ui.components.chatBubbleGlass
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
@@ -72,14 +73,21 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 侧栏导航入口：图标 + 标题 + 可选右侧浅灰计数/说明。
+ *
+ * [isToggle] 为 true 时这是一行“开关”条目：标题固定为功能名，
+ * 右侧渲染真实滑动开关，[checked] 绑定当前状态，点击整行或开关都会回调 [onCheckedChange]。
  */
 internal data class FlatPaneNavEntry(
     val icon: ImageVector,
     val title: String,
     val trailing: String? = null,
-    /** true 表示这是一个“开/关”型开关行，title 里已带「开启/关闭」语义。 */
+    /** true 表示这是一个开关行：右侧显示真实 Switch 而不是文字状态。 */
     val isToggle: Boolean = false,
-    val onClick: () -> Unit,
+    /** 仅 [isToggle] 为 true 时有意义：开关当前状态。 */
+    val checked: Boolean = false,
+    /** 仅 [isToggle] 为 true 时有意义：开关切换回调。 */
+    val onCheckedChange: ((Boolean) -> Unit)? = null,
+    val onClick: () -> Unit = {},
 )
 
 /**
@@ -297,6 +305,12 @@ internal fun FlatPaneNavSection(
     ) {
         entries.forEach { entry ->
             val interaction = remember { MutableInteractionSource() }
+            val toggleable = entry.isToggle
+            val rowClick: () -> Unit = if (toggleable) {
+                { entry.onCheckedChange?.invoke(!entry.checked) }
+            } else {
+                entry.onClick
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -305,7 +319,7 @@ internal fun FlatPaneNavSection(
                     .clickable(
                         interactionSource = interaction,
                         indication = null,
-                        onClick = entry.onClick,
+                        onClick = rowClick,
                     )
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -325,15 +339,24 @@ internal fun FlatPaneNavSection(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                val trailing = entry.trailing
-                if (!trailing.isNullOrBlank()) {
+                if (toggleable) {
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = trailing,
-                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 12.sp),
-                        color = palette.textSecondary,
-                        maxLines = 1,
+                    // 真实滑动开关：与 Miuix 主题一致，整行点击也会切换。
+                    Switch(
+                        checked = entry.checked,
+                        onCheckedChange = { value -> entry.onCheckedChange?.invoke(value) },
                     )
+                } else {
+                    val trailing = entry.trailing
+                    if (!trailing.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = trailing,
+                            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 12.sp),
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }

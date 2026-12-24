@@ -19,8 +19,4 @@
     <string name="cloud_downloading_percent">Downloading %1$d%%</string>
     <string name="cloud_download_done">Download complete</string>
     <string name="cloud_download_failed">Download failed</string>
-    <string name="cloud_resolve_enable">Enable Cloud Resolve</string>
-    <string name="cloud_resolve_disable">Disable Cloud Resolve (save tokens)</string>
-    <string name="purge_enable">Enable Purge</string>
-    <string name="purge_disable">Disable Purge</string>
 </resources>
