@@ -65,6 +65,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -119,6 +120,8 @@ import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.chatBubbleGlass
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
+import io.github.mangi.eta.agent.purge.PurgeRuntime
+import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
@@ -170,6 +173,7 @@ internal fun ConversationPanePanel(
     // state.conversations 已由 AgentAppState 按标题、预览与消息内容过滤。
     val isFlatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
     val flatPalette = rememberFlatChatPalette()
+    val paneContext = LocalContext.current
     val query = state.searchQuery.trim()
     val isSearching = query.isNotBlank()
     val historyConversations = remember(state.conversations, state.projects, isSearching) {
@@ -184,6 +188,15 @@ internal fun ConversationPanePanel(
         state.conversations.filter { it.projectId != null }.groupBy { it.projectId!! }
     }
     var projectsSectionExpanded by remember { mutableStateOf(true) }
+    // 云盘解析 / 破甲 两个总开关从右上角溢出菜单、设置页挪到侧栏随手开关。
+    var cloudResolveEnabled by remember { mutableStateOf(Prefs.isEnabled(Prefs.Keys.AGENT_CLOUD_RESOLVE_ENABLED)) }
+    var purgeEnabled by remember { mutableStateOf(Prefs.isEnabled(Prefs.Keys.AGENT_PURGE_ENABLED)) }
+    val cloudResolveToggleText = stringResource(
+        if (cloudResolveEnabled) R.string.cloud_resolve_disable else R.string.cloud_resolve_enable,
+    )
+    val purgeToggleText = stringResource(
+        if (purgeEnabled) R.string.purge_disable else R.string.purge_enable,
+    )
     val expandedProjectIds = remember { mutableStateMapOf<String, Boolean>() }
     val shownAllProjectIds = remember { mutableStateMapOf<String, Boolean>() }
     LaunchedEffect(state.activeProjectId) {
@@ -305,19 +318,30 @@ internal fun ConversationPanePanel(
                                                     onClick = onOpenCharacters,
                                                 ),
                                                 FlatPaneNavEntry(
-                                                    icon = MiuixIcons.Glass.GridView,
-                                                    title = stringResource(R.string.route_tools),
-                                                    onClick = onOpenTools,
-                                                ),
-                                                FlatPaneNavEntry(
-                                                    icon = MiuixIcons.Glass.BookOutline,
-                                                    title = stringResource(R.string.route_skills),
-                                                    onClick = onOpenSkills,
-                                                ),
-                                                FlatPaneNavEntry(
                                                     icon = MiuixIcons.Glass.ClockOutline,
                                                     title = stringResource(R.string.route_scheduled_tasks),
                                                     onClick = onOpenScheduledTasks,
+                                                ),
+                                                FlatPaneNavEntry(
+                                                    icon = MiuixIcons.Glass.Download,
+                                                    title = cloudResolveToggleText,
+                                                    isToggle = true,
+                                                    onClick = {
+                                                        cloudResolveEnabled = !cloudResolveEnabled
+                                                        Prefs.localAgentPreferences()?.edit()
+                                                            ?.putBoolean(Prefs.Keys.AGENT_CLOUD_RESOLVE_ENABLED, cloudResolveEnabled)
+                                                            ?.apply()
+                                                    },
+                                                ),
+                                                FlatPaneNavEntry(
+                                                    icon = MiuixIcons.Glass.SecurityStatus,
+                                                    title = purgeToggleText,
+                                                    isToggle = true,
+                                                    onClick = {
+                                                        purgeEnabled = !purgeEnabled
+                                                        PurgeRuntime.setEnabled(paneContext, purgeEnabled)
+                                                        PurgeRuntime.refresh(paneContext)
+                                                    },
                                                 ),
                                             ),
                                         )
@@ -669,16 +693,6 @@ private fun PaneWorkbenchSection(
             icon = MiuixIcons.Glass.Contacts,
             title = stringResource(R.string.conversation_dock_characters),
             onClick = onOpenCharacters,
-        ),
-        WorkbenchEntry(
-            icon = MiuixIcons.Glass.GridView,
-            title = stringResource(R.string.route_tools),
-            onClick = onOpenTools,
-        ),
-        WorkbenchEntry(
-            icon = MiuixIcons.Glass.BookOutline,
-            title = stringResource(R.string.route_skills),
-            onClick = onOpenSkills,
         ),
         WorkbenchEntry(
             icon = MiuixIcons.Glass.ClockOutline,

@@ -21,4 +21,6 @@
     <string name="cloud_download_failed">下载失败</string>
     <string name="cloud_resolve_enable">开启云盘解析</string>
     <string name="cloud_resolve_disable">关闭云盘解析（省 token）</string>
+    <string name="purge_enable">开启破甲</string>
+    <string name="purge_disable">关闭破甲</string>
 </resources>

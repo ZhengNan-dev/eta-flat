@@ -77,6 +77,8 @@ internal data class FlatPaneNavEntry(
     val icon: ImageVector,
     val title: String,
     val trailing: String? = null,
+    /** true 表示这是一个“开/关”型开关行，title 里已带「开启/关闭」语义。 */
+    val isToggle: Boolean = false,
     val onClick: () -> Unit,
 )
 
