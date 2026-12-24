@@ -123,6 +123,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import io.github.mangi.eta.R
@@ -225,10 +226,10 @@ private val OrchestratorStars = listOf(
 )
 
 /**
- * 双阶段编排开启时的输入框：纯紫渐变 + 白色星点 + 边框流光。
+ * 双阶段编排开启时的输入框：动态纯紫渐变 + 漂移星点 + 边框流光。
  * 渐变是半透明叠层，叠在原毛玻璃之上，底层模糊仍透得出来，不做成不透明色块；
  * progress 0→1 平滑淡入/淡出（非硬切）；关闭且过渡结束时不启动无限动画、不绘制。
- * 相位只在绘制期读取，星点闪烁/流光不触发输入框重组；绘制复用 Path/Stroke。
+ * 相位只在绘制期读取，渐变流动/星点漂移闪烁/流光不触发输入框重组；绘制复用 Path/Stroke。
  */
 @Composable
 private fun Modifier.orchestratorStarfield(progress: Float, cornerRadiusDp: Float): Modifier {
@@ -246,12 +247,29 @@ private fun Modifier.orchestratorStarfield(progress: Float, cornerRadiusDp: Floa
     } else {
         null
     }
+    // 慢周期相位：驱动渐变来回流动、星点横向漂移和星云光晕游走。
+    val driftPhaseState = if (progress > 0.01f) {
+        val transition = rememberInfiniteTransition(label = "orchestrator_drift")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "orchestrator_drift_phase",
+        )
+    } else {
+        null
+    }
     val borderPath = remember { Path() }
     val baseStroke = remember { Stroke(width = 1.25f) }
     val flowStroke = remember { Stroke(width = 1.75f) }
     if (progress <= 0.01f) return this
     return this.drawWithContent {
         val flowPhase = flowPhaseState?.value ?: 0f
+        val driftPhase = driftPhaseState?.value ?: 0f
+        val driftAngle = driftPhase * 6.28318f
         val radius = cornerRadiusDp.dp.toPx()
         val inset = flowStroke.width / 2f
         borderPath.rewind()
@@ -264,24 +282,69 @@ private fun Modifier.orchestratorStarfield(progress: Float, cornerRadiusDp: Floa
                 cornerRadius = CornerRadius(radius, radius),
             ),
         )
-        // 纯紫横向渐变 + 星点，裁剪在输入框圆角内，画在内容之下、毛玻璃之上。
+        // 动态纯紫渐变 + 星云光晕 + 漂移星点，裁剪在输入框圆角内，
+        // 画在内容之下、毛玻璃之上；半透明叠层不遮挡底层模糊。
         clipPath(borderPath) {
+            // 渐变窗口随慢周期左右来回流动（正弦往返，无跳变硬切）。
+            val gradientShift = sin(driftAngle) * size.width * 0.38f
             drawRect(
-                brush = Brush.horizontalGradient(
+                brush = Brush.linearGradient(
                     colors = listOf(
                         OrchestratorDeepPurple.copy(alpha = 0.62f * progress),
                         OrchestratorPurple.copy(alpha = 0.60f * progress),
                         OrchestratorViolet.copy(alpha = 0.58f * progress),
                         OrchestratorLavender.copy(alpha = 0.56f * progress),
+                        OrchestratorViolet.copy(alpha = 0.58f * progress),
+                        OrchestratorPurple.copy(alpha = 0.60f * progress),
                     ),
+                    start = Offset(-size.width * 0.45f + gradientShift, 0f),
+                    end = Offset(size.width * 1.45f + gradientShift, size.height),
                 ),
             )
+            // 两团柔和的紫色星云光晕反向游走，径向渐变到透明，不盖住模糊。
+            val nebulaRadius = size.width * 0.42f
+            val nebulaAX = size.width * (0.28f + 0.20f * sin(driftAngle))
+            val nebulaAY = size.height * (0.50f + 0.28f * cos(driftAngle))
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        OrchestratorPink.copy(alpha = 0.20f * progress),
+                        Color.Transparent,
+                    ),
+                    center = Offset(nebulaAX, nebulaAY),
+                    radius = nebulaRadius,
+                ),
+                radius = nebulaRadius,
+                center = Offset(nebulaAX, nebulaAY),
+            )
+            val nebulaBX = size.width * (0.74f - 0.20f * sin(driftAngle + 2.1f))
+            val nebulaBY = size.height * (0.50f + 0.28f * sin(driftAngle + 1.3f))
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        OrchestratorLavender.copy(alpha = 0.18f * progress),
+                        Color.Transparent,
+                    ),
+                    center = Offset(nebulaBX, nebulaBY),
+                    radius = nebulaRadius,
+                ),
+                radius = nebulaRadius,
+                center = Offset(nebulaBX, nebulaBY),
+            )
             OrchestratorStars.forEach { star ->
-                val twinkle = 0.70f + 0.30f * sin(flowPhase * 6.28318f + star.phase)
+                // 星点按大小分层横向漂移（大星更快，视差感），到边缘淡出再从另一侧淡入。
+                val speed = 0.07f + star.radiusDp * 0.055f + (star.phase % 1f) * 0.03f
+                val driftedX = (star.x + driftPhase * speed) % 1f
+                val edgeFade = minOf(driftedX / 0.045f, (1f - driftedX) / 0.045f, 1f)
+                    .coerceIn(0f, 1f)
+                val bob = sin(flowPhase * 6.28318f * 0.5f + star.phase) * 1.6f.dp.toPx()
+                val twinkle = 0.62f + 0.38f * sin(flowPhase * 6.28318f + star.phase)
                 drawCircle(
-                    color = Color.White.copy(alpha = star.alpha * twinkle * progress),
-                    radius = star.radiusDp.dp.toPx(),
-                    center = Offset(size.width * star.x, size.height * star.y),
+                    color = Color.White.copy(
+                        alpha = star.alpha * twinkle * edgeFade * progress,
+                    ),
+                    radius = star.radiusDp.dp.toPx() * (0.82f + 0.30f * twinkle),
+                    center = Offset(size.width * driftedX, size.height * star.y + bob),
                 )
             }
         }
