@@ -20,22 +20,43 @@ internal object ReasoningCapabilityResolver {
         ReasoningEffort.XHIGH,
     )
 
+    /**
+     * 自定义网关导入模型的默认思考能力。
+     *
+     * 本地/第三方网关的 `/models` 通常只返回 id 与 owned_by，不带任何思考能力
+     * 元数据；把“未知”当成“不支持”会让所有导入模型都没有思考入口。网关模型
+     * 默认按支持思考处理：Default 档不下发额外参数、沿用网关/模型自身默认，
+     * 选档时才下发 reasoning_effort；用户可在模型编辑页关掉（覆盖为 false）。
+     */
+    fun gatewayDefaultCapabilities(): ModelReasoningCapabilities = capabilities(
+        supported = lowToMax,
+        canDisable = true,
+    )
+
     fun resolve(
         sourceType: String,
         model: Model,
         inferExactCatalogModel: Boolean = false,
+        defaultUnknownToThinking: Boolean = false,
     ): ModelReasoningCapabilities? {
         if (model.effectiveReasoning == false) return null
         model.effectiveReasoningCapabilities?.let { return it }
         if (model.effectiveReasoning != true) {
-            return if (inferExactCatalogModel) catalogCapabilities(sourceType, model.modelId) else null
+            if (inferExactCatalogModel) {
+                catalogCapabilities(sourceType, model.modelId)?.let { return it }
+            }
+            return if (defaultUnknownToThinking) gatewayDefaultCapabilities() else null
         }
         return catalogCapabilities(sourceType, model.modelId)
             ?: familyCapabilities(sourceType, model.modelId)
-            ?: ModelReasoningCapabilities(
-                defaultEnabled = true,
-                mandatory = true,
-            )
+            ?: if (defaultUnknownToThinking || sourceType == ProviderSourceTypes.CUSTOM) {
+                gatewayDefaultCapabilities()
+            } else {
+                ModelReasoningCapabilities(
+                    defaultEnabled = true,
+                    mandatory = true,
+                )
+            }
     }
 
     fun catalogCapabilities(

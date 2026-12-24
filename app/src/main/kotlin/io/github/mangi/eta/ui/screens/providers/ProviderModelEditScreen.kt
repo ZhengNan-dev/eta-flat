@@ -184,13 +184,15 @@ private fun ProviderModelEditContent(
     val effectiveModelProtocol = if (allowProtocolOverride) (protocolOverride ?: providerProtocol) else providerProtocol
     val vertexGemini = effectiveModelProtocol.isVertexAi
     val nativeGemini = effectiveModelProtocol == ApiProtocol.GEMINI_INTERACTIONS || vertexGemini
-    val initialCapabilities = remember(initialModel, vertexGemini, nativeGemini, effectiveModelProtocol) {
+    val initialCapabilities = remember(provider, initialModel, vertexGemini, nativeGemini, effectiveModelProtocol) {
         when {
             vertexGemini -> GeminiModelCapabilities.resolveVertexReasoning(initialModel)
             nativeGemini -> GeminiModelCapabilities.resolveReasoning(initialModel)
             effectiveModelProtocol == ApiProtocol.GEMINI_GENERATE_CONTENT ->
                 GeminiModelCapabilities.resolveGenerateContentReasoning(initialModel)
-            else -> initialModel.effectiveReasoningCapabilities
+                    ?: RuntimeConfigRepository.reasoningCapabilities(provider, initialModel)
+            // 与聊天页同一解析口径：自定义网关未知能力默认支持思考，开关随之开启。
+            else -> RuntimeConfigRepository.reasoningCapabilities(provider, initialModel)
         }
     }
 
@@ -217,7 +219,7 @@ private fun ProviderModelEditContent(
             if (nativeGemini) {
                 initialModel.reasoningOverride ?: initialCapabilities?.supportedEfforts.orEmpty().isNotEmpty()
             } else {
-                initialModel.supportsReasoning
+                initialCapabilities != null
             },
         )
     }
@@ -307,12 +309,13 @@ private fun ProviderModelEditContent(
             nativeGemini -> GeminiModelCapabilities.resolveReasoning(clearedModel)
             effectiveModelProtocol == ApiProtocol.GEMINI_GENERATE_CONTENT ->
                 GeminiModelCapabilities.resolveGenerateContentReasoning(clearedModel)
-            else -> initialModel.reasoningCapabilities
+                    ?: RuntimeConfigRepository.reasoningCapabilities(provider, clearedModel)
+            else -> RuntimeConfigRepository.reasoningCapabilities(provider, clearedModel)
         }
         reasoningEnabled = if (nativeGemini) {
             automaticCapabilities?.supportedEfforts.orEmpty().isNotEmpty()
         } else {
-            initialModel.reasoning == true
+            automaticCapabilities != null
         }
         selectedEffortWires = (automaticCapabilities?.selectableEfforts?.toSet().orEmpty() + ReasoningEffort.DEFAULT)
             .map { it.wireValue }
@@ -412,7 +415,7 @@ private fun ProviderModelEditContent(
         stringResource(R.string.page_covered_model_automatic_capabilities_3fa7d4)
     } else {
         stringResource(
-            if (initialModel.reasoning == true) R.string.provider_auto_reasoning_detected
+            if (initialCapabilities != null) R.string.provider_auto_reasoning_detected
             else R.string.provider_auto_reasoning_unknown,
         )
     }

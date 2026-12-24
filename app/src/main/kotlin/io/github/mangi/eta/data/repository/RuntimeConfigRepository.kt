@@ -424,11 +424,17 @@ internal object RuntimeConfigRepository {
     }
 
     fun reasoningCapabilities(provider: ProviderSetting, model: Model): ModelReasoningCapabilities? {
+        // 用户自加的网关提供商：/models 一般不返回思考能力，未知默认按支持思考，
+        // 已导入的旧模型也立即生效；内置官方提供商仍只认目录与远端元数据。
+        val gatewayDefault = !provider.isBuiltIn &&
+            ProviderConnectionProfile.forAuthMode(provider.authMode) == null
         val effectiveProtocol = provider.effectiveProtocolFor(model)
         if (effectiveProtocol.isGemini) {
             if (effectiveProtocol.isVertexAi) return GeminiModelCapabilities.resolveVertexReasoning(model)
             if (effectiveProtocol == ApiProtocol.GEMINI_GENERATE_CONTENT) {
                 return GeminiModelCapabilities.resolveGenerateContentReasoning(model)
+                    ?: ReasoningCapabilityResolver.gatewayDefaultCapabilities()
+                        .takeIf { gatewayDefault && model.effectiveReasoning != false }
             }
             return GeminiModelCapabilities.resolveReasoning(model)
         }
@@ -440,6 +446,7 @@ internal object RuntimeConfigRepository {
             sourceType = if (inferOpenAiCatalog) ProviderSourceTypes.OPENAI else sourceType,
             model = model,
             inferExactCatalogModel = inferOpenAiCatalog,
+            defaultUnknownToThinking = gatewayDefault,
         )
     }
 

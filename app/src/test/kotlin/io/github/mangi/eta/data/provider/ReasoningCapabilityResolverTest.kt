@@ -189,9 +189,55 @@ class ReasoningCapabilityResolverTest {
             listOf(ReasoningEffort.DEFAULT),
             resolve(ProviderSourceTypes.MINIMAX, "MiniMax-M3").selectableEfforts,
         )
+        // 自定义网关模型默认展开思考档位，可选 Off 关闭。
         assertEquals(
-            listOf(ReasoningEffort.DEFAULT),
+            listOf(
+                ReasoningEffort.OFF,
+                ReasoningEffort.DEFAULT,
+                ReasoningEffort.LOW,
+                ReasoningEffort.MEDIUM,
+                ReasoningEffort.HIGH,
+                ReasoningEffort.XHIGH,
+                ReasoningEffort.MAX,
+            ),
             resolve(ProviderSourceTypes.CUSTOM, "unknown-thinking-model").selectableEfforts,
+        )
+    }
+
+    @Test
+    fun gatewayModelsWithoutMetadataDefaultToThinking() {
+        // 网关 /models 只给 id、能力未知（reasoning=null）：默认支持思考。
+        val unknown = ReasoningCapabilityResolver.resolve(
+            sourceType = ProviderSourceTypes.CUSTOM,
+            model = Model(id = "gw", modelId = "cn:deepseek-v4.1-flash", displayName = "GW"),
+            defaultUnknownToThinking = true,
+        )
+        assertEquals(true, unknown?.defaultEnabled)
+        assertEquals(true, unknown?.canDisable)
+        assertEquals(ReasoningEffort.MAX, unknown?.selectableEfforts?.last())
+
+        // 明确声明不支持或用户覆盖关闭时不默认开启。
+        assertNull(
+            ReasoningCapabilityResolver.resolve(
+                sourceType = ProviderSourceTypes.CUSTOM,
+                model = Model(id = "gw2", modelId = "plain", displayName = "Plain", reasoning = false),
+                defaultUnknownToThinking = true,
+            ),
+        )
+        assertNull(
+            ReasoningCapabilityResolver.resolve(
+                sourceType = ProviderSourceTypes.CUSTOM,
+                model = Model(id = "gw3", modelId = "plain", displayName = "Plain", reasoningOverride = false),
+                defaultUnknownToThinking = true,
+            ),
+        )
+
+        // 官方提供商未知模型不误开思考。
+        assertNull(
+            ReasoningCapabilityResolver.resolve(
+                sourceType = ProviderSourceTypes.OPENAI,
+                model = Model(id = "official", modelId = "gpt-unknown", displayName = "Official"),
+            ),
         )
     }
 
