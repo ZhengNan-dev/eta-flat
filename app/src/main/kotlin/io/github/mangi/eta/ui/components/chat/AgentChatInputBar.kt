@@ -1439,6 +1439,7 @@ private fun PendingImageStrip(
         itemsIndexed(
             items = images,
             key = { _, item -> item.id },
+            contentType = { _, _ -> "pending-image" },
         ) { index, image ->
             Box(
                 modifier = Modifier

@@ -706,6 +706,7 @@ internal fun PendingFileReferenceStrip(
         items(
             items = references,
             key = { it.id },
+            contentType = { "pending-file-reference" },
         ) { pending ->
             val reference = pending.reference
             Row(

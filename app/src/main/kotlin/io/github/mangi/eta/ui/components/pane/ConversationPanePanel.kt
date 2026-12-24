@@ -413,6 +413,7 @@ internal fun ConversationPanePanel(
                                                     items(
                                                         items = visibleChats,
                                                         key = { "proj-${project.id}-${it.id}" },
+                                                        contentType = { "conversation" },
                                                     ) { conversation ->
                                                         ConversationHistoryRow(
                                                             conversation = conversation,
@@ -486,6 +487,7 @@ internal fun ConversationPanePanel(
                                     items(
                                         items = group.items,
                                         key = { it.id },
+                                        contentType = { "conversation" },
                                     ) { conversation ->
                                         ConversationHistoryRow(
                                             conversation = conversation,

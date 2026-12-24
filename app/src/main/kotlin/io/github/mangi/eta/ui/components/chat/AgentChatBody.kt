@@ -1116,7 +1116,7 @@ internal fun AgentConversationMessages(
                 overscrollEffect = null,
             ) {
                 if (hasEarlierMessages) {
-                    item(key = ChatHistoryBoundaryKey) {
+                    item(key = ChatHistoryBoundaryKey, contentType = "history-boundary") {
                         AgentHistoryLoadStatus(
                             state = historyLoadState,
                             enabled = editTargetMessageId == null,
@@ -1199,7 +1199,7 @@ internal fun AgentConversationMessages(
                         }
                     }
                 }
-                item(key = ChatBottomSentinelKey) {
+                item(key = ChatBottomSentinelKey, contentType = "bottom-sentinel") {
                     Spacer(
                         modifier = Modifier
                             .fillMaxWidth()
