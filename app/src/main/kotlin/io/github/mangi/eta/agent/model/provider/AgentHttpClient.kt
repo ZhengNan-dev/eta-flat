@@ -19,6 +19,9 @@ internal object AgentHttpClient {
     val modelClient: OkHttpClient by lazy {
         client.newBuilder()
             .readTimeout(MODEL_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            // 视频/音频附件是十几 MB 的 base64 请求体，沿用普通请求的 30 秒写超时
+            // 会在移动网络上传中途被掐断并触发整包重试；与读超时取齐。
+            .writeTimeout(MODEL_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(false)
             .build()
     }

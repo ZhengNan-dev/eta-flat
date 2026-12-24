@@ -49,6 +49,30 @@ class AgentVideoMultimodalTest {
     }
 
     @Test
+    fun responsesAstraUsesVideoReferenceAndVideoReadTool() {
+        val request = OpenAiResponsesProvider.buildRequestJson(
+            config = AgentModelClient.ModelConfig(
+                providerSourceType = "custom",
+                baseUrl = "https://example.com/v1",
+                apiKey = "test-key",
+                model = "gpt-6.3-astra",
+                systemPrompt = "",
+                openAiEndpointMode = OpenAiEndpointMode.RESPONSES,
+            ),
+            messages = listOf(message),
+            tools = emptyList(),
+        )
+        val part = request.getJSONArray("input").getJSONObject(0)
+            .getJSONArray("content").getJSONObject(1)
+        assertEquals("input_video_reference", part.getString("type"))
+        assertEquals(videoUrl, part.getString("video_url"))
+        val toolTypes = request.getJSONArray("tools").let { tools ->
+            (0 until tools.length()).map { tools.getJSONObject(it).getString("type") }
+        }
+        assertEquals(listOf("video_read"), toolTypes)
+    }
+
+    @Test
     fun geminiUsesInlineVideoData() {
         val body = VertexGenerateContentRequest.build(
             config = AgentModelClient.ModelConfig(

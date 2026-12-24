@@ -56,6 +56,7 @@
     <string name="provider_hosted_tool_computer">Computer use</string>
     <string name="provider_hosted_tool_image_generation">Image generation</string>
     <string name="provider_hosted_tool_mcp">MCP tool</string>
+    <string name="provider_hosted_tool_video_read">Watch video</string>
 
     <string name="provider_err_anthropic_stream_not_ended">Anthropic SSE stream did not end normally.</string>
     <string name="provider_err_anthropic_block_not_ended">Anthropic SSE content block did not end normally.</string>

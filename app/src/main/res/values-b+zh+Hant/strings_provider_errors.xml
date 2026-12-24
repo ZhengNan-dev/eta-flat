@@ -56,6 +56,7 @@
     <string name="provider_hosted_tool_computer">電腦操作</string>
     <string name="provider_hosted_tool_image_generation">圖片生成</string>
     <string name="provider_hosted_tool_mcp">MCP 工具</string>
+    <string name="provider_hosted_tool_video_read">觀看影片</string>
 
     <string name="provider_err_anthropic_stream_not_ended">Anthropic SSE 串流未正常結束</string>
     <string name="provider_err_anthropic_block_not_ended">Anthropic SSE 內容區塊未正常結束</string>
