@@ -136,6 +136,7 @@ import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.model.QuotedMessageUi
+import io.github.mangi.eta.ui.model.SkillItemUi
 import io.github.mangi.eta.ui.model.SessionStatsPrefixState
 import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
@@ -213,6 +214,7 @@ internal fun AgentChatBody(
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
     orchestratorEnabled: Boolean = false,
     onOrchestratorEnabledChange: (Boolean) -> Unit = {},
+    skills: List<SkillItemUi> = emptyList(),
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -420,6 +422,7 @@ internal fun AgentChatBody(
                 onToolProfileSelected = onToolProfileSelected,
                 orchestratorEnabled = orchestratorEnabled,
                 onOrchestratorEnabledChange = onOrchestratorEnabledChange,
+                skills = skills,
                 onCompactContext = onCompactContext,
                 canCompactContext = canCompactContext,
                 onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
@@ -1650,6 +1653,7 @@ private fun AgentChatBottomBar(
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
     orchestratorEnabled: Boolean = false,
     onOrchestratorEnabledChange: (Boolean) -> Unit = {},
+    skills: List<SkillItemUi> = emptyList(),
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -1794,6 +1798,7 @@ private fun AgentChatBottomBar(
                 onRemoveFileReference = onRemoveFileReference,
                 onCancelMessageEdit = onCancelMessageEdit,
                 glassBackdrop = glassBackdrop,
+                skills = skills,
                 placeholderOverride = placeholderOverride,
                 modifier = Modifier.fillMaxWidth(),
             )

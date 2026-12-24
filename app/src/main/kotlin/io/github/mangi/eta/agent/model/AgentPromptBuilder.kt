@@ -478,7 +478,7 @@ internal object AgentPromptBuilder {
         if (installed.isEmpty()) return null
         val body = buildString {
             appendLine("<available_skills>")
-            appendLine("以下为已启用 Skills 索引（仅元信息，正文按需加载）。任务匹配某个 Skill 时，先调用 skills_read 读取其 SKILL.md，正文引用附属文本时再调用 skills_read_resource；不要为了读取 Skill 资源开启终端，也不要凭索引臆测正文细节。")
+            appendLine("以下为已启用 Skills 索引（仅元信息，正文按需加载）。任务匹配某个 Skill 时，先调用 skills_read 读取其 SKILL.md，正文引用附属文本时再调用 skills_read_resource；不要为了读取 Skill 资源开启终端，也不要凭索引臆测正文细节。用户消息中出现 /<skill-id>（如 /skill-creator）表示用户通过斜杠显式选择了该 Skill，必须先调用 skills_read 读取它，再按其正文执行其后的任务。")
             installed.forEach { skill ->
                 val capabilities = buildList {
                     if (skill.hasScripts) add("scripts")

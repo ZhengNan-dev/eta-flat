@@ -21,6 +21,7 @@ import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.AgentHomeAction
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
+import io.github.mangi.eta.ui.model.SkillItemUi
 import io.github.mangi.eta.ui.model.roleplayChatUi
 import io.github.mangi.eta.ui.state.PluginMessageActionEntry
 
@@ -38,6 +39,7 @@ internal fun AgentHomeScreen(
     onAction: (AgentHomeAction) -> Unit,
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     orchestratorEnabled: Boolean = false,
+    skills: List<SkillItemUi> = emptyList(),
     isLoadingConversation: Boolean = false,
     conversationLoadFailed: Boolean = false,
     historyLoadState: ConversationHistoryLoadState = ConversationHistoryLoadState.Idle,
@@ -102,6 +104,7 @@ internal fun AgentHomeScreen(
                     toolProfile = toolProfile,
                     onToolProfileSelected = { onAction(AgentHomeAction.ToolProfileSelected(it.wireValue)) },
                     orchestratorEnabled = orchestratorEnabled,
+                    skills = skills,
                     onOrchestratorEnabledChange = { onAction(AgentHomeAction.OrchestratorModeChanged(it)) },
                     onCompactContext = { onAction(AgentHomeAction.CompactContext) },
                     canCompactContext = state.canCompactContext,

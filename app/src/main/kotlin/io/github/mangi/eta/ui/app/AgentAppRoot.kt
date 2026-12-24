@@ -197,6 +197,8 @@ fun AgentAppRoot(
     val appViewModel = viewModel<AgentAppViewModel>()
     val agentState = appViewModel.state
     val skills = appViewModel.skills
+    // 斜杠 Skills 选择需要列表，进应用先刷新一次（管理页打开时仍会再刷新）。
+    LaunchedEffect(Unit) { skills.refreshSkills() }
     val plugins = appViewModel.plugins
     val memory = appViewModel.memory
     val permissionHealth = appViewModel.permissionHealth
@@ -593,6 +595,7 @@ fun AgentAppRoot(
                                 modelPickerState = agentState.modelPickerState,
                                 toolProfile = agentState.currentToolProfile,
                                 orchestratorEnabled = agentState.currentOrchestratorEnabled,
+                                skills = skills.skillsState.skills,
                                 isBranching = agentState.isBranchingCurrentConversation,
                                 conversationKey = agentState.conversationPaneState.selectedConversationId,
                                 topInset = shellPadding.calculateTopPadding(),

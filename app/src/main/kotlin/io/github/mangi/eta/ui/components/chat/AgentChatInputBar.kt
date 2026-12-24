@@ -46,7 +46,9 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -148,6 +150,7 @@ import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.model.QuotedMessageUi
+import io.github.mangi.eta.ui.model.SkillItemUi
 import io.github.mangi.eta.ui.components.SpeechDictationButton
 import io.github.mangi.eta.ui.components.SpeechInputFeedback
 import io.github.mangi.eta.ui.components.rememberSpeechInput
@@ -747,6 +750,7 @@ internal fun AgentChatInputBar(
     onRemoveFileReference: (String) -> Unit,
     onCancelMessageEdit: () -> Unit,
     glassBackdrop: Backdrop? = null,
+    skills: List<SkillItemUi> = emptyList(),
     placeholderOverride: String? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -1110,6 +1114,105 @@ internal fun AgentChatInputBar(
                         maxHeightInLines = 6,
                     ),
                 )
+            }
+        }
+
+
+        // 斜杠只用于选择 Skills：光标前是 /查询（位于开头或空白之后、查询内无空白）
+        // 时，在输入框上方弹出已启用 Skills 列表，继续输入按名称/id/描述过滤。
+        val slashDraftText = textFieldState.text.toString()
+        val slashCursor = textFieldState.selection.end.coerceIn(0, slashDraftText.length)
+        val slashBeforeCursor = slashDraftText.substring(0, slashCursor)
+        val slashIndex = slashBeforeCursor.lastIndexOf('/')
+        val slashQuery = if (
+            slashIndex >= 0 &&
+            (slashIndex == 0 || slashBeforeCursor[slashIndex - 1].isWhitespace())
+        ) {
+            slashBeforeCursor.substring(slashIndex + 1)
+                .takeIf { query -> query.none { it.isWhitespace() } }
+        } else {
+            null
+        }
+        val slashSkills = if (slashQuery == null) {
+            emptyList()
+        } else {
+            skills.filter { skill ->
+                skill.installed && skill.enabled && (
+                    slashQuery.isEmpty() ||
+                        skill.name.contains(slashQuery, ignoreCase = true) ||
+                        skill.id.contains(slashQuery, ignoreCase = true) ||
+                        skill.description.contains(slashQuery, ignoreCase = true)
+                    )
+            }
+        }
+        AnimatedVisibility(
+            visible = slashQuery != null && slashSkills.isNotEmpty() && !isEditingMessage,
+            enter = fadeIn(tween(160)) + expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                expandFrom = Alignment.Bottom,
+            ),
+            exit = fadeOut(tween(100)) + shrinkVertically(tween(140)),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .background(
+                        MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f),
+                        RoundedCornerShape(20.dp),
+                    )
+                    .border(
+                        0.5.dp,
+                        MiuixTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        RoundedCornerShape(20.dp),
+                    )
+                    .clip(RoundedCornerShape(20.dp))
+                    .padding(vertical = 6.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.skills_slash_picker_title),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                )
+                LazyColumn(modifier = Modifier.heightIn(max = 264.dp)) {
+                    items(slashSkills, key = { it.id }) { skill ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val insertion = "/${skill.id} "
+                                    textFieldState.edit {
+                                        replace(slashIndex, slashCursor, insertion)
+                                        selection = TextRange(slashIndex + insertion.length)
+                                    }
+                                    focusRequester.requestFocus()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = "/${skill.name}",
+                                style = MiuixTheme.textStyles.body1,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (skill.description.isNotBlank()) {
+                                Text(
+                                    text = skill.description,
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
