@@ -46,6 +46,7 @@ import java.util.concurrent.ThreadLocalRandom
 import java.util.zip.CRC32
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -180,6 +181,10 @@ private fun CloudLoginDialog(
     var errorText by remember { mutableStateOf<String?>(null) }
     var popupWebView by remember { mutableStateOf<WebView?>(null) }
     var webViewGeneration by remember { mutableIntStateOf(0) }
+    // 白屏兜底：页面 finished 却没渲染出内容时自动重载一次，再白屏就报加载失败给重试入口。
+    var blankAutoReloads by remember { mutableIntStateOf(0) }
+    var currentPageUrl by remember { mutableStateOf<String?>(null) }
+    var blankCheckForUrl by remember { mutableStateOf<String?>(null) }
     val notDetectedText = stringResource(R.string.cloud_login_not_detected)
 
     fun configure(webView: WebView, isPopup: Boolean) {
@@ -196,6 +201,12 @@ private fun CloudLoginDialog(
             userAgentString = platform.userAgent
             useWideViewPort = true
             loadWithOverviewMode = true
+            if (platform.id == "baidu") {
+                // 与 YunGet 百度登录一致：窄列布局 + 初始缩放交给 viewport，
+                // 否则桌面版页面在手机 WebView 里可能整页空白。
+                layoutAlgorithm = WebSettings.LayoutAlgorithm.NARROW_COLUMNS
+                webView.setInitialScale(0)
+            }
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
@@ -205,15 +216,70 @@ private fun CloudLoginDialog(
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?,
+            ): Boolean {
+                // 拦截 baiduboxapp:// / baidunetdisk:// / intent:// 等客户端唤起协议：
+                // 不拦截时 WebView 跟随跳转失败，登录页直接白屏（YunGet 百度登录同款处理）。
+                val scheme = request?.url?.scheme?.lowercase().orEmpty()
+                return scheme.isNotEmpty() && scheme != "http" && scheme != "https"
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 if (!isPopup) {
                     isLoading = true
                     loadFailed = false
+                    currentPageUrl = url
+                    blankCheckForUrl = null
                 }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                if (!isPopup) isLoading = false
+                if (isPopup || view == null) return
+                if (platform.id == "baidu" || platform.id == "pan123") {
+                    // 强制覆盖 viewport 适配屏幕宽度（YunGet 同款）：桌面版页面无 viewport
+                    // 或限制缩放时，内容会被缩到看不见/整页空白。
+                    view.evaluateJavascript(
+                        "(function(){var m=document.querySelector('meta[name=\"viewport\"]');" +
+                            "var c='width=device-width,initial-scale=1.0,maximum-scale=5.0,user-scalable=yes';" +
+                            "if(m){m.setAttribute('content',c);}else{var n=document.createElement('meta');" +
+                            "n.name='viewport';n.content=c;document.head.appendChild(n);}" +
+                            "window.dispatchEvent(new Event('resize'));})()",
+                        null,
+                    )
+                }
+                // 白屏检测：SPA 登录页渲染需要时间，等一会儿再看正文/可交互元素是否为空。
+                // 空则自动重载一次；再空就明确报加载失败（带重试），不再留一页白屏没提示。
+                val finishedUrl = url
+                if (blankCheckForUrl == finishedUrl) return
+                blankCheckForUrl = finishedUrl
+                scope.launch {
+                    delay(2_000)
+                    if (currentPageUrl != finishedUrl || loadFailed) return@launch
+                    val contentScore = suspendCancellableCoroutine<Int> { continuation ->
+                        view.evaluateJavascript(
+                            "(function(){var b=document.body;if(!b)return 0;" +
+                                "var t=(b.innerText||'').trim().length;" +
+                                "var els=b.querySelectorAll('img,canvas,video,input,button,a,iframe').length;" +
+                                "return t+els;})()",
+                        ) { value ->
+                            continuation.resume(value?.trim()?.trim('"')?.toIntOrNull() ?: -1)
+                        }
+                    }
+                    if (currentPageUrl != finishedUrl || loadFailed) return@launch
+                    when {
+                        contentScore > 0 -> isLoading = false
+                        blankAutoReloads < 1 -> {
+                            blankAutoReloads++
+                            view.reload()
+                        }
+                        else -> {
+                            isLoading = false
+                            loadFailed = true
+                        }
+                    }
+                }
             }
 
             override fun onReceivedError(
@@ -303,6 +369,7 @@ private fun CloudLoginDialog(
                             onClick = {
                                 loadFailed = false
                                 isLoading = true
+                                blankAutoReloads = 0
                                 // 渲染进程可能已死，换新 WebView 重新加载而不是 reload 尸体。
                                 webViewGeneration++
                             },
