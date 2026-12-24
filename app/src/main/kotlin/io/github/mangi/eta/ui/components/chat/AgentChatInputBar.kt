@@ -96,6 +96,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.SolidColor
@@ -188,6 +191,9 @@ private val OrchestratorPurple = Color(0xFF7C3AED)
 private val OrchestratorViolet = Color(0xFFA855F7)
 private val OrchestratorPink = Color(0xFFE879F9)
 private val OrchestratorLavender = Color(0xFFC084FC)
+// 边框流光用香槟金：与紫色互补、呼应白色星点，在紫色底上足够显眼又不跳脱。
+private val OrchestratorGold = Color(0xFFFFC978)
+private val OrchestratorRoseGold = Color(0xFFFF9EBC)
 
 /** 星点：x/y 为容器内比例位置，radiusDp 半径，alpha 基础不透明度，phase 闪烁相位。 */
 private data class OrchestratorStar(
@@ -226,6 +232,31 @@ private val OrchestratorStars = listOf(
 )
 
 /**
+ * 沿边框周长截取一段以 head 为前端的弧线并绘制，跨越路径起点时分两段补齐。
+ * segmentPath 由调用方 remember 复用，绘制期零分配。
+ */
+private fun DrawScope.drawBorderCometSegment(
+    measure: PathMeasure,
+    segmentPath: Path,
+    head: Float,
+    segmentLength: Float,
+    totalLength: Float,
+    color: Color,
+    stroke: Stroke,
+) {
+    if (totalLength <= 0f || segmentLength <= 0f) return
+    val start = head - segmentLength
+    segmentPath.rewind()
+    if (start >= 0f) {
+        measure.getSegment(start, head, segmentPath, true)
+    } else {
+        measure.getSegment(totalLength + start, totalLength, segmentPath, true)
+        measure.getSegment(0f, head, segmentPath, false)
+    }
+    drawPath(path = segmentPath, color = color, style = stroke)
+}
+
+/**
  * 双阶段编排开启时的输入框：动态纯紫渐变 + 漂移星点 + 边框流光。
  * 渐变是半透明叠层，叠在原毛玻璃之上，底层模糊仍透得出来，不做成不透明色块；
  * progress 0→1 平滑淡入/淡出（非硬切）；关闭且过渡结束时不启动无限动画、不绘制。
@@ -239,7 +270,7 @@ private fun Modifier.orchestratorStarfield(progress: Float, cornerRadiusDp: Floa
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2600, easing = LinearEasing),
+                animation = tween(durationMillis = 3200, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "orchestrator_flow_phase",
@@ -263,15 +294,29 @@ private fun Modifier.orchestratorStarfield(progress: Float, cornerRadiusDp: Floa
         null
     }
     val borderPath = remember { Path() }
-    val baseStroke = remember { Stroke(width = 1.25f) }
-    val flowStroke = remember { Stroke(width = 1.75f) }
+    val segmentPath = remember { Path() }
+    val borderMeasure = remember { PathMeasure() }
+    val density = LocalDensity.current
+    // 边框线宽按 dp 定（旧版是 1.25px/1.75px，细到几乎看不见，是流光不显眼的主因）。
+    val baseStroke = remember(density) {
+        Stroke(width = with(density) { 1.2.dp.toPx() }, cap = StrokeCap.Round)
+    }
+    val cometGlowStroke = remember(density) {
+        Stroke(width = with(density) { 7.dp.toPx() }, cap = StrokeCap.Round)
+    }
+    val cometStroke = remember(density) {
+        Stroke(width = with(density) { 3.2.dp.toPx() }, cap = StrokeCap.Round)
+    }
+    val cometCoreStroke = remember(density) {
+        Stroke(width = with(density) { 1.6.dp.toPx() }, cap = StrokeCap.Round)
+    }
     if (progress <= 0.01f) return this
     return this.drawWithContent {
         val flowPhase = flowPhaseState?.value ?: 0f
         val driftPhase = driftPhaseState?.value ?: 0f
         val driftAngle = driftPhase * 6.28318f
         val radius = cornerRadiusDp.dp.toPx()
-        val inset = flowStroke.width / 2f
+        val inset = 1.dp.toPx()
         borderPath.rewind()
         borderPath.addRoundRect(
             RoundRect(
@@ -349,30 +394,60 @@ private fun Modifier.orchestratorStarfield(progress: Float, cornerRadiusDp: Floa
             }
         }
         drawContent()
-        // 紫色底边，随编排开关淡入淡出。
+        // 浅紫底边勾勒整圈轮廓，随编排开关淡入淡出。
         drawPath(
             path = borderPath,
-            color = OrchestratorPurple.copy(alpha = 0.55f * progress),
+            color = OrchestratorLavender.copy(alpha = 0.80f * progress),
             style = baseStroke,
         )
-        // 流光高光带：线性渐变随相位横向扫过边框。
-        val sweep = size.width * 1.6f
-        val startX = -sweep + flowPhase * (size.width + sweep)
-        drawPath(
-            path = borderPath,
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    OrchestratorViolet.copy(alpha = 0.95f * progress),
-                    Color.White.copy(alpha = 0.95f * progress),
-                    OrchestratorPink.copy(alpha = 0.9f * progress),
-                    Color.Transparent,
-                ),
-                start = Offset(startX, 0f),
-                end = Offset(startX + sweep, size.height),
-            ),
-            style = flowStroke,
-        )
+        // 边框流光：一道香槟金彗星沿边框周长绕圈流动（旧版是横向扫过整圈的
+        // 宽幅渐变，高光被摊得太开、又和紫色底同色系，所以看不出来）。
+        // 三层叠加做出拖尾：外层金色光晕最长最淡，中层玫瑰金，内层白色亮芯最短；
+        // 前端再加一颗亮头，流动方向一眼可辨。
+        borderMeasure.setPath(borderPath, true)
+        val perimeter = borderMeasure.length
+        if (perimeter > 0f) {
+            val head = flowPhase * perimeter
+            val cometLength = perimeter * 0.22f
+            drawBorderCometSegment(
+                measure = borderMeasure,
+                segmentPath = segmentPath,
+                head = head,
+                segmentLength = cometLength,
+                totalLength = perimeter,
+                color = OrchestratorGold.copy(alpha = 0.38f * progress),
+                stroke = cometGlowStroke,
+            )
+            drawBorderCometSegment(
+                measure = borderMeasure,
+                segmentPath = segmentPath,
+                head = head,
+                segmentLength = cometLength * 0.82f,
+                totalLength = perimeter,
+                color = OrchestratorRoseGold.copy(alpha = 0.95f * progress),
+                stroke = cometStroke,
+            )
+            drawBorderCometSegment(
+                measure = borderMeasure,
+                segmentPath = segmentPath,
+                head = head,
+                segmentLength = cometLength * 0.55f,
+                totalLength = perimeter,
+                color = Color.White.copy(alpha = 0.98f * progress),
+                stroke = cometCoreStroke,
+            )
+            val headPosition = borderMeasure.getPosition(head)
+            drawCircle(
+                color = OrchestratorGold.copy(alpha = 0.45f * progress),
+                radius = 5.dp.toPx(),
+                center = headPosition,
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = progress),
+                radius = 2.2.dp.toPx(),
+                center = headPosition,
+            )
+        }
     }
 }
 
