@@ -168,12 +168,25 @@ class WidgetToolExecutorTest {
                 released.countDown()
             }
             released.await(10, TimeUnit.SECONDS)
+            // 真实 provider 被子 controller 取消后抛 AgentRunCancelledException，
+            // 不能让它抢在超时前面冒出去变成整轮 "Agent run cancelled"。
+            controller.throwIfCancelled()
             textReply("<div>太晚</div>")
         }.execute(AgentModelClient.ToolCall("c6", AgentWidgetToolCatalog.TOOL_NAME, """{"brief":"慢请求"}"""))
 
         assertFalse(JSONObject(result.content).getBoolean("ok"))
         assertEquals("WIDGET_TIMEOUT", JSONObject(result.content).getString("code"))
         assertTrue(cancelled.await(1, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun childCancellationWithoutParentCancelReturnsStructuredFailure() {
+        val result = executor { _, _, _ -> throw AgentRunCancelledException() }
+            .execute(AgentModelClient.ToolCall("c6b", AgentWidgetToolCatalog.TOOL_NAME, """{"brief":"画图"}"""))
+
+        assertFalse(JSONObject(result.content).getBoolean("ok"))
+        assertEquals("WIDGET_CANCELLED", JSONObject(result.content).getString("code"))
+        assertFalse(result.content.contains("Agent run cancelled"))
     }
 
     @Test

@@ -82,7 +82,15 @@ internal class WidgetToolExecutor(
                 AndroidAgentLogger.warn("generate_widget rejected: code=${rejected.code}")
                 WidgetRequestOutcome.Failed(rejected.code, rejected.userMessage)
             } catch (throwable: AgentRunCancelledException) {
-                throw throwable
+                // 子请求被超时取消时，provider 抛的是 AgentRunCancelledException，
+                // 它可能抢在 TimeoutCancellationException 前面冒出来。只有主运行
+                // 真被用户取消时才向上抛；否则归一化为卡片自己的结构化失败，
+                // 不能让主循环把它记成整轮 "Agent run cancelled"。
+                if (runController.isCancelled) throw throwable
+                WidgetRequestOutcome.Failed(
+                    "WIDGET_CANCELLED",
+                    "卡片生成已取消，请重试或改用文字/原有内联卡片说明",
+                )
             } catch (throwable: Throwable) {
                 if (runController.isCancelled) throw AgentRunCancelledException()
                 AndroidAgentLogger.warn("generate_widget failed: type=${throwable.safeLogType()}")
@@ -141,24 +149,31 @@ internal class WidgetToolExecutor(
             )
             // Provider 请求阻塞在 HTTP 流读取上，超时/取消通过子 controller 中止底层连接。
             val work = async(Dispatchers.IO) {
-                val response = providerFor(requestConfig).complete(
-                    ProviderRequest(
-                        config = requestConfig,
-                        messages = messages,
-                        tools = emptyList(),
-                        purpose = ProviderRequestPurpose.WIDGET_GENERATION,
-                    ),
-                    childController,
-                ) { event ->
-                    if (event is ProviderEvent.HostedToolStarted ||
-                        (event is ProviderEvent.BlockStart &&
-                            event.kind == AssistantBlockKind.TOOL_CALL)
-                    ) {
-                        throw WidgetGenerationRejectedException(
-                            code = "WIDGET_TOOL_CALL_REJECTED",
-                            userMessage = "卡片生成模型不应调用工具，请重试或改用文字说明",
-                        )
+                val response = try {
+                    providerFor(requestConfig).complete(
+                        ProviderRequest(
+                            config = requestConfig,
+                            messages = messages,
+                            tools = emptyList(),
+                            purpose = ProviderRequestPurpose.WIDGET_GENERATION,
+                        ),
+                        childController,
+                    ) { event ->
+                        if (event is ProviderEvent.HostedToolStarted ||
+                            (event is ProviderEvent.BlockStart &&
+                                event.kind == AssistantBlockKind.TOOL_CALL)
+                        ) {
+                            throw WidgetGenerationRejectedException(
+                                code = "WIDGET_TOOL_CALL_REJECTED",
+                                userMessage = "卡片生成模型不应调用工具，请重试或改用文字说明",
+                            )
+                        }
                     }
+                } catch (cancelled: AgentRunCancelledException) {
+                    // 子 controller 被超时/主取消中止时 provider 抛此异常；
+                    // 转成协程 CancellationException，让 withTimeout 能正确
+                    // 识别为超时，而不是被这个普通异常抢先冒出去。
+                    throw CancellationException("widget generation cancelled")
                 }
                 if (response.stopReason != AssistantStopReason.END_TURN ||
                     response.assistantMessage.toolCalls.isNotEmpty()
@@ -267,7 +282,9 @@ internal class WidgetToolExecutor(
     )
 
     internal companion object {
-        const val TIMEOUT_MS = 45_000L
+        // 生成几千字符 HTML 在慢模型上远超 45 秒，旧上限会把正常生成
+        // 中途掐断并误报取消；放宽到 180 秒，用户仍可随时停止整轮。
+        const val TIMEOUT_MS = 180_000L
 
         /** 固定精简系统提示：不携带主系统提示、历史、记忆或设备上下文。 */
         val SYSTEM_PROMPT = """
