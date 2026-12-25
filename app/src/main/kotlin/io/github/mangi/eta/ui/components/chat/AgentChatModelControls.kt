@@ -134,10 +134,12 @@ internal fun AgentContextUsageButton(
     Box(modifier = modifier) {
         IconButton(
             onClick = { showPopover = true },
-            minWidth = 34.dp,
-            minHeight = 34.dp,
+            // 圆环视觉只有 16dp，点击区放大到与输入栏其他操作一致的 40dp，
+            // 避免紧挨发送键时点偏、误以为统计唤不出。
+            minWidth = 40.dp,
+            minHeight = 40.dp,
             modifier = Modifier
-                .glassPopupAnchor(anchor = popupAnchor, cornerRadius = 17.dp)
+                .glassPopupAnchor(anchor = popupAnchor, cornerRadius = 20.dp)
                 .onGloballyPositioned {
                     val bounds = it.boundsInWindow()
                     buttonTopPx = bounds.top

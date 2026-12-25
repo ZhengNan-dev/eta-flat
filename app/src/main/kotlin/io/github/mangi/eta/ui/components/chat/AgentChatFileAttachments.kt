@@ -160,14 +160,19 @@ internal fun calculateInputBarPopupLayout(
 
     val targetBottomPx = inputContainerTopPx - marginPx
     val baseGapPx = (targetBottomPx - anchorBottomPx).coerceAtMost(0f)
-    val gapPx = if (measuredHeightPx > 0f && anchorTopPx > 0f) {
+    // 实测/预估高度必须先钳制到当前 maxHeight 再反推 gap：统计卡在键盘收起时
+    // 实测可达 560dp 以上，键盘弹起后输入框上方只剩约 440dp，若仍按旧高度反推，
+    // 面板顶边会被推到屏幕外，表现为点圆环有时唤不出统计卡。面板实际高度同样
+    // 受 maxHeight 钳制，按钳制后的高度反推才能让底边停在输入框上方。
+    val effectiveHeightPx = measuredHeightPx.coerceAtMost(maxHeightDp.value * density)
+    val gapPx = if (effectiveHeightPx > 0f && anchorTopPx > 0f) {
         val minTopPx = statusBarTopPx + safeMarginPx
         val shiftedTop = anchorTopPx + baseGapPx
         val below = windowBottomPx - safeMarginPx - shiftedTop
         val above = targetBottomPx - minTopPx
-        val willAlignTop = measuredHeightPx <= below || below >= above
+        val willAlignTop = effectiveHeightPx <= below || below >= above
         if (willAlignTop) {
-            ((targetBottomPx - measuredHeightPx) - anchorTopPx).coerceAtMost(0f)
+            ((targetBottomPx - effectiveHeightPx) - anchorTopPx).coerceAtMost(0f)
         } else {
             baseGapPx
         }
