@@ -260,6 +260,9 @@ private class BlockConverter(
                 "eta-video", "video" -> RichBlockParser.parseVideoCard(rawBody)?.let {
                     return MarkdownVideoCard(node.startOffset, it)
                 }
+                "eta-widget", "widget" -> RichBlockParser.parseWidget(rawBody)?.let {
+                    return MarkdownWidget(node.startOffset, it)
+                }
             }
         }
 

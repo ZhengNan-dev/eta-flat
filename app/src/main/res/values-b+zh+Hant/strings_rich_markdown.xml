@@ -102,4 +102,7 @@
     <string name="flat_reasoning_short_high">高</string>
     <string name="flat_reasoning_short_xhigh">超高</string>
     <string name="flat_reasoning_short_max">最高</string>
+    <string name="rich_widget_title">互動小組件</string>
+    <string name="rich_widget_view">查看小組件</string>
+    <string name="rich_widget_view_source">查看源碼</string>
 </resources>

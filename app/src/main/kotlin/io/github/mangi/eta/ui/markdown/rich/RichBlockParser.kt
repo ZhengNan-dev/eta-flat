@@ -30,6 +30,7 @@ internal object RichBlockParser {
         "eta-ui", "eta-form",
         "eta-doc", "eta-writing", "eta-document",
         "eta-video", "video",
+        "eta-widget", "widget",
         -> true
         else -> false
     }
@@ -44,7 +45,35 @@ internal object RichBlockParser {
         "eta-ui", "eta-form" -> "Form"
         "eta-doc", "eta-writing", "eta-document" -> "Document"
         "eta-video", "video" -> "Video"
+        "eta-widget", "widget" -> "Widget"
         else -> "RichBlock"
+    }
+
+    /** eta-widget 片段上限（字符），与 Maple show_widget 的 48000 对齐。 */
+    const val MAX_WIDGET_HTML_CHARS = 48_000
+
+    /**
+     * 解析开放式 UI 片段：首行可选 `<!-- title: 标题 -->`；模型误写完整文档时
+     * 只取 body 内层。空片段或超限返回 null，调用方降级为普通代码块展示源码。
+     */
+    fun parseWidget(rawBody: String): WidgetBlockSpec? {
+        var html = rawBody.trim()
+        if (html.isEmpty() || html.length > MAX_WIDGET_HTML_CHARS) return null
+        var title: String? = null
+        val titleMatch = Regex("""^<!--\s*title:\s*(.+?)\s*-->""").find(html)
+        if (titleMatch != null) {
+            title = titleMatch.groupValues[1].trim().take(80).takeIf { it.isNotEmpty() }
+            html = html.substring(titleMatch.range.last + 1).trim()
+        }
+        val bodyMatch = Regex(
+            """<body[^>]*>([\s\S]*)</body>""",
+            RegexOption.IGNORE_CASE,
+        ).find(html)
+        if (bodyMatch != null) {
+            html = bodyMatch.groupValues[1].trim()
+        }
+        if (html.isEmpty()) return null
+        return WidgetBlockSpec(title = title, html = html)
     }
 
     fun parseMermaid(rawBody: String): MermaidBlockSpec {

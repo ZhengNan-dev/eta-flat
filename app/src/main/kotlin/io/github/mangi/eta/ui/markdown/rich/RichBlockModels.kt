@@ -248,6 +248,16 @@ internal enum class DocumentBlockKind {
     Generic,
 }
 
+/**
+ * 开放式 UI 小组件（`eta-widget` 围栏块）：模型现写的 HTML/CSS/JS 片段，
+ * 由宿主套统一主题外壳后在沙箱 WebView 内渲染（见 EtaWidgetCard）。
+ */
+@Immutable
+internal data class WidgetBlockSpec(
+    val title: String? = null,
+    val html: String,
+)
+
 @Immutable
 @Serializable
 internal data class DocumentBlockSpec(
