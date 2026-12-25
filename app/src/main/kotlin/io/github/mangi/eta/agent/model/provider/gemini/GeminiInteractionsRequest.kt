@@ -228,26 +228,6 @@ internal object GeminiInteractionHistory {
                     }
                     converted.put(image)
                 }
-                is AgentUserContentPart.File -> {
-                    val type = when {
-                        part.mimeType.startsWith("video/", ignoreCase = true) -> "video"
-                        part.mimeType.startsWith("audio/", ignoreCase = true) -> "audio"
-                        else -> "document"
-                    }
-                    val file = JSONObject().put("type", type)
-                    val parsed = DataUrlImage.parseBase64(part.reference)
-                    if (parsed != null) {
-                        file.put("mime_type", parsed.mimeType).put("data", parsed.base64Data)
-                    } else {
-                        require(
-                            part.reference.startsWith("https://") || part.reference.startsWith("http://"),
-                        ) {
-                            AppStrings.get(R.string.provider_err_gemini_image_url_invalid, "Gemini 文件输入地址无效。")
-                        }
-                        file.put("uri", part.reference)
-                    }
-                    converted.put(file)
-                }
             }
         }
         return converted

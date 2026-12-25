@@ -2346,7 +2346,7 @@ internal class AgentAppState(
         val userMessage = UserMessageUi(
             id = editBoundary?.userMessage?.id ?: "user-$runId",
             content = runtimePrompt,
-            images = pendingImages.filter { it.mimeType.startsWith("image/") || it.mimeType.startsWith("video/") }.map { it.dataUrl },
+            images = pendingImages.map { it.dataUrl },
             isEdited = editBoundary != null,
             createdAt = editBoundary?.userMessage?.createdAt?.takeIf { it > 0L } ?: System.currentTimeMillis(),
         )
@@ -2754,7 +2754,6 @@ internal class AgentAppState(
                     mimeType = p.mimeType,
                     bytes = 0,
                     source = "user_attach",
-                    filename = p.filename,
                 )
             }
             if (withContext(Dispatchers.Main) { runStore.isStopRequested(runId) }) {
@@ -2812,8 +2811,7 @@ internal class AgentAppState(
     }
 
     private fun List<PendingImageUi>.toHistoryImages(): List<AgentModelClient.ModelImage> =
-        // 文件附件整文件只在当前回合真实上传，历史不存 Base64/占位预览。
-        filter { it.mimeType.startsWith("image/", ignoreCase = true) }.map { image ->
+        map { image ->
             AgentModelClient.ModelImage(
                 reference = image.dataUrl,
                 mimeType = image.mimeType,

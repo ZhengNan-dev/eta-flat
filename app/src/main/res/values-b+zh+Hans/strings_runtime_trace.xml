@@ -731,7 +731,6 @@
     <string name="runtime_err_image_cache_create">无法创建图片传输缓存</string>
     <string name="runtime_err_image_remote_url_long">远程图片链接过长</string>
     <string name="runtime_err_image_single_too_large">单张图片不能超过 %1$d MiB</string>
-    <string name="runtime_err_file_single_too_large">单个文件不能超过 %1$d MiB</string>
     <string name="runtime_err_image_empty">图片内容为空</string>
     <string name="runtime_err_image_total_too_large">图片总大小不能超过 %1$d MiB</string>
     <string name="runtime_err_image_read_outgoing">无法读取待发送图片</string>

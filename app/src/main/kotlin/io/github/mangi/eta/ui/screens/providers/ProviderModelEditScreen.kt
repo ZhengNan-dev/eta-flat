@@ -44,8 +44,6 @@ import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.provider.GeminiModelCapabilities
-import io.github.mangi.eta.data.provider.ImageSupportProbe
-import io.github.mangi.eta.data.provider.VideoSupportProbe
 import io.github.mangi.eta.data.provider.effectiveProtocol
 import io.github.mangi.eta.data.provider.supportsModelProtocolOverride
 import io.github.mangi.eta.data.repository.ModelRepository
@@ -241,14 +239,6 @@ private fun ProviderModelEditContent(
     var customBodyExpanded by rememberSaveable(formKey) {
         mutableStateOf(initialModel.customBody.isNotEmpty())
     }
-    var videoSupport by remember(formKey) {
-        mutableStateOf(initialModel.videoSupportOverride)
-    }
-    var isTestingVideo by remember { mutableStateOf(false) }
-    var imageSupport by remember(formKey) {
-        mutableStateOf(initialModel.imageSupportOverride)
-    }
-    var isTestingImage by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
@@ -355,8 +345,6 @@ private fun ProviderModelEditContent(
         } else {
             null
         },
-        videoSupportOverride = videoSupport,
-        imageSupportOverride = imageSupport,
         customBody = (customBodyParsed as? CustomBodyFilter.ParseResult.Valid)?.entries ?: initialModel.customBody,
     )
 
@@ -637,106 +625,6 @@ private fun ProviderModelEditContent(
                 }
             }
             SectionFootnote(text = effortHelp)
-        }
-
-        item(key = "image") {
-            SmallTitle(text = stringResource(R.string.provider_image_section))
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 8.dp),
-            ) {
-                BasicComponent(
-                    title = stringResource(
-                        when {
-                            isTestingImage -> R.string.provider_image_testing
-                            imageSupport == true -> R.string.provider_image_supported
-                            imageSupport == false -> R.string.provider_image_unsupported
-                            else -> R.string.provider_image_untested
-                        },
-                    ),
-                    summary = stringResource(R.string.provider_image_summary),
-                    enabled = !isSaving && !isTestingImage &&
-                        modelIdState.text.isNotBlank(),
-                    onClick = {
-                        isTestingImage = true
-                        scope.launch {
-                            try {
-                                val probeModel = buildUpdatedModel()
-                                val result = ImageSupportProbe.probe(
-                                    provider = provider,
-                                    protocol = effectiveModelProtocol,
-                                    baseUrl = rawBaseUrlOverride.ifEmpty { provider.baseUrl },
-                                    modelId = probeModel.modelId,
-                                )
-                                if (result == null) {
-                                    Toast.makeText(
-                                        context,
-                                        resources.getString(R.string.provider_image_probe_failed),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                } else {
-                                    imageSupport = result
-                                }
-                            } finally {
-                                isTestingImage = false
-                            }
-                        }
-                    },
-                )
-            }
-            SectionFootnote(text = stringResource(R.string.provider_image_footnote))
-        }
-
-        item(key = "video") {
-            SmallTitle(text = stringResource(R.string.provider_video_section))
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 8.dp),
-            ) {
-                BasicComponent(
-                    title = stringResource(
-                        when {
-                            isTestingVideo -> R.string.provider_video_testing
-                            videoSupport == true -> R.string.provider_video_supported
-                            videoSupport == false -> R.string.provider_video_unsupported
-                            else -> R.string.provider_video_untested
-                        },
-                    ),
-                    summary = stringResource(R.string.provider_video_summary),
-                    enabled = !isSaving && !isTestingVideo &&
-                        modelIdState.text.isNotBlank(),
-                    onClick = {
-                        isTestingVideo = true
-                        scope.launch {
-                            try {
-                                val probeModel = buildUpdatedModel()
-                                val result = VideoSupportProbe.probe(
-                                    provider = provider,
-                                    protocol = effectiveModelProtocol,
-                                    baseUrl = rawBaseUrlOverride.ifEmpty { provider.baseUrl },
-                                    modelId = probeModel.modelId,
-                                )
-                                if (result == null) {
-                                    Toast.makeText(
-                                        context,
-                                        resources.getString(R.string.provider_video_probe_failed),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                } else {
-                                    videoSupport = result
-                                }
-                            } finally {
-                                isTestingVideo = false
-                            }
-                        }
-                    },
-                )
-            }
-            SectionFootnote(text = stringResource(R.string.provider_video_footnote))
         }
 
         if (allowProtocolOverride) {

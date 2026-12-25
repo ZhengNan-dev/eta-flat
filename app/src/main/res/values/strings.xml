@@ -1122,9 +1122,6 @@
   <string name="chat_reasoning_effort">Reasoning effort: %1$s</string>
   <string name="status_unsupported">Unsupported</string>
   <string name="attachment_image">Image</string>
-  <string name="attachment_video">Video</string>
-  <string name="attachment_file_too_large">File is larger than %1$d MiB and cannot be uploaded</string>
-  <string name="attachment_file_unreadable">Unable to read this file, please try again</string>
   <string name="attachment_file">File</string>
   <string name="attachment_folder">Folder</string>
   <string name="attachment_enter_path">Enter path</string>
@@ -2098,20 +2095,4 @@
   <string name="app_inspect_risk_dialog_summary">Please review the following risks before unlocking deep runtime inspection:</string>
   <string name="app_inspect_risk_dialog_bullets">1. Allows reading private runtime Java objects and heap instances of running apps.\n2. Extracted fields are sent to your configured AI model provider.\n3. Disabling sensitive field redaction or FLAG_SECURE protection may expose tokens or private UI state.</string>
   <string name="app_inspect_risk_dialog_confirm">I Understand, Enable</string>
-    <string name="provider_image_section">Image</string>
-    <string name="provider_image_testing">Testing image support…</string>
-    <string name="provider_image_supported">Supports images — tap to retest</string>
-    <string name="provider_image_unsupported">No image support — images will be omitted, tap to retest</string>
-    <string name="provider_image_untested">Test image support</string>
-    <string name="provider_image_summary">Sends a tiny test image to check if this model can see images</string>
-    <string name="provider_image_footnote">Unsupported models will not receive images (avoids errors). Save after testing to apply.</string>
-    <string name="provider_image_probe_failed">Could not determine image support (network or auth error)</string>
-    <string name="provider_video_section">Video</string>
-    <string name="provider_video_testing">Testing video support…</string>
-    <string name="provider_video_supported">Supports video — tap to retest</string>
-    <string name="provider_video_unsupported">No video support — frames will be extracted, tap to retest</string>
-    <string name="provider_video_untested">Test video support</string>
-    <string name="provider_video_summary">Sends a tiny test video to check if this model can watch video directly</string>
-    <string name="provider_video_footnote">Unsupported models get video frames as images instead. Save after testing to apply.</string>
-    <string name="provider_video_probe_failed">Could not determine video support (network or auth error)</string>
 </resources>

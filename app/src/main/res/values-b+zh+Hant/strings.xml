@@ -1094,9 +1094,6 @@
   <string name="chat_reasoning_effort">思考強度，目前為 %1$s</string>
   <string name="status_unsupported">不支援</string>
   <string name="attachment_image">圖片</string>
-  <string name="attachment_video">影片</string>
-  <string name="attachment_file_too_large">檔案超過 %1$d MiB，無法上傳</string>
-  <string name="attachment_file_unreadable">無法讀取這個檔案，請重試</string>
   <string name="attachment_file">檔案</string>
   <string name="attachment_folder">資料夾</string>
   <string name="attachment_enter_path">輸入路徑</string>
@@ -1964,20 +1961,4 @@
   <string name="voice_i18n_system_tts_unavailable">目前手機未偵測到可用的系統語音播報引擎，請在系統文字轉語音設定中啟用或安裝語音引擎</string>
   <string name="voice_i18n_system_tts_failed">系統語音播報失敗，請檢查系統語音引擎</string>
   <string name="voice_i18n_system_tts_failed_code">系統語音播報失敗（錯誤碼 %1$d）</string>
-    <string name="provider_image_section">圖片</string>
-    <string name="provider_image_testing">正在測試圖片支援…</string>
-    <string name="provider_image_supported">支援看圖片 · 點按重測</string>
-    <string name="provider_image_unsupported">不支援看圖片 · 傳送時不下發圖片，點按重測</string>
-    <string name="provider_image_untested">測試圖片支援</string>
-    <string name="provider_image_summary">傳一張極小測試圖片，確認這個模型能不能看圖片</string>
-    <string name="provider_image_footnote">不支援的模型傳送時不下發圖片，避免報錯。測試後記得儲存生效。</string>
-    <string name="provider_image_probe_failed">無法判定圖片支援（網路或鑑權問題）</string>
-    <string name="provider_video_section">影片</string>
-    <string name="provider_video_testing">正在測試影片支援…</string>
-    <string name="provider_video_supported">支援直接看影片 · 點按重測</string>
-    <string name="provider_video_unsupported">不支援看影片 · 傳送時自動抽幀，點按重測</string>
-    <string name="provider_video_untested">測試影片支援</string>
-    <string name="provider_video_summary">傳一個極小測試影片，確認這個模型能不能直接看影片</string>
-    <string name="provider_video_footnote">不支援的模型傳送影片時自動抽幀成圖片。測試後記得儲存生效。</string>
-    <string name="provider_video_probe_failed">無法判定影片支援（網路或鑑權問題）</string>
 </resources>

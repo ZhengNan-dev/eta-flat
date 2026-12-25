@@ -731,7 +731,6 @@
     <string name="runtime_err_image_cache_create">無法建立圖片傳輸快取</string>
     <string name="runtime_err_image_remote_url_long">遠端圖片連結過長</string>
     <string name="runtime_err_image_single_too_large">單張圖片不能超過 %1$d MiB</string>
-    <string name="runtime_err_file_single_too_large">單個檔案不能超過 %1$d MiB</string>
     <string name="runtime_err_image_empty">圖片內容為空</string>
     <string name="runtime_err_image_total_too_large">圖片總大小不能超過 %1$d MiB</string>
     <string name="runtime_err_image_read_outgoing">無法讀取待傳送圖片</string>

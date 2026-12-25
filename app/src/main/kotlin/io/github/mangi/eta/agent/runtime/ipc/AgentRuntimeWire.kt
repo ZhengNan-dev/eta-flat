@@ -134,7 +134,6 @@ internal object AgentRuntimeWire {
     private const val KEY_MAX_OUTPUT_TOKENS = "max_output_tokens"
     private const val KEY_SUPPORTS_IMAGE_INPUT = "supports_image_input"
     private const val KEY_SUPPORTS_TEMPERATURE = "supports_temperature"
-    private const val KEY_SUPPORTS_VIDEO_INPUT = "supports_video_input"
     private const val KEY_REASONING_REPLAY_FIELD = "reasoning_replay_field"
     private const val KEY_AUTO_COMPACTION_ENABLED = "auto_compaction_enabled"
     private const val KEY_SYSTEM_PROMPT = "system_prompt"
@@ -176,7 +175,6 @@ internal object AgentRuntimeWire {
     private const val KEY_HEIGHT = "height"
     private const val KEY_SOURCE = "source"
     private const val KEY_PRESERVE_ORIGINAL = "preserve_original"
-    private const val KEY_FILENAME = "filename"
     private const val KEY_OK = "ok"
     private const val KEY_CONTENT = "content"
     private const val KEY_REASONING_CONTENT = "reasoning_content"
@@ -255,7 +253,6 @@ internal object AgentRuntimeWire {
         val height: Int? = null,
         val source: String = "unknown",
         val preserveOriginal: Boolean = false,
-        val filename: String = "",
     )
 
     /** 接收端在后台完成图片物化前持有文件描述符；关闭后不可再次使用。 */
@@ -330,7 +327,6 @@ internal object AgentRuntimeWire {
                 image.height?.let { putInt(KEY_HEIGHT, it) }
                 putString(KEY_SOURCE, image.source)
                 putBoolean(KEY_PRESERVE_ORIGINAL, image.preserveOriginal)
-                putString(KEY_FILENAME, image.filename)
             }
         }
         return requestBundle(request, imageBundles, payloadDirectory)
@@ -376,7 +372,6 @@ internal object AgentRuntimeWire {
         request.config.maxOutputTokens?.let { putInt(KEY_MAX_OUTPUT_TOKENS, it) }
         putBoolean(KEY_SUPPORTS_IMAGE_INPUT, request.config.supportsImageInput)
         request.config.supportsTemperature?.let { putBoolean(KEY_SUPPORTS_TEMPERATURE, it) }
-        request.config.supportsVideoInput?.let { putBoolean(KEY_SUPPORTS_VIDEO_INPUT, it) }
         request.config.reasoningReplayField?.let { putString(KEY_REASONING_REPLAY_FIELD, it) }
         putBoolean(KEY_AUTO_COMPACTION_ENABLED, request.config.autoCompactionEnabled)
         AgentWireText.put(this, KEY_SYSTEM_PROMPT, request.config.systemPrompt, payloadDirectory)
@@ -449,7 +444,6 @@ internal object AgentRuntimeWire {
                     height = image.optionalInt(KEY_HEIGHT),
                     source = image.getString(KEY_SOURCE).orEmpty(),
                     preserveOriginal = image.getBoolean(KEY_PRESERVE_ORIGINAL, false),
-                    filename = image.getString(KEY_FILENAME).orEmpty(),
                 )
             }
             return IncomingRunRequest(
@@ -536,7 +530,6 @@ internal object AgentRuntimeWire {
                         height = image.height,
                         source = image.source,
                         preserveOriginal = image.preserveOriginal,
-                        filename = image.filename,
                     )
                 },
             )
@@ -573,11 +566,6 @@ internal object AgentRuntimeWire {
                 contextWindow = bundle.optionalInt(KEY_CONTEXT_WINDOW),
                 maxOutputTokens = bundle.optionalInt(KEY_MAX_OUTPUT_TOKENS),
                 supportsImageInput = bundle.getBoolean(KEY_SUPPORTS_IMAGE_INPUT, true),
-                supportsVideoInput = if (bundle.containsKey(KEY_SUPPORTS_VIDEO_INPUT)) {
-                    bundle.getBoolean(KEY_SUPPORTS_VIDEO_INPUT)
-                } else {
-                    null
-                },
                 supportsTemperature = if (bundle.containsKey(KEY_SUPPORTS_TEMPERATURE)) {
                     bundle.getBoolean(KEY_SUPPORTS_TEMPERATURE)
                 } else {

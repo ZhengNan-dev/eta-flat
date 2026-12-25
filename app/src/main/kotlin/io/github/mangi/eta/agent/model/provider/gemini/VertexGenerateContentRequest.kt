@@ -315,7 +315,6 @@ internal object VertexContentHistory {
             when (part) {
                 is AgentUserContentPart.Text -> converted.put(JSONObject().put("text", part.text))
                 is AgentUserContentPart.Image -> converted.put(imagePart(part.reference, part.mimeType))
-                is AgentUserContentPart.File -> converted.put(filePart(part))
             }
         }
         return converted
@@ -339,28 +338,6 @@ internal object VertexContentHistory {
             AppStrings.get(R.string.provider_err_gemini_image_mime_unknown, "无法识别 Gemini 图片地址的媒体类型。")
         }
         return JSONObject().put("fileData", JSONObject().put("fileUri", url).put("mimeType", resolvedMimeType))
-    }
-
-    /** 文件真实上传：整文件 inlineData 下发，不分流。 */
-    private fun filePart(part: AgentUserContentPart.File): JSONObject {
-        val parsed = DataUrlImage.parseBase64(part.reference)
-        if (parsed != null) {
-            return JSONObject().put(
-                "inlineData",
-                JSONObject().put("mimeType", parsed.mimeType).put("data", parsed.base64Data),
-            )
-        }
-        require(
-            part.reference.startsWith("https://", true) ||
-                part.reference.startsWith("http://", true) ||
-                part.reference.startsWith("gs://"),
-        ) {
-            AppStrings.get(R.string.provider_err_gemini_image_url_invalid, "Gemini 文件输入地址无效。")
-        }
-        return JSONObject().put(
-            "fileData",
-            JSONObject().put("fileUri", part.reference).put("mimeType", part.mimeType),
-        )
     }
 
     private fun inferImageMimeType(url: String): String? {
