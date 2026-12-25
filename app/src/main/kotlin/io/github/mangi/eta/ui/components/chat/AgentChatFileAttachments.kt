@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -228,6 +229,8 @@ internal fun AgentAttachmentPickerButton(
     var showPopup by remember { mutableStateOf(false) }
     var showPathDialog by remember { mutableStateOf(false) }
     var showPhotoPickerFallbackDialog by remember { mutableStateOf(false) }
+    // 图片/视频入口分开后，回退文件选择器也只打开对应类型。
+    var photoPickerFallbackMimeType by remember { mutableStateOf("image/*") }
     val pathInputState = remember { TextFieldState() }
     var buttonTopPx by remember { mutableFloatStateOf(0f) }
     var buttonBottomPx by remember { mutableFloatStateOf(0f) }
@@ -271,6 +274,7 @@ internal fun AgentAttachmentPickerButton(
 
     val options = listOf(
         stringResource(R.string.attachment_image),
+        stringResource(R.string.attachment_video),
         stringResource(R.string.attachment_file),
         stringResource(R.string.attachment_folder),
         stringResource(R.string.attachment_enter_path),
@@ -278,18 +282,30 @@ internal fun AgentAttachmentPickerButton(
     val onSelectOption: (Int) -> Unit = { index ->
         when (index) {
             0 -> {
+                photoPickerFallbackMimeType = "image/*"
                 val launched = runCatching {
                     photoPicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                     )
                 }.isSuccess
                 if (!launched) {
-                    runCatching { documentImagePicker.launch(arrayOf("image/*", "video/*")) }
+                    runCatching { documentImagePicker.launch(arrayOf("image/*")) }
                 }
             }
-            1 -> filePicker.launch(arrayOf("*/*"))
-            2 -> folderPicker.launch(null)
-            3 -> {
+            1 -> {
+                photoPickerFallbackMimeType = "video/*"
+                val launched = runCatching {
+                    photoPicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
+                    )
+                }.isSuccess
+                if (!launched) {
+                    runCatching { documentImagePicker.launch(arrayOf("video/*")) }
+                }
+            }
+            2 -> filePicker.launch(arrayOf("*/*"))
+            3 -> folderPicker.launch(null)
+            4 -> {
                 pathInputState.clearText()
                 showPathDialog = true
             }
@@ -306,6 +322,7 @@ internal fun AgentAttachmentPickerButton(
     val optionIcons = remember {
         listOf(
             MiuixIcons.Glass.ImageOutline,
+            Icons.Rounded.Videocam,
             MiuixIcons.Glass.File,
             MiuixIcons.Glass.FolderOutline,
             MiuixIcons.Glass.Edit,
@@ -517,7 +534,7 @@ internal fun AgentAttachmentPickerButton(
             onCancel = { showPhotoPickerFallbackDialog = false },
             onConfirm = {
                 showPhotoPickerFallbackDialog = false
-                runCatching { documentImagePicker.launch(arrayOf("image/*", "video/*")) }
+                runCatching { documentImagePicker.launch(arrayOf(photoPickerFallbackMimeType)) }
             },
         )
     }
