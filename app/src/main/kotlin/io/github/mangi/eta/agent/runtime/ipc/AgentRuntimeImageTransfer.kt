@@ -8,6 +8,7 @@ import android.util.Base64
 import android.util.Base64InputStream
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.BoundedFileCopy
+import io.github.mangi.eta.agent.media.AgentFileCodec
 import io.github.mangi.eta.agent.media.AgentImageCodec
 import io.github.mangi.eta.agent.media.MAX_SCREEN_IMAGE_BYTES
 import io.github.mangi.eta.agent.media.ModelImageBudget
@@ -31,10 +32,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 远程 HTTP(S) URL 不落盘，直接透传。
  */
 internal object AgentRuntimeImageTransfer {
-    private const val MAX_IMAGE_COUNT = 8
-    private const val MAX_TOTAL_MATERIALIZED_IMAGE_BYTES = 64 * 1024 * 1024
+    private const val MAX_IMAGE_COUNT = 16
+    private const val MAX_TOTAL_MATERIALIZED_IMAGE_BYTES = 96 * 1024 * 1024
     private const val MAX_REMOTE_URL_CHARS = 16 * 1024
     private const val MAX_ENCODED_IMAGE_CHARS = MAX_SCREEN_IMAGE_BYTES * 2
+    private val MAX_ENCODED_FILE_CHARS = (AgentFileCodec.MAX_FILE_BYTES * 4 / 3 + 1024).toInt()
     private const val CACHE_DIRECTORY = "agent-runtime-transfer"
     private const val STALE_FILE_AGE_MILLIS = 6 * 60 * 60 * 1_000L
 
@@ -189,7 +191,34 @@ internal object AgentRuntimeImageTransfer {
                         ),
                     )
                 }
-                val materialized = if (image.preserveOriginal) {
+                val materialized = if (!image.mimeType.startsWith("image/", ignoreCase = true)) {
+                    // 视频/音频/普通文件整文件物化为 data URL 真实上传，不转码、不抽帧。
+                    if (statSize > AgentFileCodec.MAX_FILE_BYTES) {
+                        throw ImageTransferException(
+                            AppStrings.get(
+                                R.string.runtime_err_file_single_too_large,
+                                "单个文件不能超过 %1\$d MiB",
+                                (AgentFileCodec.MAX_FILE_BYTES / 1024 / 1024).toInt(),
+                            ),
+                        )
+                    }
+                    val bytes = ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
+                        input.readBytesLimited(AgentFileCodec.MAX_FILE_BYTES.toInt())
+                    }
+                    if (bytes.size.toLong() != statSize) {
+                        throw ImageTransferException(
+                            AppStrings.get(R.string.runtime_err_image_incomplete, "文件传输不完整"),
+                        )
+                    }
+                    AgentModelClient.ModelImage(
+                        reference = "data:${image.mimeType};base64," +
+                            Base64.encodeToString(bytes, Base64.NO_WRAP),
+                        mimeType = image.mimeType,
+                        bytes = bytes.size,
+                        source = image.source,
+                        filename = image.filename,
+                    )
+                } else if (image.preserveOriginal) {
                     if (statSize > MAX_SCREEN_IMAGE_BYTES) {
                         throw ImageTransferException(
                             AppStrings.get(
@@ -252,6 +281,27 @@ internal object AgentRuntimeImageTransfer {
                     height = image.height,
                     source = image.source,
                     preserveOriginal = image.preserveOriginal,
+                    filename = image.filename,
+                )
+            }
+            if (!image.mimeType.startsWith("image/", ignoreCase = true) &&
+                reference.startsWith("data:", ignoreCase = true)
+            ) {
+                if (reference.length > MAX_ENCODED_FILE_CHARS) {
+                    throw ImageTransferException(
+                        AppStrings.get(
+                            R.string.runtime_err_file_single_too_large,
+                            "单个文件不能超过 %1\$d MiB",
+                            (AgentFileCodec.MAX_FILE_BYTES / 1024 / 1024).toInt(),
+                        ),
+                    )
+                }
+                return@mapIndexed AgentModelClient.ModelImage(
+                    reference = reference,
+                    mimeType = image.mimeType,
+                    bytes = image.bytes,
+                    source = image.source,
+                    filename = image.filename,
                 )
             }
             if (reference.length > MAX_ENCODED_IMAGE_CHARS) {
@@ -360,6 +410,7 @@ internal object AgentRuntimeImageTransfer {
         height = height,
         source = source,
         preserveOriginal = preserveOriginal,
+        filename = filename,
     )
 
     private fun copyReferenceToFile(
@@ -369,7 +420,7 @@ internal object AgentRuntimeImageTransfer {
         cacheDirectory: File,
         preserveOriginal: Boolean,
     ) {
-        val isDataUrl = reference.startsWith("data:image/", ignoreCase = true)
+        val isDataUrl = reference.startsWith("data:", ignoreCase = true)
         val input = when {
             isDataUrl -> reference.openDataUrlStream()
 
@@ -392,7 +443,9 @@ internal object AgentRuntimeImageTransfer {
         try {
             input.use { source ->
                 FileOutputStream(outputFile).use { target ->
-                    if (isDataUrl || preserveOriginal) {
+                    if (isDataUrl && !reference.startsWith("data:image/", ignoreCase = true)) {
+                        source.copyToLimited(target, AgentFileCodec.MAX_FILE_BYTES.toInt())
+                    } else if (isDataUrl || preserveOriginal) {
                         source.copyToLimited(target, MAX_SCREEN_IMAGE_BYTES)
                     } else {
                         BoundedFileCopy.copyWithStorageReserve(
@@ -444,7 +497,12 @@ internal object AgentRuntimeImageTransfer {
             )
         }
         val encoded = substring(separator + 1)
-        if (encoded.length > MAX_ENCODED_IMAGE_CHARS) {
+        val maxChars = if (startsWith("data:image/", ignoreCase = true)) {
+            MAX_ENCODED_IMAGE_CHARS
+        } else {
+            MAX_ENCODED_FILE_CHARS
+        }
+        if (encoded.length > maxChars) {
             throw ImageTransferException(
                 AppStrings.get(R.string.runtime_err_image_inline_too_large, "内联图片数据过大"),
             )

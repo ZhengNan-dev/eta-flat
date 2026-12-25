@@ -7,6 +7,7 @@ import android.net.Uri
 import android.widget.Toast
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.AgentFileReferenceGateway
+import io.github.mangi.eta.agent.media.AgentFileCodec
 import io.github.mangi.eta.agent.media.AgentImageCodec
 import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.AgentFileReferenceKind
@@ -50,6 +51,10 @@ internal class AgentAttachmentController(
     fun attachImage(uri: String) {
         scope.launch(Dispatchers.IO) {
             try {
+                if (!AgentFileCodec.isImageReference(appContext, uri)) {
+                    attachFile(uri)
+                    return@launch
+                }
                 val staged = AgentImageCodec.stageAttachment(
                     context = appContext,
                     value = uri,
@@ -105,6 +110,43 @@ internal class AgentAttachmentController(
         }
     }
 
+    /** 视频/音频/普通文件整文件暂存，发送时真实上传，不再只传本地路径。 */
+    private suspend fun attachFile(uri: String) {
+        when (val staged = AgentFileCodec.stageAttachment(appContext, uri, "user_attach")) {
+            is AgentFileCodec.StageResult.Success -> {
+                val pending = PendingImageUi(
+                    id = "file-${UUID.randomUUID()}",
+                    uri = staged.file.reference,
+                    dataUrl = staged.previewDataUrl,
+                    mimeType = staged.file.mimeType,
+                    filename = staged.file.filename,
+                )
+                withContext(Dispatchers.Main) {
+                    val home = currentHomeState()
+                    updateCurrentConversation(home.copy(pendingImages = home.pendingImages + pending), true)
+                }
+            }
+            AgentFileCodec.StageResult.InsufficientStorage -> showToast(
+                appContext.getString(R.string.capability_import_insufficient_storage),
+            )
+            AgentFileCodec.StageResult.TooLarge -> showToast(
+                appContext.getString(
+                    R.string.attachment_file_too_large,
+                    (AgentFileCodec.MAX_FILE_BYTES / 1024 / 1024).toInt(),
+                ),
+            )
+            AgentFileCodec.StageResult.InvalidFile -> showToast(
+                appContext.getString(R.string.attachment_file_unreadable),
+            )
+        }
+    }
+
+    private suspend fun showToast(message: String) {
+        withContext(Dispatchers.Main) {
+            Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun removePendingImage(id: String) {
         val home = currentHomeState()
         updateCurrentConversation(home.copy(pendingImages = home.pendingImages.filterNot { it.id == id }), true)
@@ -112,13 +154,14 @@ internal class AgentAttachmentController(
 
     fun attachFiles(uris: List<String>) {
         if (uris.isEmpty()) return
-        resolveAndAttachFileReferences {
-            val gateway = AgentFileReferenceGateway(appContext, AndroidAgentLogger)
-            uris.map { uri ->
-                gateway.resolveDocumentUri(
-                    uri = Uri.parse(uri),
-                    expectedKind = AgentFileReferenceKind.File,
-                )
+        // 所有文件真实上传：图片走图片链路，其余整文件暂存，不再生成路径引用。
+        uris.forEach { uri ->
+            scope.launch(Dispatchers.IO) {
+                if (AgentFileCodec.isImageReference(appContext, uri)) {
+                    attachImage(uri)
+                } else {
+                    attachFile(uri)
+                }
             }
         }
     }
@@ -136,6 +179,18 @@ internal class AgentAttachmentController(
     }
 
     fun attachFilePath(path: String) {
+        val file = File(path.trim())
+        if (file.isFile) {
+            scope.launch(Dispatchers.IO) {
+                if (AgentFileCodec.isImageReference(appContext, path)) {
+                    attachImage(path)
+                } else {
+                    attachFile(path)
+                }
+            }
+            return
+        }
+        // 文件夹无法整包上传，保留路径引用；文件一律真实上传。
         resolveAndAttachFileReferences {
             listOf(AgentFileReferenceGateway(AndroidAgentLogger).resolveAbsolutePath(path))
         }
@@ -220,9 +275,20 @@ internal class AgentAttachmentController(
                         AgentImageCodec.StageResult.InvalidImage -> Unit
                     }
                 }
-                when (val resolution = resolveSharedFileUri(gateway, uri)) {
-                    is AgentFileReferenceGateway.Resolution.Success -> resolvedFileReferences += resolution.reference
-                    is AgentFileReferenceGateway.Resolution.Failure -> failures += resolution.error
+                // 分享进来的非图片文件同样整文件暂存真实上传，不再生成路径引用。
+                when (val staged = AgentFileCodec.stageAttachment(appContext, rawUri, "user_attach")) {
+                    is AgentFileCodec.StageResult.Success -> resolvedImages += PendingImageUi(
+                        id = "file-${UUID.randomUUID()}",
+                        uri = staged.file.reference,
+                        dataUrl = staged.previewDataUrl,
+                        mimeType = staged.file.mimeType,
+                        filename = staged.file.filename,
+                    )
+                    AgentFileCodec.StageResult.InsufficientStorage ->
+                        failures += AgentFileReferenceGateway.Error.InsufficientStorage
+                    AgentFileCodec.StageResult.TooLarge,
+                    AgentFileCodec.StageResult.InvalidFile ->
+                        failures += AgentFileReferenceGateway.Error.ImportFailed
                 }
             }
             withContext(Dispatchers.Main) {

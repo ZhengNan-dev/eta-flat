@@ -193,15 +193,29 @@ internal sealed interface AgentMessage {
             val parts = buildList {
                 add(AgentUserContentPart.Text(text))
                 images.forEach { image ->
-                    require(isProviderImageReference(image.reference)) {
-                        "模型图片尚未在 Agent Runtime 中物化"
+                    if (image.mimeType.startsWith("image/", ignoreCase = true)) {
+                        require(isProviderImageReference(image.reference)) {
+                            "模型图片尚未在 Agent Runtime 中物化"
+                        }
+                        add(
+                            AgentUserContentPart.Image(
+                                reference = image.reference,
+                                mimeType = image.mimeType,
+                            ),
+                        )
+                    } else {
+                        // 视频/音频/普通文件全部真实上传，不按模型分流、不抽帧、不省略。
+                        require(isProviderFileReference(image.reference)) {
+                            "模型文件尚未在 Agent Runtime 中物化"
+                        }
+                        add(
+                            AgentUserContentPart.File(
+                                reference = image.reference,
+                                mimeType = image.mimeType.ifBlank { "application/octet-stream" },
+                                filename = image.filename,
+                            ),
+                        )
                     }
-                    add(
-                        AgentUserContentPart.Image(
-                            reference = image.reference,
-                            mimeType = image.mimeType,
-                        ),
-                    )
                 }
             }
             return User(
@@ -275,6 +289,12 @@ internal sealed interface AgentMessage {
                 reference.startsWith("data:image/", ignoreCase = true) ||
                 reference.startsWith("gs://", ignoreCase = true)
 
+        fun isProviderFileReference(reference: String): Boolean =
+            reference.startsWith("https://", ignoreCase = true) ||
+                reference.startsWith("http://", ignoreCase = true) ||
+                reference.startsWith("data:", ignoreCase = true) ||
+                reference.startsWith("gs://", ignoreCase = true)
+
         fun isStructuredErrorPayload(raw: String): Boolean {
             val trimmed = raw.trim()
             if (!trimmed.startsWith("{")) return false
@@ -297,6 +317,13 @@ internal sealed interface AgentUserContentPart {
     data class Image(
         val reference: String,
         val mimeType: String = "",
+    ) : AgentUserContentPart
+
+    /** 视频/音频/普通文件整文件内容；reference 为 data URL 或远程地址。 */
+    data class File(
+        val reference: String,
+        val mimeType: String = "application/octet-stream",
+        val filename: String = "",
     ) : AgentUserContentPart
 }
 

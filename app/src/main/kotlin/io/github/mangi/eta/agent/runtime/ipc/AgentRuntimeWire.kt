@@ -175,6 +175,7 @@ internal object AgentRuntimeWire {
     private const val KEY_HEIGHT = "height"
     private const val KEY_SOURCE = "source"
     private const val KEY_PRESERVE_ORIGINAL = "preserve_original"
+    private const val KEY_FILENAME = "filename"
     private const val KEY_OK = "ok"
     private const val KEY_CONTENT = "content"
     private const val KEY_REASONING_CONTENT = "reasoning_content"
@@ -253,6 +254,7 @@ internal object AgentRuntimeWire {
         val height: Int? = null,
         val source: String = "unknown",
         val preserveOriginal: Boolean = false,
+        val filename: String = "",
     )
 
     /** 接收端在后台完成图片物化前持有文件描述符；关闭后不可再次使用。 */
@@ -327,6 +329,7 @@ internal object AgentRuntimeWire {
                 image.height?.let { putInt(KEY_HEIGHT, it) }
                 putString(KEY_SOURCE, image.source)
                 putBoolean(KEY_PRESERVE_ORIGINAL, image.preserveOriginal)
+                putString(KEY_FILENAME, image.filename)
             }
         }
         return requestBundle(request, imageBundles, payloadDirectory)
@@ -444,6 +447,7 @@ internal object AgentRuntimeWire {
                     height = image.optionalInt(KEY_HEIGHT),
                     source = image.getString(KEY_SOURCE).orEmpty(),
                     preserveOriginal = image.getBoolean(KEY_PRESERVE_ORIGINAL, false),
+                    filename = image.getString(KEY_FILENAME).orEmpty(),
                 )
             }
             return IncomingRunRequest(
@@ -530,6 +534,7 @@ internal object AgentRuntimeWire {
                         height = image.height,
                         source = image.source,
                         preserveOriginal = image.preserveOriginal,
+                        filename = image.filename,
                     )
                 },
             )

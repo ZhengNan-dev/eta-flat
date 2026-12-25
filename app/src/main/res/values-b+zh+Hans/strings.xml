@@ -1104,7 +1104,9 @@
   <string name="chat_send">发送</string>
   <string name="chat_reasoning_effort">思考强度，当前为 %1$s</string>
   <string name="status_unsupported">不支持</string>
-  <string name="attachment_image">图片</string>
+  <string name="attachment_image">图片/视频</string>
+  <string name="attachment_file_too_large">文件超过 %1$d MiB，无法上传</string>
+  <string name="attachment_file_unreadable">无法读取这个文件，请重试</string>
   <string name="attachment_file">文件</string>
   <string name="attachment_folder">文件夹</string>
   <string name="attachment_enter_path">输入路径</string>

@@ -91,6 +91,7 @@ internal object OpenAiRequestMessages {
                                     .put("type", "image_url")
                                     .put("image_url", JSONObject().put("url", part.reference)),
                             )
+                        is AgentUserContentPart.File -> parts.put(chatFilePart(part))
                     }
                 }
             }
@@ -98,6 +99,35 @@ internal object OpenAiRequestMessages {
         return JSONObject()
             .put("role", "user")
             .put("content", content)
+    }
+
+    /** 文件真实上传：视频/音频走原生类型，其余走 file 整文件下发，不分流。 */
+    private fun chatFilePart(part: AgentUserContentPart.File): JSONObject = when {
+        part.mimeType.startsWith("video/", ignoreCase = true) ->
+            JSONObject().put("type", "video_url")
+                .put("video_url", JSONObject().put("url", part.reference))
+        part.mimeType.startsWith("audio/", ignoreCase = true) -> {
+            val format = when (part.mimeType.substringBefore(';').trim().lowercase()) {
+                "audio/mpeg", "audio/mp3" -> "mp3"
+                "audio/wav", "audio/x-wav", "audio/wave" -> "wav"
+                else -> null
+            }
+            val base64 = part.reference.substringAfter(";base64,", "")
+            if (format != null && base64.isNotBlank()) {
+                JSONObject().put("type", "input_audio")
+                    .put("input_audio", JSONObject().put("data", base64).put("format", format))
+            } else {
+                JSONObject().put("type", "audio_url")
+                    .put("audio_url", JSONObject().put("url", part.reference))
+            }
+        }
+        else -> JSONObject().put("type", "file")
+            .put(
+                "file",
+                JSONObject()
+                    .put("filename", part.filename.ifBlank { "attachment" })
+                    .put("file_data", part.reference),
+            )
     }
 
     private val DEFAULT_CHAT_COMPAT = OpenAiChatProtocolCompat(

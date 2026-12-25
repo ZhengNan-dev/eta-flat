@@ -516,6 +516,8 @@ internal object AgentModelClient {
         val source: String = "unknown",
         /** 截图已具有可上传编码，跨进程物化时保留字节，不走附件转码。 */
         val preserveOriginal: Boolean = false,
+        /** 文件附件原文件名；图片为空。真实上传时随 input_file/document 一并下发。 */
+        val filename: String = "",
     )
 
     sealed interface ModelResponse {

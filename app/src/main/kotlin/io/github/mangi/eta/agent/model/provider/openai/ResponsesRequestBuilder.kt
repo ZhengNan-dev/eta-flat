@@ -178,9 +178,25 @@ internal object ResponsesRequestBuilder {
                         if (part.reference.isNotBlank()) {
                             content.put(JSONObject().put("type", "input_image").put("image_url", part.reference))
                         }
+                    is AgentUserContentPart.File ->
+                        if (part.reference.isNotBlank()) {
+                            content.put(responsesFilePart(part))
+                        }
                 }
             }
         }
+    }
+
+    /** 文件真实上传：视频/音频走原生类型，其余走 input_file 整文件下发，不分流。 */
+    private fun responsesFilePart(part: AgentUserContentPart.File): JSONObject = when {
+        part.mimeType.startsWith("video/", ignoreCase = true) ->
+            JSONObject().put("type", "input_video").put("video_url", part.reference)
+        part.mimeType.startsWith("audio/", ignoreCase = true) ->
+            JSONObject().put("type", "input_audio").put("audio_url", part.reference)
+        else -> JSONObject()
+            .put("type", "input_file")
+            .put("filename", part.filename.ifBlank { "attachment" })
+            .put("file_data", part.reference)
     }
 
     private fun convertToolResultOutput(message: AgentMessage.ToolResult): Any {

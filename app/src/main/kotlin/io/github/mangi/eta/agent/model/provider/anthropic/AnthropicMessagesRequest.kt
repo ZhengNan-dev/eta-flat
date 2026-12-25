@@ -313,6 +313,10 @@ internal object AnthropicMessagesRequest {
                         convertImageReference(part.reference)?.let {
                             add(PendingBlock(it, isTransient = isTransient))
                         }
+                    is AgentUserContentPart.File ->
+                        convertFileReference(part)?.let {
+                            add(PendingBlock(it, isTransient = isTransient))
+                        }
                 }
             }
         }
@@ -412,6 +416,25 @@ internal object AnthropicMessagesRequest {
                     .put("media_type", parsed.mimeType)
                     .put("data", parsed.base64Data),
             )
+    }
+
+    /** 文件真实上传：整文件以 document 下发，不省略、不分流；协议不支持的类型由服务端如实报错。 */
+    private fun convertFileReference(part: AgentUserContentPart.File): JSONObject? {
+        val parsed = DataUrlImage.parseBase64(part.reference)
+        val source = if (parsed != null) {
+            JSONObject()
+                .put("type", "base64")
+                .put("media_type", parsed.mimeType)
+                .put("data", parsed.base64Data)
+        } else if (part.reference.startsWith("https://") || part.reference.startsWith("http://")) {
+            JSONObject().put("type", "url").put("url", part.reference)
+        } else {
+            return null
+        }
+        return JSONObject()
+            .put("type", "document")
+            .put("source", source)
+            .put("title", part.filename.ifBlank { "attachment" })
     }
 
     private fun parseJsonObject(raw: String): JSONObject =
