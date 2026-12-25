@@ -715,6 +715,7 @@ internal fun AgentChatInputBar(
     input: String,
     isCompacting: Boolean,
     contextUsage: AgentContextUsageUi,
+    currentProviderId: String? = null,
     showContextUsage: Boolean,
     isStreaming: Boolean,
     reasoningEffort: ReasoningEffort,
@@ -1419,6 +1420,8 @@ internal fun AgentChatInputBar(
                             if (showContextUsage && contextUsage.contextTokens != null) {
                                 AgentContextUsageButton(
                                     usage = contextUsage,
+                                    currentProviderId = currentProviderId,
+                                    inputContainerTopPx = inputContainerTopPx,
                                     onCompact = onCompactContext,
                                     canCompact = canCompactContext && !isStreaming,
                                     onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
@@ -1693,6 +1696,7 @@ internal fun AgentChatInputBar(
                         if (showContextUsage && contextUsage.contextTokens != null) {
                             AgentContextUsageButton(
                                 usage = contextUsage,
+                                currentProviderId = currentProviderId,
                                 inputContainerTopPx = inputContainerTopPx,
                                 onCompact = onCompactContext,
                                 canCompact = canCompactContext && !isStreaming,

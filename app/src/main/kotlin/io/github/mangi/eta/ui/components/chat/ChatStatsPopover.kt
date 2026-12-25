@@ -160,7 +160,7 @@ internal fun TurnStatsPill(
                 value = formatTurnsAndSteps(turns = 1, steps = steps),
             )
             StatsSectionDivider()
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (llmMs > 0L) {
                     StatsDetailRow(
                         label = stringResource(R.string.stats_llm_time),
@@ -215,7 +215,7 @@ internal fun TurnStatsPill(
                     backdrop = overlayBackdrop,
                     sizing = GlassPopupSizing(minWidth = 256.dp, maxWidth = 328.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     anchorContent = { pillContent() },
                     content = statsBody,
                 )
@@ -270,7 +270,7 @@ internal fun ContextUsageStatsPopoverPopup(
                 value = if (stats.hasTokenUsage) "${formatExactTokenCount(stats.totalTokens)} tok" else null,
             )
             StatsSectionDivider()
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (usage.contextTokens != null && usage.contextWindow != null && usage.contextWindow > 0) {
                     StatsDetailRow(
                         label = stringResource(R.string.ui_contextual_usage_d12810),
@@ -383,7 +383,7 @@ internal fun ContextUsageStatsPopoverPopup(
             }
 
             if (codexQuotaState != null) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 val quotaPlan = (codexQuotaState as? CodexQuotaState.Loaded)
                     ?.snapshot?.planType
                     ?.takeIf { it.isNotBlank() }
@@ -394,7 +394,7 @@ internal fun ContextUsageStatsPopoverPopup(
                     value = quotaPlan,
                 )
                 StatsSectionDivider()
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     when (codexQuotaState) {
                         CodexQuotaState.Loading -> StatsDetailRow(
                             label = stringResource(R.string.stats_codex_quota_loading),
@@ -444,14 +444,14 @@ internal fun ContextUsageStatsPopoverPopup(
             }
 
             if (stats.hasPerformanceStats) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 StatsSectionHeader(
                     icon = ChatActionIcons.Gauge,
                     title = stringResource(R.string.stats_session_title),
                     value = formatTurnsAndSteps(turns = stats.turns, steps = stats.steps),
                 )
                 StatsSectionDivider()
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (stats.llmMs > 0L) {
                         StatsDetailRow(
                             label = stringResource(R.string.stats_llm_time),
@@ -480,7 +480,7 @@ internal fun ContextUsageStatsPopoverPopup(
             }
 
             if (canCompact) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 val compactLabel = stringResource(R.string.context_compact_action)
                 TextButton(
                     text = compactLabel,
@@ -528,7 +528,7 @@ internal fun ContextUsageStatsPopoverPopup(
                     maxHeight = maxHeight,
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 onMeasured = onMeasured,
                 anchorContent = anchorContent,
                 content = body,
@@ -554,7 +554,7 @@ internal fun ChatStatsPopoverPopup(
     ) {
         val cardModifier = Modifier
             .widthIn(min = 276.dp, max = 324.dp)
-            .heightIn(max = 680.dp)
+            .heightIn(max = 760.dp)
             .dropShadow(
                 shape = RoundedCornerShape(18.dp),
                 shadow = Shadow(radius = 16.dp, color = Color.Black, alpha = 0.12f),
@@ -572,7 +572,7 @@ internal fun ChatStatsPopoverPopup(
         Column(
             modifier = cardModifier
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             content = content,
         )
     }
@@ -635,7 +635,7 @@ private fun StatsSectionDivider() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 5.dp, bottom = 6.dp)
+            .padding(top = 4.dp, bottom = 5.dp)
             .height(0.5.dp)
             .background(MiuixTheme.colorScheme.dividerLine),
     )

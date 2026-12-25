@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 @Composable
 internal fun AgentContextUsageButton(
     usage: AgentContextUsageUi,
+    currentProviderId: String? = null,
     inputContainerTopPx: Float = 0f,
     onCompact: () -> Unit = {},
     canCompact: Boolean = false,
@@ -73,13 +74,16 @@ internal fun AgentContextUsageButton(
         summary.replace('\n', ' '),
     )
     var showPopover by remember { mutableStateOf(false) }
-    // 选用 Codex（ChatGPT 登录）时，打开弹窗才拉取订阅额度；其他提供商不显示、不请求。
+    // 当前会话选用 Codex（ChatGPT 登录）时，打开弹窗才拉取订阅额度；其他提供商不显示、不请求。
+    // 必须按会话绑定的有效提供商判定：打开旧 Codex 会话时全局默认可能已切到其他提供商，
+    // 按全局选中判定会让额度区消失。未传有效提供商时回落全局选中。
     val selectedProviderId by RuntimeConfigRepository.selectedProviderIdFlow()
         .collectAsStateWithLifecycle(initialValue = null)
     val providers by ProviderRepository.providersFlow()
         .collectAsStateWithLifecycle(initialValue = emptyList())
+    val effectiveProviderId = currentProviderId ?: selectedProviderId
     val codexProviderId = providers
-        .firstOrNull { it.id == selectedProviderId && it.authMode == ProviderAuthModes.OPENAI_CHATGPT }
+        .firstOrNull { it.id == effectiveProviderId && it.authMode == ProviderAuthModes.OPENAI_CHATGPT }
         ?.id
     var codexQuotaState by remember(codexProviderId) {
         mutableStateOf<CodexQuotaState?>(null)
