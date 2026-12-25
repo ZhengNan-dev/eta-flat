@@ -10,8 +10,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,12 +42,9 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -72,6 +67,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -94,6 +90,7 @@ import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
+import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -121,6 +118,7 @@ import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.label
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
 
 internal val ChatInputPopupMargin = 8.dp
 internal val ChatInputActionSize = 40.dp
@@ -433,37 +431,27 @@ internal fun AgentAttachmentPickerButton(
                             )
                         }
                     }
-                    val sectionPrefix = stringResource(R.string.tool_profile_section_title)
-                    val profileOptions = listOf(
-                        Triple(AgentToolProfile.ALL, stringResource(R.string.tool_profile_all_label), Icons.Rounded.AutoAwesome),
-                        Triple(AgentToolProfile.FOCUS_DEV, stringResource(R.string.tool_profile_focus_dev_label), Icons.Rounded.Terminal),
-                        Triple(AgentToolProfile.PURE_CHAT, stringResource(R.string.tool_profile_pure_chat_label), Icons.Rounded.ChatBubbleOutline),
-                    )
-                    if (!isFlatShell) profileOptions.forEach { (profile, label, icon) ->
-                        GlassPopupItem(
-                            text = "$sectionPrefix · $label",
-                            icon = icon,
-                            selected = toolProfile == profile,
-                            onClick = {
-                                showPopup = false
-                                onToolProfileSelected(profile)
-                            },
-                        )
-                    }
-                    if (!isFlatShell && toolProfile != AgentToolProfile.PURE_CHAT) {
-                        val orchestratorLabel = stringResource(R.string.orchestrator_mode_label)
-                        listOf(
-                            OrchestratorMode.OFF to stringResource(R.string.orchestrator_mode_off),
-                            OrchestratorMode.AUTO to stringResource(R.string.orchestrator_mode_auto),
-                            OrchestratorMode.ON to stringResource(R.string.orchestrator_mode_on),
-                        ).forEach { (mode, label) ->
-                            GlassPopupItem(
-                                text = "$orchestratorLabel · $label",
-                                icon = Icons.Rounded.AccountTree,
-                                selected = orchestratorMode == mode,
-                                onClick = {
-                                    showPopup = false
-                                    onOrchestratorModeChange(mode)
+                    if (!isFlatShell) {
+                        val palette = rememberFlatChatPalette()
+                        Column(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            ToolProfileSegmentedSection(
+                                selected = toolProfile,
+                                palette = palette,
+                                onSelect = { profile ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToolProfileSelected(profile)
+                                },
+                            )
+                            OrchestratorModeSection(
+                                mode = orchestratorMode,
+                                enabled = toolProfile != AgentToolProfile.PURE_CHAT,
+                                palette = palette,
+                                onSelect = { next ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOrchestratorModeChange(next)
                                 },
                             )
                         }
@@ -531,6 +519,63 @@ internal fun AgentAttachmentPickerButton(
     }
 }
 
+/**
+ * 三档进度条：与思考强度同款 Miuix Slider，拖动按档位吸附、跨档即时生效，
+ * 下方刻度标签高亮当前档且可点选。enabled=false 时忽略拖动与点选（纯聊下编排）。
+ */
+@Composable
+private fun ThreeStopModeSlider(
+    labels: List<String>,
+    selectedIndex: Int,
+    enabled: Boolean,
+    palette: FlatChatPalette,
+    onSelectIndex: (Int) -> Unit,
+) {
+    var sliderValue by remember(selectedIndex) { mutableFloatStateOf(selectedIndex.toFloat()) }
+    val contentAlpha = if (enabled) 1f else 0.45f
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Slider(
+            value = sliderValue,
+            onValueChange = { raw ->
+                if (enabled) {
+                    val snapped = raw.roundToInt().coerceIn(0, labels.lastIndex)
+                    if (snapped.toFloat() != sliderValue) {
+                        sliderValue = snapped.toFloat()
+                        if (snapped != selectedIndex) onSelectIndex(snapped)
+                    }
+                }
+            },
+            valueRange = 0f..labels.lastIndex.toFloat(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = contentAlpha },
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            labels.forEachIndexed { index, label ->
+                val isSelected = index == sliderValue.roundToInt()
+                Text(
+                    text = label,
+                    style = MiuixTheme.textStyles.footnote1.copy(
+                        fontSize = 13.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    ),
+                    color = (if (isSelected) MiuixTheme.colorScheme.primary else palette.textSecondary)
+                        .copy(alpha = contentAlpha),
+                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = enabled, role = Role.RadioButton) {
+                            if (index != selectedIndex) onSelectIndex(index)
+                        }
+                        .padding(vertical = 2.dp),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ToolProfileSegmentedSection(
     selected: AgentToolProfile,
@@ -547,9 +592,6 @@ private fun ToolProfileSegmentedSection(
         AgentToolProfile.FOCUS_DEV to stringResource(R.string.tool_profile_focus_dev_short),
         AgentToolProfile.PURE_CHAT to stringResource(R.string.tool_profile_pure_chat_short),
     )
-    val trackShape = RoundedCornerShape(16.dp)
-    val pillShape = RoundedCornerShape(13.dp)
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -578,45 +620,13 @@ private fun ToolProfileSegmentedSection(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(trackShape)
-                .background(palette.surfaceMuted.copy(alpha = 0.72f), trackShape)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            segments.forEach { (profile, label) ->
-                val isSelected = selected == profile
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(pillShape)
-                        .then(
-                            if (isSelected) {
-                                Modifier
-                                    .background(palette.surfaceElevated, pillShape)
-                                    .border(0.5.dp, palette.borderSubtle, pillShape)
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .clickable(role = Role.RadioButton) { onSelect(profile) }
-                        .padding(vertical = 9.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = MiuixTheme.textStyles.footnote1.copy(
-                            fontSize = 14.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        ),
-                        color = if (isSelected) palette.textPrimary else palette.textSecondary,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
+        ThreeStopModeSlider(
+            labels = segments.map { it.second },
+            selectedIndex = segments.indexOfFirst { it.first == selected }.coerceAtLeast(0),
+            enabled = true,
+            palette = palette,
+            onSelectIndex = { index -> onSelect(segments[index].first) },
+        )
     }
 }
 
@@ -640,8 +650,6 @@ private fun OrchestratorModeSection(
         OrchestratorMode.AUTO to stringResource(R.string.orchestrator_mode_auto),
         OrchestratorMode.ON to stringResource(R.string.orchestrator_mode_on),
     )
-    val trackShape = RoundedCornerShape(16.dp)
-    val pillShape = RoundedCornerShape(13.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -678,46 +686,13 @@ private fun OrchestratorModeSection(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(trackShape)
-                .background(palette.surfaceMuted.copy(alpha = 0.72f), trackShape)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            segments.forEach { (segmentMode, label) ->
-                val isSelected = mode == segmentMode
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(pillShape)
-                        .then(
-                            if (isSelected) {
-                                Modifier
-                                    .background(palette.surfaceElevated, pillShape)
-                                    .border(0.5.dp, palette.borderSubtle, pillShape)
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(segmentMode) }
-                        .padding(vertical = 9.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = MiuixTheme.textStyles.footnote1.copy(
-                            fontSize = 14.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        ),
-                        color = (if (isSelected) palette.textPrimary else palette.textSecondary)
-                            .copy(alpha = contentAlpha),
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
+        ThreeStopModeSlider(
+            labels = segments.map { it.second },
+            selectedIndex = segments.indexOfFirst { it.first == mode }.coerceAtLeast(0),
+            enabled = enabled,
+            palette = palette,
+            onSelectIndex = { index -> onSelect(segments[index].first) },
+        )
     }
 }
 
