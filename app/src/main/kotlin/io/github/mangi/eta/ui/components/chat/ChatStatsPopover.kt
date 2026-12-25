@@ -513,35 +513,22 @@ internal fun ContextUsageStatsPopoverPopup(
             }
         }
     }
-    val overlayBackdrop = currentGlassOverlayBackdrop()
-    if (anchor != null && anchorContent != null && overlayBackdrop != null) {
-        TopLayer {
-            GlassTransformPopup(
-                show = show,
-                onDismissRequest = onDismissRequest,
-                anchor = anchor,
-                backdrop = overlayBackdrop,
-                gap = gap,
-                sizing = GlassPopupSizing(
-                    minWidth = 276.dp,
-                    maxWidth = 324.dp,
-                    maxHeight = maxHeight,
-                ),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                onMeasured = onMeasured,
-                anchorContent = anchorContent,
-                content = body,
-            )
-        }
-    } else if (show) {
-        ChatStatsPopoverPopup(onDismissRequest = onDismissRequest, content = body)
+    // 高统计卡不走 GlassTransformPopup 变形弹窗：传入输入容器坐标后面板不显示（点击有反馈、
+    // 圆环变实心但卡片画不出来）。改走普通 Popup 锚定按钮上方，限高可滚动，保证能打开；
+    // anchor/anchorContent/gap/onMeasured 保留参数兼容调用方，此处不再使用。
+    if (show) {
+        ChatStatsPopoverPopup(
+            onDismissRequest = onDismissRequest,
+            maxHeight = maxHeight,
+            content = body,
+        )
     }
 }
 
 @Composable
 internal fun ChatStatsPopoverPopup(
     onDismissRequest: () -> Unit,
+    maxHeight: Dp = 760.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -554,13 +541,13 @@ internal fun ChatStatsPopoverPopup(
     ) {
         val cardModifier = Modifier
             .widthIn(min = 276.dp, max = 324.dp)
-            .heightIn(max = 760.dp)
+            .heightIn(max = maxHeight)
             .dropShadow(
                 shape = RoundedCornerShape(18.dp),
                 shadow = Shadow(radius = 16.dp, color = Color.Black, alpha = 0.12f),
             )
             .squircleSurface(
-                color = MiuixTheme.colorScheme.surfaceContainer,
+                color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
                 cornerRadius = 18.dp,
             )
             .squircleBorder(

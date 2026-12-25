@@ -128,7 +128,7 @@ internal fun AgentContextUsageButton(
 
     Box(modifier = modifier) {
         IconButton(
-            onClick = { showPopover = !showPopover },
+            onClick = { showPopover = true },
             minWidth = 34.dp,
             minHeight = 34.dp,
             modifier = Modifier
