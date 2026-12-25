@@ -394,7 +394,7 @@ internal object RuntimeConfigRepository {
             modelDisplayName = model.displayName.trim(),
             contextWindow = model.effectiveContextWindow,
             maxOutputTokens = model.effectiveMaxOutputTokens,
-            supportsImageInput = !model.isKnownTextOnly,
+            supportsImageInput = model.imageSupportOverride ?: !model.isKnownTextOnly,
             supportsVideoInput = model.videoSupportOverride,
             supportsTemperature = model.supportsTemperature,
             reasoningReplayField = model.normalizedReasoningField,

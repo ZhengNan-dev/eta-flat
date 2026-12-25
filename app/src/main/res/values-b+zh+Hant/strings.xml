@@ -1964,6 +1964,14 @@
   <string name="voice_i18n_system_tts_unavailable">目前手機未偵測到可用的系統語音播報引擎，請在系統文字轉語音設定中啟用或安裝語音引擎</string>
   <string name="voice_i18n_system_tts_failed">系統語音播報失敗，請檢查系統語音引擎</string>
   <string name="voice_i18n_system_tts_failed_code">系統語音播報失敗（錯誤碼 %1$d）</string>
+    <string name="provider_image_section">圖片</string>
+    <string name="provider_image_testing">正在測試圖片支援…</string>
+    <string name="provider_image_supported">支援看圖片 · 點按重測</string>
+    <string name="provider_image_unsupported">不支援看圖片 · 傳送時不下發圖片，點按重測</string>
+    <string name="provider_image_untested">測試圖片支援</string>
+    <string name="provider_image_summary">傳一張極小測試圖片，確認這個模型能不能看圖片</string>
+    <string name="provider_image_footnote">不支援的模型傳送時不下發圖片，避免報錯。測試後記得儲存生效。</string>
+    <string name="provider_image_probe_failed">無法判定圖片支援（網路或鑑權問題）</string>
     <string name="provider_video_section">影片</string>
     <string name="provider_video_testing">正在測試影片支援…</string>
     <string name="provider_video_supported">支援直接看影片 · 點按重測</string>
