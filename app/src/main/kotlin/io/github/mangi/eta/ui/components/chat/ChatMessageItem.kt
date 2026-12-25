@@ -642,20 +642,17 @@ private fun UserMessageBubble(
             )
         }
         if (visiblePrompt.request.isNotBlank()) {
-            MessageSelectableText(
-                fallbackContent = visiblePrompt.request,
-                onQuoteText = if (assistantOverlay) null else onQuoteText,
-                onOpenMenu = if (assistantOverlay) null else onOpenMenu,
-            ) {
-                Text(
-                    text = visiblePrompt.request,
-                    style = MiuixTheme.textStyles.body1.copy(
-                        lineHeight = 23.sp,
-                        lineHeightStyle = EditorialLineHeightStyle,
-                    ),
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-            }
+            // 不在气泡内直接包裹 SelectionContainer，避免长按同时触发
+            // 自定义操作面板与系统文本选择工具栏（原版 Eta 2a410cc 修复）。
+            // 选择文本改走操作面板的「选择文本」底表。
+            Text(
+                text = visiblePrompt.request,
+                style = MiuixTheme.textStyles.body1.copy(
+                    lineHeight = 23.sp,
+                    lineHeightStyle = EditorialLineHeightStyle,
+                ),
+                color = MiuixTheme.colorScheme.onSurface,
+            )
         }
         if (bubbleFooterText.isNotEmpty()) {
             Text(

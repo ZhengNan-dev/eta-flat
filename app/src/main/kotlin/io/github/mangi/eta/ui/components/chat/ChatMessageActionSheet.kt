@@ -18,15 +18,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,6 +92,7 @@ internal fun ChatMessageActionSheet(
 ) {
     val activeTarget = target
     val show = activeTarget != null
+    var selectText by remember { mutableStateOf<String?>(null) }
     GlassBottomSheet(
         show = show,
         backdrop = currentGlassOverlayBackdrop(),
@@ -106,7 +112,53 @@ internal fun ChatMessageActionSheet(
                 onBranchMessage = onBranchMessage,
                 onDeleteMessage = onDeleteMessage,
                 onRunPluginAction = onRunPluginAction,
+                onSelectText = { text ->
+                    onDismiss()
+                    selectText = text
+                },
             )
+        }
+    }
+    SelectMessageTextSheet(
+        text = selectText,
+        onDismiss = { selectText = null },
+    )
+}
+
+@Composable
+private fun SelectMessageTextSheet(
+    text: String?,
+    onDismiss: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val maxSheetHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.72f
+    GlassBottomSheet(
+        show = text != null,
+        backdrop = currentGlassOverlayBackdrop(),
+        progressiveBlur = LocalAppearanceSettings.current.progressiveBlurEnabled,
+        title = stringResource(R.string.chat_select_text),
+        onDismissRequest = onDismiss,
+    ) { innerPadding ->
+        if (text != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxSheetHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(innerPadding)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 8.dp)
+                    .padding(top = 4.dp, bottom = 24.dp),
+            ) {
+                SelectionContainer {
+                    Text(
+                        text = text,
+                        style = MiuixTheme.textStyles.body1.copy(lineHeight = 25.sp),
+                        color = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
         }
     }
 }
@@ -123,6 +175,7 @@ private fun ChatMessageActionSheetContent(
     onBranchMessage: (String) -> Unit,
     onDeleteMessage: (String) -> Unit,
     onRunPluginAction: (entry: PluginMessageActionEntry, messageId: String, role: String, content: String) -> Unit,
+    onSelectText: (String) -> Unit,
 ) {
     val context = LocalContext.current
     @Suppress("DEPRECATION")
@@ -188,6 +241,13 @@ private fun ChatMessageActionSheetContent(
                         },
                     )
                     needsDivider = true
+                    SheetGroupDivider(palette)
+                    SheetActionRow(
+                        icon = Icons.Rounded.Description,
+                        label = stringResource(R.string.chat_select_text),
+                        palette = palette,
+                        onClick = { onSelectText(rawText) },
+                    )
                     SheetGroupDivider(palette)
                     SheetActionRow(
                         icon = Icons.Rounded.FormatQuote,
