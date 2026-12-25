@@ -45,7 +45,6 @@ import io.github.mangi.eta.ui.markdown.isCustomAppSchemeUrl
 import io.github.mangi.eta.ui.markdown.safeLinkUrl
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 

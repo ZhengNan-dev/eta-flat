@@ -5,7 +5,6 @@ import io.github.mangi.eta.agent.runtime.AgentRuntimeRunExecutor
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import io.github.mangi.eta.agent.tool.RootRequirement
 import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

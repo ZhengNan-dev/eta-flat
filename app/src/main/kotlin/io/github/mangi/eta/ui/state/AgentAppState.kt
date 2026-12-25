@@ -74,7 +74,6 @@ import io.github.mangi.eta.ui.components.chat.prependQuotedMessage
 import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.model.QuotedMessageUi
 import io.github.mangi.eta.ui.model.SystemNoticeCode
-import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
 import java.io.InputStream
 import java.io.OutputStream
@@ -3374,11 +3373,6 @@ internal class AgentAppState(
     }
 
     private fun conversationIdForRun(runId: String): String? = runStore.conversationId(runId)
-
-    private fun conversationStateForRun(runId: String): AgentChatHomeUiState {
-        val conversationId = conversationIdForRun(runId) ?: return emptyChatState(defaultReasoningEffort())
-        return conversationsById[conversationId] ?: emptyChatState(defaultReasoningEffort())
-    }
 
     private fun refreshConversationSummaries() {
         val projectNames = projects.associate { it.id to it.name }

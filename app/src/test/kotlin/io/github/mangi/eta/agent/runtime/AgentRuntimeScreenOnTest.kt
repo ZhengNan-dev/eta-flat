@@ -2,11 +2,9 @@ package io.github.mangi.eta.agent.runtime
 
 import android.app.Application
 import android.os.Looper
-import androidx.compose.runtime.MutableState
 import androidx.compose.ui.platform.ComposeView
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.overlay.AgentOverlayPhase
-import io.github.mangi.eta.agent.overlay.AgentOverlayState
 import io.github.mangi.eta.agent.overlay.AgentOverlayStatus
 import io.github.mangi.eta.config.Prefs
 import org.junit.Assert.assertEquals
@@ -361,12 +359,6 @@ class AgentRuntimeScreenOnTest {
         AgentRuntimeService::class.java.getDeclaredMethod(name, String::class.java).apply {
             isAccessible = true
         }.invoke(this, runId)
-    }
-
-    private fun AgentRuntimeService.setField(name: String, value: Any) {
-        AgentRuntimeService::class.java.getDeclaredField(name).apply {
-            isAccessible = true
-        }.set(this, value)
     }
 
     private fun AgentRuntimeService.invoke(name: String) {

@@ -484,5 +484,4 @@ private val StageMattePadding = 10.dp
 private val StageCanvasCorner = 18.dp
 internal val StageCanvasHeight = 336.dp
 internal val StageCapsuleWidth = 296.dp
-internal val MicroLensCapsuleWidth = 264.dp
 internal val DefaultCapsuleWidth = 248.dp

@@ -77,8 +77,6 @@
   <string name="provider_i18n_drag_handle">Drag to reorder</string>
   <string name="provider_i18n_enabled_count">Enabled (%1$d)</string>
   <string name="provider_i18n_disabled_count">Disabled (%1$d)</string>
-  <string name="provider_i18n_add_gemini">Add Gemini</string>
-  <string name="provider_i18n_add_gemini_summary">Supports Google AI Studio and Vertex AI</string>
   <string name="provider_i18n_codex_login">Codex sign-in</string>
   <string name="provider_i18n_codex_login_summary">Sign in with ChatGPT, then sync and use Codex models</string>
   <string name="provider_i18n_add_custom">Add custom provider</string>
@@ -151,12 +149,8 @@
   <string name="provider_i18n_max_output_tokens_label">Max output tokens (optional)</string>
   <string name="provider_i18n_max_output_tokens_invalid">Max output tokens must be a positive integer</string>
   <string name="provider_i18n_max_output_tokens_fallback">Leave blank to follow catalog default (%1$s tokens)</string>
-  <string name="provider_i18n_gemini_platform">Platform</string>
-  <string name="provider_i18n_gemini_vertex_summary">Standard Vertex AI endpoint (Gemini 4)</string>
-  <string name="provider_i18n_gemini_ai_studio_summary">Native Interactions API (AI Studio API Key)</string>
   <string name="provider_i18n_auth_method">Authentication</string>
   <string name="provider_i18n_auth_account_login">Account sign-in</string>
-  <string name="provider_i18n_vertex_project_placeholder">Google Cloud project required for official endpoint</string>
   <string name="provider_i18n_login_interrupted">Sign-in was interrupted. Please try again</string>
   <plurals name="provider_i18n_login_synced_models">
     <item quantity="one">Signed in, synced %d remote model</item>
@@ -310,8 +304,6 @@
   <string name="ui_misc_perm_action_authorize">Grant</string>
   <string name="ui_misc_perm_dnd_title">Do Not Disturb access</string>
   <string name="ui_misc_perm_dnd_summary">Allows switching between silent, vibrate, and ring modes without Root.</string>
-  <string name="ui_misc_not_enabled">Off</string>
-  <string name="ui_misc_enabled_with_value">On · %1$s</string>
   <string name="ui_misc_saving">Saving…</string>
   <string name="ui_misc_image_saved_gallery">Saved to gallery Pictures/Eta</string>
   <string name="ui_misc_save_failed_retry">Save failed. Please try again</string>

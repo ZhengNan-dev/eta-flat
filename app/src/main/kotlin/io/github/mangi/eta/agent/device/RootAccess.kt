@@ -32,7 +32,6 @@ internal object RootAccess {
     private const val PREFERENCES = "eta_root_access"
     private const val AUTOMATIC_REQUEST_ATTEMPTED = "automatic_request_attempted"
     private const val LAST_GRANTED = "last_granted"
-    private const val RETRY_COOLDOWN_MS = 5_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutableState = MutableStateFlow(RootAccessState())
     val state: StateFlow<RootAccessState> = mutableState.asStateFlow()

@@ -30,8 +30,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import io.github.mangi.eta.agent.runtime.AgentRuntimeSession
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
-import io.github.mangi.eta.agent.runtime.archive.recoveryProjection
-import io.github.mangi.eta.agent.runtime.archive.replayProjection
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34, 36])
