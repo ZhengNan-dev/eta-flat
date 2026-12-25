@@ -44,13 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import io.github.mangi.eta.BuildConfig
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
-import io.github.mangi.eta.data.update.AppLatestRelease
-import io.github.mangi.eta.data.update.AppUpdateManager
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.device.DeviceLocationProvider
 import io.github.mangi.eta.agent.device.RootAccess
@@ -70,7 +66,6 @@ import io.github.mangi.eta.ui.screens.settings.TokenUsageScreen
 import io.github.mangi.eta.ui.screens.settings.AppearanceSettingsScreen
 import io.github.mangi.eta.ui.IncomingShareRequest
 import io.github.mangi.eta.ui.screens.settings.SettingsScreen
-import io.github.mangi.eta.ui.components.AppUpdateDialog
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
@@ -134,7 +129,6 @@ import io.github.mangi.eta.ui.screens.voice.SpeechSettingsScreen
 import io.github.mangi.eta.ui.screens.voice.SpeechSynthesisScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -243,34 +237,6 @@ fun AgentAppRoot(
     }
     LaunchedEffect(Unit) {
         unreadCrash = withContext(Dispatchers.IO) { CrashReportStore.peekUnreadCrash(context) }
-    }
-    LaunchedEffect(context) {
-        AppUpdateManager.init(context)
-        delay(2_500L)
-        AppUpdateManager.checkSilentlyIfDue(
-            currentVersionName = BuildConfig.VERSION_NAME,
-            currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
-        )
-    }
-    val updateBadgeState by AppUpdateManager.stateFlow.collectAsStateWithLifecycle()
-    var startupUpdateRelease by remember { mutableStateOf<AppLatestRelease?>(null) }
-    var retainedStartupUpdate by remember { mutableStateOf<AppLatestRelease?>(null) }
-    if (startupUpdateRelease != null) retainedStartupUpdate = startupUpdateRelease
-    LaunchedEffect(
-        updateBadgeState.showStartupDialog,
-        updateBadgeState.availableRelease,
-        unreadCrash,
-        retainedCrash,
-    ) {
-        val pending = updateBadgeState.availableRelease
-        if (updateBadgeState.showStartupDialog &&
-            pending != null &&
-            unreadCrash == null &&
-            retainedCrash == null
-        ) {
-            startupUpdateRelease = pending
-            AppUpdateManager.markStartupDialogShown(pending)
-        }
     }
     val conversationExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/markdown"),
@@ -531,7 +497,7 @@ fun AgentAppRoot(
             onHomeReasoningEffortChange = agentState::updateReasoningEffort,
             isHomeStreaming = isHome && agentState.homeState.isStreaming,
             hasPermissionAttention = isHome && hasPermissionAttention,
-            hasUpdateAttention = isHome && updateBadgeState.showBadge,
+            hasUpdateAttention = false,
             onHomeModelSelected = agentState::selectModel,
             onOpenCharacter = {
                 agentState.homeState.roleplay?.let { pushRoute(AppRoute.CharacterDetail(it.characterId)) }
@@ -1499,34 +1465,6 @@ fun AgentAppRoot(
             )
         }
     }
-
-    val activeStartupUpdate = startupUpdateRelease ?: retainedStartupUpdate
-    AppUpdateDialog(
-        show = startupUpdateRelease != null,
-        release = activeStartupUpdate,
-        currentVersionName = BuildConfig.VERSION_NAME,
-        isStartupPrompt = true,
-        backdrop = sceneBackdrop,
-        onDismiss = { startupUpdateRelease = null },
-        onDismissFinished = { if (startupUpdateRelease == null) retainedStartupUpdate = null },
-        onIgnoreVersion = AppUpdateManager::dismissUpdate,
-        onOpenUrl = { url ->
-            runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            }.onFailure {
-                Toast.makeText(
-                    context.applicationContext,
-                    resources.getString(R.string.about_open_url_failed),
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-        },
-        onCopyPasscode = { label, code, toastMsg ->
-            context.getSystemService(ClipboardManager::class.java)
-                ?.setPrimaryClip(ClipData.newPlainText(label, code))
-            Toast.makeText(context.applicationContext, toastMsg, Toast.LENGTH_SHORT).show()
-        },
-    )
 
     val activeEditor = projectEditorRequest
     ProjectEditorSheet(

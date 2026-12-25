@@ -291,7 +291,7 @@ internal fun SelfHelpDoctorScreen(
                             onClick = {
                                 val text = CrashReportStore.buildDiagnosticBundleText(context)
                                 val cm = context.getSystemService(ClipboardManager::class.java)
-                                cm?.setPrimaryClip(ClipData.newPlainText("Eta Flat Diagnostic", text))
+                                cm?.setPrimaryClip(ClipData.newPlainText("Eta X Diagnostic", text))
                                 Toast.makeText(
                                     context,
                                     context.getString(R.string.crash_copied_toast),
@@ -314,19 +314,6 @@ internal fun SelfHelpDoctorScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
             ) {
-                ArrowPreference(
-                    title = stringResource(R.string.doctor_copy_qq_group),
-                    summary = "${EtaFlatLinks.QQ_GROUP_NAME} · ${EtaFlatLinks.QQ_GROUP_NUMBER}",
-                    onClick = {
-                        val cm = context.getSystemService(ClipboardManager::class.java)
-                        cm?.setPrimaryClip(ClipData.newPlainText("QQ Group", EtaFlatLinks.QQ_GROUP_NUMBER))
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.doctor_qq_copied_toast, EtaFlatLinks.QQ_GROUP_NUMBER),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    },
-                )
                 ArrowPreference(
                     title = stringResource(R.string.doctor_open_github_issues),
                     summary = EtaFlatLinks.ISSUES_URL,
