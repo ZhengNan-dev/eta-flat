@@ -472,6 +472,7 @@ internal fun List<MarkdownBlock>.revealKeys(): Set<RevealBlockKey> = buildSet {
             is MarkdownInteractiveUi,
             is MarkdownDocumentCard,
             is MarkdownVideoCard,
+            is MarkdownWidget,
             -> Unit
         }
     }
@@ -497,6 +498,7 @@ private fun List<MarkdownBlock>.firstRevealKey(): RevealBlockKey? = asSequence()
             is MarkdownInteractiveUi,
             is MarkdownDocumentCard,
             is MarkdownVideoCard,
+            is MarkdownWidget,
             -> null
         }
     }
