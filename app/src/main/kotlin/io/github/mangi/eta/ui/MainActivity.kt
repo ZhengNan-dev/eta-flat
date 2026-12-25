@@ -2,7 +2,9 @@ package io.github.mangi.eta.ui
 
 import android.app.UiModeManager
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -36,6 +38,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applySixtyFpsWindow()
         AndroidAgentLogger.info("Agent UI created: task=$taskId restored=${savedInstanceState != null}")
         var contentReady = false
         installStartupSplash { contentReady }
@@ -155,6 +158,36 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         launchRequests.saveTo(outState)
         super.onSaveInstanceState(outState)
+    }
+
+    /**
+     * 主窗口动画/滚动降到 60FPS 试运行：同分辨率下选不超过 60Hz 的最高刷新率模式，
+     * 没有该模式时退回 preferredRefreshRate 提示；触摸升帧一并关掉，避免滑动时又冲回 120Hz。
+     * 只影响本窗口，不改系统刷新率设置；边框流光仍是原来的 30fps 量化相位。
+     */
+    private fun applySixtyFpsWindow() {
+        val currentDisplay: Display = display ?: return
+        val currentMode = currentDisplay.mode
+        val sixtyMode = currentDisplay.supportedModes
+            .filter { mode ->
+                mode.physicalWidth == currentMode.physicalWidth &&
+                    mode.physicalHeight == currentMode.physicalHeight &&
+                    mode.refreshRate <= 60.5f
+            }
+            .maxByOrNull { it.refreshRate }
+        window.attributes = window.attributes.apply {
+            preferredRefreshRate = 60f
+            if (sixtyMode != null) {
+                preferredDisplayModeId = sixtyMode.modeId
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                setFrameRateBoostOnTouchEnabled(false)
+            }
+        }
+        AndroidAgentLogger.info(
+            "Main window frame rate capped at 60fps: mode=${sixtyMode?.modeId} " +
+                "refreshRate=${sixtyMode?.refreshRate}",
+        )
     }
 
     private fun updateApplicationNightMode(themeMode: AppearanceThemeMode) {
