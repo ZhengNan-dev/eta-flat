@@ -561,6 +561,7 @@ fun AgentAppRoot(
                                 modelPickerState = agentState.modelPickerState,
                                 toolProfile = agentState.currentToolProfile,
                                 orchestratorEnabled = agentState.currentOrchestratorEnabled,
+                                orchestratorMode = agentState.currentOrchestratorMode,
                                 skills = skills.skillsState.skills,
                                 isBranching = agentState.isBranchingCurrentConversation,
                                 conversationKey = agentState.conversationPaneState.selectedConversationId,
@@ -574,7 +575,7 @@ fun AgentAppRoot(
                                                 io.github.mangi.eta.agent.model.AgentToolProfile.fromWireValue(action.profileWireValue),
                                             )
                                         is AgentHomeAction.OrchestratorModeChanged ->
-                                            agentState.updateOrchestratorEnabled(action.enabled)
+                                            agentState.updateOrchestratorMode(action.mode)
                                         AgentHomeAction.CompactContext -> agentState.compactCurrentContext()
                                         AgentHomeAction.LoadEarlierMessages -> agentState.loadEarlierMessages()
                                         is AgentHomeAction.HistoryViewportChanged -> agentState.updateHistoryViewport(action.atLatest)

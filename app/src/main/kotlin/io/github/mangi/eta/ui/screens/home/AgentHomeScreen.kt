@@ -15,6 +15,7 @@ import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.model.AgentToolProfile
+import io.github.mangi.eta.agent.orchestrator.OrchestratorMode
 import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
 import io.github.mangi.eta.ui.components.chat.chatConversationCompositionKey
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
@@ -39,6 +40,7 @@ internal fun AgentHomeScreen(
     onAction: (AgentHomeAction) -> Unit,
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     orchestratorEnabled: Boolean = false,
+    orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
     skills: List<SkillItemUi> = emptyList(),
     isLoadingConversation: Boolean = false,
     conversationLoadFailed: Boolean = false,
@@ -105,7 +107,8 @@ internal fun AgentHomeScreen(
                     onToolProfileSelected = { onAction(AgentHomeAction.ToolProfileSelected(it.wireValue)) },
                     orchestratorEnabled = orchestratorEnabled,
                     skills = skills,
-                    onOrchestratorEnabledChange = { onAction(AgentHomeAction.OrchestratorModeChanged(it)) },
+                    orchestratorMode = orchestratorMode,
+                    onOrchestratorModeChange = { onAction(AgentHomeAction.OrchestratorModeChanged(it)) },
                     onCompactContext = { onAction(AgentHomeAction.CompactContext) },
                     canCompactContext = state.canCompactContext,
                     onModelSelected = { onAction(AgentHomeAction.ModelSelected(it)) },

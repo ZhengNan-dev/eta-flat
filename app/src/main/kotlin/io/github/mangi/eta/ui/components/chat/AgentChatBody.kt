@@ -92,6 +92,7 @@ import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
+import io.github.mangi.eta.agent.orchestrator.OrchestratorMode
 import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
@@ -211,7 +212,8 @@ internal fun AgentChatBody(
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
     orchestratorEnabled: Boolean = false,
-    onOrchestratorEnabledChange: (Boolean) -> Unit = {},
+    orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
+    onOrchestratorModeChange: (OrchestratorMode) -> Unit = {},
     skills: List<SkillItemUi> = emptyList(),
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
@@ -419,7 +421,8 @@ internal fun AgentChatBody(
                 toolProfile = toolProfile,
                 onToolProfileSelected = onToolProfileSelected,
                 orchestratorEnabled = orchestratorEnabled,
-                onOrchestratorEnabledChange = onOrchestratorEnabledChange,
+                orchestratorMode = orchestratorMode,
+                onOrchestratorModeChange = onOrchestratorModeChange,
                 skills = skills,
                 onCompactContext = onCompactContext,
                 canCompactContext = canCompactContext,
@@ -517,7 +520,8 @@ private fun AgentChatScaffold(
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
     orchestratorEnabled: Boolean = false,
-    onOrchestratorEnabledChange: (Boolean) -> Unit = {},
+    orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
+    onOrchestratorModeChange: (OrchestratorMode) -> Unit = {},
     skills: List<SkillItemUi> = emptyList(),
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
@@ -635,7 +639,8 @@ private fun AgentChatScaffold(
                 toolProfile = toolProfile,
                 onToolProfileSelected = onToolProfileSelected,
                 orchestratorEnabled = orchestratorEnabled,
-                onOrchestratorEnabledChange = onOrchestratorEnabledChange,
+                orchestratorMode = orchestratorMode,
+                onOrchestratorModeChange = onOrchestratorModeChange,
                 skills = skills,
                 onCompactContext = onCompactContext,
                 canCompactContext = canCompactContext,
@@ -1632,7 +1637,8 @@ private fun AgentChatBottomBar(
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
     orchestratorEnabled: Boolean = false,
-    onOrchestratorEnabledChange: (Boolean) -> Unit = {},
+    orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
+    onOrchestratorModeChange: (OrchestratorMode) -> Unit = {},
     skills: List<SkillItemUi> = emptyList(),
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
@@ -1766,7 +1772,8 @@ private fun AgentChatBottomBar(
                 toolProfile = toolProfile,
                 onToolProfileSelected = onToolProfileSelected,
                 orchestratorEnabled = orchestratorEnabled,
-                onOrchestratorEnabledChange = onOrchestratorEnabledChange,
+                orchestratorMode = orchestratorMode,
+                onOrchestratorModeChange = onOrchestratorModeChange,
                 onCompactContext = onCompactContext,
                 canCompactContext = canCompactContext,
                 onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,

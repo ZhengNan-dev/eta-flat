@@ -16,6 +16,7 @@ import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.AgentFileReferencePolicy
 import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
 import io.github.mangi.eta.agent.model.AgentToolProfile
+import io.github.mangi.eta.agent.orchestrator.OrchestratorMode
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.ConversationTitleGenerator
 import io.github.mangi.eta.agent.roleplay.CharacterCardCodec
@@ -179,12 +180,14 @@ internal class AgentAppState(
     private var conversationProjectIds: Map<String, String> = initialConversations.projectIds
     private var conversationToolProfiles: LinkedHashMap<String, AgentToolProfile> = loadConversationToolProfiles()
     private var draftToolProfile: AgentToolProfile? = null
-    private var conversationOrchestratorModes: LinkedHashMap<String, Boolean> = loadConversationOrchestratorModes()
-    private var draftOrchestratorEnabled: Boolean? = null
+    private var conversationOrchestratorModes: LinkedHashMap<String, OrchestratorMode> = loadConversationOrchestratorModes()
+    private var draftOrchestratorMode: OrchestratorMode? = null
 
     var currentToolProfile by mutableStateOf(AgentToolProfile.ALL)
         private set
     var currentOrchestratorEnabled by mutableStateOf(false)
+        private set
+    var currentOrchestratorMode by mutableStateOf(OrchestratorMode.OFF)
         private set
 
     var projects by mutableStateOf<List<Project>>(initialConversations.projects)
@@ -563,7 +566,7 @@ internal class AgentAppState(
             draftProjectId = null
             draftToolProfile = null
             conversationToolProfiles = loadConversationToolProfiles()
-            draftOrchestratorEnabled = null
+            draftOrchestratorMode = null
             conversationOrchestratorModes = loadConversationOrchestratorModes()
             refreshCurrentToolProfile()
             conversationPersistence = AgentConversationPersistence(snapshot)
@@ -1098,23 +1101,25 @@ internal class AgentAppState(
         currentToolProfile = profile
     }
 
-    fun updateOrchestratorEnabled(enabled: Boolean) {
+    fun updateOrchestratorMode(mode: OrchestratorMode) {
         val convId = selectedConversationId
         if (convId == null) {
-            draftOrchestratorEnabled = enabled
+            draftOrchestratorMode = mode
         } else {
             conversationOrchestratorModes.remove(convId)
-            conversationOrchestratorModes[convId] = enabled
+            conversationOrchestratorModes[convId] = mode
             persistConversationOrchestratorModes()
         }
-        currentOrchestratorEnabled = enabled
+        currentOrchestratorMode = mode
+        // 边框流光表示编排已武装：自动/开都亮，关才熄。
+        currentOrchestratorEnabled = mode != OrchestratorMode.OFF
     }
 
-    private fun effectiveOrchestratorEnabled(conversationId: String?): Boolean {
+    private fun effectiveOrchestratorMode(conversationId: String?): OrchestratorMode {
         if (conversationId == null) {
-            return draftOrchestratorEnabled ?: false
+            return draftOrchestratorMode ?: OrchestratorMode.OFF
         }
-        return conversationOrchestratorModes[conversationId] ?: false
+        return conversationOrchestratorModes[conversationId] ?: OrchestratorMode.OFF
     }
 
     private fun effectiveToolProfile(conversationId: String?): AgentToolProfile {
@@ -1136,15 +1141,17 @@ internal class AgentAppState(
 
     private fun refreshCurrentToolProfile() {
         currentToolProfile = effectiveToolProfile(selectedConversationId)
-        currentOrchestratorEnabled = effectiveOrchestratorEnabled(selectedConversationId)
+        currentOrchestratorMode = effectiveOrchestratorMode(selectedConversationId)
+        currentOrchestratorEnabled = currentOrchestratorMode != OrchestratorMode.OFF
     }
 
-    private fun loadConversationOrchestratorModes(): LinkedHashMap<String, Boolean> {
+    private fun loadConversationOrchestratorModes(): LinkedHashMap<String, OrchestratorMode> {
         val raw = Prefs.getLocalString(Prefs.Keys.AGENT_CONVERSATION_ORCHESTRATOR_JSON)
-        val result = LinkedHashMap<String, Boolean>()
+        val result = LinkedHashMap<String, OrchestratorMode>()
         val obj = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return result
         obj.keys().forEach { key ->
-            result[key] = obj.optBoolean(key, false)
+            // 旧版存布尔、新版存 off/auto/on，两种都认。
+            result[key] = OrchestratorMode.fromStored(obj.opt(key))
         }
         return result
     }
@@ -1156,8 +1163,8 @@ internal class AgentAppState(
             conversationOrchestratorModes.remove(firstKey)
         }
         val obj = org.json.JSONObject()
-        conversationOrchestratorModes.forEach { (id, enabled) ->
-            obj.put(id, enabled)
+        conversationOrchestratorModes.forEach { (id, mode) ->
+            obj.put(id, mode.wireValue)
         }
         runCatching {
             prefs.edit()
@@ -1269,7 +1276,7 @@ internal class AgentAppState(
         val state = conversationsById[conversationId] ?: return
         draftProjectId = null
         draftToolProfile = null
-        draftOrchestratorEnabled = null
+        draftOrchestratorMode = null
         val selectionVersion = ++conversationSelectionVersion
         cancelHistoryPageLoad()
         conversationSelectionJob?.cancel()
@@ -1565,7 +1572,7 @@ internal class AgentAppState(
         selectedConversationId = null
         draftProjectId = validProjectId
         draftToolProfile = null
-        draftOrchestratorEnabled = null
+        draftOrchestratorMode = null
         homeState = emptyChatState(defaultReasoningEffort())
         refreshCurrentToolProfile()
         refreshConversationModel()
@@ -2231,11 +2238,11 @@ internal class AgentAppState(
                 persistConversationToolProfiles()
             }
             draftToolProfile = null
-            draftOrchestratorEnabled?.let { enabled ->
-                conversationOrchestratorModes[newId] = enabled
+            draftOrchestratorMode?.let { mode ->
+                conversationOrchestratorModes[newId] = mode
                 persistConversationOrchestratorModes()
             }
-            draftOrchestratorEnabled = null
+            draftOrchestratorMode = null
             refreshCurrentToolProfile()
         }
         dispatchMessageToConversation(
@@ -2730,7 +2737,7 @@ internal class AgentAppState(
                 subagentTools = agentBooleanForUi(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
                 toolProfile = effectiveToolProfile(conversationId).wireValue,
                 skillGitHubTools = agentBooleanForUi(Prefs.Keys.AGENT_SKILL_GITHUB_TOOLS),
-                orchestratorEnabled = effectiveOrchestratorEnabled(conversationId),
+                orchestratorEnabled = effectiveOrchestratorMode(conversationId).resolvesEnabled(prompt),
                 thinkingEnabled = runReasoningEffort.enablesReasoning,
                 reasoningEffort = runReasoningEffort,
             )

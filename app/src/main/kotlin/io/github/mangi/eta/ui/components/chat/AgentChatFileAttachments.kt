@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.agent.orchestrator.OrchestratorMode
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -93,7 +94,6 @@ import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
-import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -216,7 +216,8 @@ internal fun AgentAttachmentPickerButton(
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
     orchestratorEnabled: Boolean = false,
-    onOrchestratorEnabledChange: (Boolean) -> Unit = {},
+    orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
+    onOrchestratorModeChange: (OrchestratorMode) -> Unit = {},
     onAttachImage: (String) -> Unit,
     onAttachFiles: (List<String>) -> Unit,
     onAttachFolder: (String) -> Unit,
@@ -374,13 +375,13 @@ internal fun AgentAttachmentPickerButton(
                                 onToolProfileSelected(profile)
                             },
                         )
-                        OrchestratorToggleRow(
-                            checked = orchestratorEnabled,
+                        OrchestratorModeSection(
+                            mode = orchestratorMode,
                             enabled = toolProfile != AgentToolProfile.PURE_CHAT,
                             palette = palette,
-                            onToggle = { next ->
+                            onSelect = { next ->
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onOrchestratorEnabledChange(next)
+                                onOrchestratorModeChange(next)
                             },
                         )
                     }
@@ -421,13 +422,13 @@ internal fun AgentAttachmentPickerButton(
                                     onToolProfileSelected(profile)
                                 },
                             )
-                            OrchestratorToggleRow(
-                                checked = orchestratorEnabled,
+                            OrchestratorModeSection(
+                                mode = orchestratorMode,
                                 enabled = toolProfile != AgentToolProfile.PURE_CHAT,
                                 palette = palette,
-                                onToggle = { next ->
+                                onSelect = { next ->
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onOrchestratorEnabledChange(next)
+                                    onOrchestratorModeChange(next)
                                 },
                             )
                         }
@@ -450,15 +451,22 @@ internal fun AgentAttachmentPickerButton(
                         )
                     }
                     if (!isFlatShell && toolProfile != AgentToolProfile.PURE_CHAT) {
-                        GlassPopupItem(
-                            text = "$sectionPrefix · ${stringResource(R.string.orchestrator_mode_label)}",
-                            icon = Icons.Rounded.AccountTree,
-                            selected = orchestratorEnabled,
-                            onClick = {
-                                showPopup = false
-                                onOrchestratorEnabledChange(!orchestratorEnabled)
-                            },
-                        )
+                        val orchestratorLabel = stringResource(R.string.orchestrator_mode_label)
+                        listOf(
+                            OrchestratorMode.OFF to stringResource(R.string.orchestrator_mode_off),
+                            OrchestratorMode.AUTO to stringResource(R.string.orchestrator_mode_auto),
+                            OrchestratorMode.ON to stringResource(R.string.orchestrator_mode_on),
+                        ).forEach { (mode, label) ->
+                            GlassPopupItem(
+                                text = "$orchestratorLabel · $label",
+                                icon = Icons.Rounded.AccountTree,
+                                selected = orchestratorMode == mode,
+                                onClick = {
+                                    showPopup = false
+                                    onOrchestratorModeChange(mode)
+                                },
+                            )
+                        }
                     }
                     options.forEachIndexed { index, option ->
                         GlassPopupItem(
@@ -613,75 +621,103 @@ private fun ToolProfileSegmentedSection(
 }
 
 @Composable
-private fun OrchestratorToggleRow(
-    checked: Boolean,
+private fun OrchestratorModeSection(
+    mode: OrchestratorMode,
     enabled: Boolean,
     palette: FlatChatPalette,
-    onToggle: (Boolean) -> Unit,
+    onSelect: (OrchestratorMode) -> Unit,
 ) {
-    val active = checked && enabled
+    val active = mode != OrchestratorMode.OFF && enabled
     val primary = MiuixTheme.colorScheme.primary
-    val rowShape = RoundedCornerShape(16.dp)
     val contentAlpha = if (enabled) 1f else 0.45f
-    Row(
+    val desc = when {
+        !enabled -> stringResource(R.string.orchestrator_mode_disabled_pure_chat)
+        mode == OrchestratorMode.AUTO -> stringResource(R.string.orchestrator_mode_auto_desc)
+        else -> stringResource(R.string.orchestrator_mode_desc)
+    }
+    val segments = listOf(
+        OrchestratorMode.OFF to stringResource(R.string.orchestrator_mode_off),
+        OrchestratorMode.AUTO to stringResource(R.string.orchestrator_mode_auto),
+        OrchestratorMode.ON to stringResource(R.string.orchestrator_mode_on),
+    )
+    val trackShape = RoundedCornerShape(16.dp)
+    val pillShape = RoundedCornerShape(13.dp)
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp)
-            .clip(rowShape)
-            .background(
-                color = if (active) primary.copy(alpha = 0.08f) else palette.surfaceMuted.copy(alpha = 0.55f),
-                shape = rowShape,
-            )
-            .border(
-                width = 0.5.dp,
-                color = if (active) primary.copy(alpha = 0.28f) else palette.borderSubtle,
-                shape = rowShape,
-            )
-            .clickable(enabled = enabled, role = Role.Switch) { onToggle(!checked) }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(primary.copy(alpha = if (active) 0.16f else 0.08f), CircleShape),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.AccountTree,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = (if (active) primary else palette.textSecondary).copy(alpha = contentAlpha),
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.AccountTree,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = (if (active) primary else palette.textSecondary).copy(alpha = contentAlpha),
+                )
+                Text(
+                    text = stringResource(R.string.orchestrator_mode_label),
+                    style = MiuixTheme.textStyles.footnote1.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = palette.textPrimary.copy(alpha = contentAlpha),
+                    maxLines = 1,
+                )
+            }
             Text(
-                text = stringResource(R.string.orchestrator_mode_label),
-                style = MiuixTheme.textStyles.footnote1.copy(
-                    fontSize = 13.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                ),
-                color = palette.textPrimary.copy(alpha = contentAlpha),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = stringResource(
-                    if (enabled) R.string.orchestrator_mode_desc else R.string.orchestrator_mode_disabled_pure_chat,
-                ),
+                text = desc,
                 style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
-                color = palette.textSecondary.copy(alpha = if (enabled) 0.85f else 0.55f),
+                color = palette.textSecondary.copy(alpha = if (enabled) 0.78f else 0.55f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = { next -> if (enabled) onToggle(next) },
-            enabled = enabled,
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(trackShape)
+                .background(palette.surfaceMuted.copy(alpha = 0.72f), trackShape)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            segments.forEach { (segmentMode, label) ->
+                val isSelected = mode == segmentMode
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(pillShape)
+                        .then(
+                            if (isSelected) {
+                                Modifier
+                                    .background(palette.surfaceElevated, pillShape)
+                                    .border(0.5.dp, palette.borderSubtle, pillShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(segmentMode) }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MiuixTheme.textStyles.footnote1.copy(
+                            fontSize = 14.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        ),
+                        color = (if (isSelected) palette.textPrimary else palette.textSecondary)
+                            .copy(alpha = contentAlpha),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.agent.orchestrator.OrchestratorMode
 import android.graphics.RuntimeShader
 
 import io.github.mangi.eta.ui.components.cachedGlassStyle
@@ -734,7 +735,8 @@ internal fun AgentChatInputBar(
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
     orchestratorEnabled: Boolean = false,
-    onOrchestratorEnabledChange: (Boolean) -> Unit = {},
+    orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
+    onOrchestratorModeChange: (OrchestratorMode) -> Unit = {},
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -1387,7 +1389,8 @@ internal fun AgentChatInputBar(
                                         toolProfile = toolProfile,
                                         onToolProfileSelected = onToolProfileSelected,
                                         orchestratorEnabled = orchestratorEnabled,
-                                        onOrchestratorEnabledChange = onOrchestratorEnabledChange,
+                                        orchestratorMode = orchestratorMode,
+                                        onOrchestratorModeChange = onOrchestratorModeChange,
                                         onAttachImage = onAttachImage,
                                         onAttachFiles = onAttachFiles,
                                         onAttachFolder = onAttachFolder,
@@ -1670,7 +1673,8 @@ internal fun AgentChatInputBar(
                                 toolProfile = toolProfile,
                                 onToolProfileSelected = onToolProfileSelected,
                                 orchestratorEnabled = orchestratorEnabled,
-                                onOrchestratorEnabledChange = onOrchestratorEnabledChange,
+                                orchestratorMode = orchestratorMode,
+                onOrchestratorModeChange = onOrchestratorModeChange,
                                 onAttachImage = onAttachImage,
                                 onAttachFiles = onAttachFiles,
                                 onAttachFolder = onAttachFolder,

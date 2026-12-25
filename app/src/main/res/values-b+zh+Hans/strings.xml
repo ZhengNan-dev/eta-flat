@@ -1112,6 +1112,10 @@
   <string name="tool_profile_section_title">工作模式</string>
   <string name="orchestrator_mode_label">双阶段编排</string>
   <string name="orchestrator_mode_desc">先只读规划，再交接执行</string>
+  <string name="orchestrator_mode_off">关</string>
+  <string name="orchestrator_mode_auto">自动</string>
+  <string name="orchestrator_mode_on">开</string>
+  <string name="orchestrator_mode_auto_desc">简单事直达，复杂事才编排</string>
   <string name="orchestrator_mode_disabled_pure_chat">纯对话下自动跳过</string>
   <string name="orchestrator_executor_badge">编排执行</string>
   <string name="tool_handoff_to_executor">编排执行</string>

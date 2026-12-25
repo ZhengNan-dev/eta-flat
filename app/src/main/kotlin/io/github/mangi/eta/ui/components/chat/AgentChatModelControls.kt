@@ -11,6 +11,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -161,6 +163,14 @@ internal fun AgentContextUsageButton(
             anchorContent = indicatorContent,
             gap = popupLayout.gap,
             maxHeight = popupLayout.maxHeight,
+            bottomOffset = with(LocalDensity.current) {
+                val windowHeightPx = LocalWindowInfo.current.containerSize.height.toFloat()
+                if (inputContainerTopPx > 0f && windowHeightPx > inputContainerTopPx) {
+                    ((windowHeightPx - inputContainerTopPx) / density).dp + 8.dp
+                } else {
+                    96.dp
+                }
+            },
             onMeasured = { measuredPopupHeightPx = it.height },
         )
     }

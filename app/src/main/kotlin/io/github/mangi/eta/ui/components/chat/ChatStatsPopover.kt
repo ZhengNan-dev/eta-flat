@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -29,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -71,12 +73,18 @@ import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
+import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
+import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.TopLayer
+import io.github.mangi.eta.ui.components.cachedGlassMaterial
+import io.github.mangi.eta.ui.components.cachedGlassShape
+import io.github.mangi.eta.ui.components.cachedGlassStroke
+import io.github.mangi.eta.ui.components.cachedGlassStyle
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.label
@@ -245,6 +253,7 @@ internal fun ContextUsageStatsPopoverPopup(
     anchorContent: (@Composable () -> Unit)? = null,
     gap: Dp = 0.dp,
     maxHeight: Dp = GlassPopupDefaults.MaxHeight,
+    bottomOffset: Dp = 96.dp,
     onMeasured: ((Size) -> Unit)? = null,
 ) {
     val stats = usage.sessionStats
@@ -513,10 +522,54 @@ internal fun ContextUsageStatsPopoverPopup(
             }
         }
     }
-    // 高统计卡不走 GlassTransformPopup 变形弹窗：传入输入容器坐标后面板不显示（点击有反馈、
-    // 圆环变实心但卡片画不出来）。改走普通 Popup 锚定按钮上方，限高可滚动，保证能打开；
-    // anchor/anchorContent/gap/onMeasured 保留参数兼容调用方，此处不再使用。
-    if (show) {
+    // 高统计卡不走 GlassTransformPopup 变形弹窗（传入输入容器坐标后面板不显示），
+    // 也不走普通 Popup（独立窗口采样不到背景、只能纯黑不透明）。
+    // 改在 TopLayer 同窗口顶层手动定位：glassPanel 采样 overlay backdrop 真毛玻璃，
+    // 锚定输入框上方右对齐，限高可滚动；无 backdrop 时回退普通 Popup。
+    val overlayBackdrop = currentGlassOverlayBackdrop()
+    if (show && overlayBackdrop != null) {
+        val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+        TopLayer {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismissRequest,
+                    ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 14.dp, bottom = bottomOffset)
+                        .widthIn(min = 276.dp, max = 324.dp)
+                        .heightIn(max = maxHeight)
+                        .glassPanel(
+                            backdrop = overlayBackdrop,
+                            shape = cachedGlassShape(18.dp),
+                            style = cachedGlassStyle(isDark),
+                            material = cachedGlassMaterial(isDark),
+                            stroke = cachedGlassStroke(isDark),
+                            shadow = GlassShadows.Regular,
+                            shading = false,
+                            fallback = Modifier.background(
+                                MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
+                                RoundedCornerShape(18.dp),
+                            ),
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    content = body,
+                )
+            }
+        }
+    } else if (show) {
         ChatStatsPopoverPopup(
             onDismissRequest = onDismissRequest,
             maxHeight = maxHeight,

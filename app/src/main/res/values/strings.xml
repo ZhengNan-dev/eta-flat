@@ -1128,6 +1128,10 @@
   <string name="tool_profile_section_title">Work mode</string>
   <string name="orchestrator_mode_label">Orchestrator</string>
   <string name="orchestrator_mode_desc">Read-only plan, then execute</string>
+  <string name="orchestrator_mode_off">Off</string>
+  <string name="orchestrator_mode_auto">Auto</string>
+  <string name="orchestrator_mode_on">On</string>
+  <string name="orchestrator_mode_auto_desc">Simple tasks direct, complex ones orchestrated</string>
   <string name="orchestrator_mode_disabled_pure_chat">Skipped in Chat-only mode</string>
   <string name="orchestrator_executor_badge">executor</string>
   <string name="tool_handoff_to_executor">Plan &amp; Execute</string>
