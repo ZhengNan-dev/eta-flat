@@ -230,6 +230,7 @@ internal fun EtaWidgetCard(
                         isVerticalScrollBarEnabled = false
                         isHorizontalScrollBarEnabled = false
                         overScrollMode = View.OVER_SCROLL_NEVER
+                        isNestedScrollingEnabled = false
                         setOnLongClickListener { true }
                         settings.apply {
                             javaScriptEnabled = true
@@ -475,8 +476,19 @@ $fragmentHtml
 (function(){
   window.alert=window.confirm=window.prompt=function(){};
   window.open=function(){return null};
-  window.eta={sendPrompt:function(t){try{EtaWidgetBridge.sendPrompt(String(t||""))}catch(e){}}};
-  var lastH=0,pending=false;
+  window.eta={sendPrompt:function(t){try{EtaWidgetBridge.sendPrompt(String(t||""))}catch(e){}},
+    // 滑杆绑定走 rAF 节流：拖动事件再密，每帧最多回调一次，避免卡顿。
+    bindRange:function(el,fn){
+      if(typeof el==="string")el=document.getElementById(el);
+      if(!el||!fn)return el;
+      var queued=false;
+      function run(){queued=false;fn(parseFloat(el.value),el)}
+      el.addEventListener("input",function(){
+        if(!queued){queued=true;requestAnimationFrame(run)}
+      });
+      run();return el;
+    }};
+  var lastH=0,pending=false,lastRects="";
   function report(){
     if(pending)return;pending=true;
     requestAnimationFrame(function(){
@@ -484,8 +496,10 @@ $fragmentHtml
       try{
         var h=Math.max(document.body.scrollHeight,document.documentElement.scrollHeight);
         if(Math.abs(h-lastH)>1){lastH=h;
-          EtaWidgetBridge.reportHeight(Math.ceil(h*window.devicePixelRatio));}
-        reportRects();
+          EtaWidgetBridge.reportHeight(Math.ceil(h*window.devicePixelRatio));
+          // 交互区域只在布局高度变化时重查：拖动中每帧 querySelectorAll +
+          // getBoundingClientRect 会强制同步布局，是卡片拖动卡顿的主因。
+          reportRects();}
       }catch(e){}
     });
   }
@@ -501,12 +515,16 @@ $fragmentHtml
             .map(function(v){return Math.round(v)}).join(","));
         }
       }
-      EtaWidgetBridge.reportInteractiveRects(out.join(";"));
+      var joined=out.join(";");
+      if(joined!==lastRects){lastRects=joined;
+        EtaWidgetBridge.reportInteractiveRects(joined);}
     }catch(e){}
   }
   if(window.ResizeObserver){new ResizeObserver(report).observe(document.body)}
+  // 只观察节点增删，不观察 attributes/characterData：拖动时模型每帧改
+  // cx/textContent，若触发上报会与绘制抢主线程。尺寸变化由 ResizeObserver 兜底。
   if(window.MutationObserver){new MutationObserver(report)
-    .observe(document.body,{childList:true,subtree:true,attributes:true})}
+    .observe(document.body,{childList:true,subtree:true})}
   window.addEventListener("load",report);
   setTimeout(report,50);setTimeout(report,300);setTimeout(report,1000);
   window.addEventListener("error",function(e){
