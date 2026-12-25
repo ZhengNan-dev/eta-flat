@@ -106,6 +106,7 @@ import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.question.FormattedUserQuestionReply
 import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
@@ -533,6 +534,11 @@ internal fun ChatMessageItem(
                 message = message,
                 assistantOverlay = assistantOverlay,
                 onEditImage = onEditGeneratedImage,
+                modifier = modifier,
+            )
+            AgentWidgetToolCatalog.TOOL_NAME -> AgentWidgetMessageCard(
+                message = message,
+                assistantOverlay = assistantOverlay,
                 modifier = modifier,
             )
             AgentUserQuestionToolCatalog.TOOL_NAME -> UserQuestionMessageCard(

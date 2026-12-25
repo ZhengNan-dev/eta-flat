@@ -8,6 +8,8 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
+import io.github.mangi.eta.agent.widget.WidgetActivityPayload
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.CompactionOutcome
@@ -661,6 +663,13 @@ internal class AgentRunMessageProjector(
                         SubagentActivitySnapshot.decode(incoming) != null -> incoming
                         else -> message.command
                     }
+                } else if (message.toolName == AgentWidgetToolCatalog.TOOL_NAME) {
+                    val incoming = event.command
+                    when {
+                        incoming == null -> message.command
+                        WidgetActivityPayload.decode(incoming) != null -> incoming
+                        else -> message.command
+                    }
                 } else {
                     event.command ?: message.command
                 }
@@ -998,6 +1007,7 @@ internal class AgentRunMessageProjector(
                 } else {
                     messages
                 }
+                if (notice == null && content.isBlank()) return base
                 return base + if (notice == null) {
                     AgentMessageUi(
                         id = id,
@@ -1021,7 +1031,11 @@ internal class AgentRunMessageProjector(
                     messages.count { message -> message is AgentMessageUi && message.id.assistantRound(runId) == it }
                 } ?: 0
                 target.copy(
-                    content = if (sameRoundBlocks <= 1) content else target.content.ifBlank { content },
+                    content = when {
+                        content.isBlank() -> target.content
+                        sameRoundBlocks <= 1 -> content
+                        else -> target.content.ifBlank { content }
+                    },
                     isStreaming = false,
                     renderMarkdown = true,
                     usage = settledUsage,

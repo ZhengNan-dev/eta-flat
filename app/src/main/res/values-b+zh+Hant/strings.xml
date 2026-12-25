@@ -1359,6 +1359,8 @@
   <string name="image_gen_configure_action">設定生圖</string>
   <string name="tool_generate_image">AI 生圖</string>
   <string name="tool_generate_image_description">使用已設定的生圖模型根據文字描述創作圖片，或依據參考圖進行圖像編輯與風格遷移。</string>
+  <string name="tool_generate_widget">互動卡片</string>
+  <string name="tool_generate_widget_description">呼叫獨立卡片生成模型，依據自包含需求產生並直接展示可互動卡片。</string>
   <string name="web_tools_group_service">服務</string>
   <string name="web_tools_search_service">網頁搜尋</string>
   <string name="web_tools_fetch_service">網頁讀取</string>
@@ -1415,6 +1417,15 @@
   <string name="conversation_title_settings_reasoning_unsupported">目前模型不支援調整思考</string>
   <string name="conversation_title_settings_note">首輪回覆後自動產生，建議使用輕量模型。</string>
   <string name="conversation_title_settings_disabled">已關閉</string>
+  <string name="card_generation_settings_title">獨立卡片生成模型</string>
+  <string name="card_generation_settings_group">卡片生成</string>
+  <string name="card_generation_settings_model">卡片生成模型</string>
+  <string name="card_generation_settings_disabled">關閉獨立卡片生成（沿用目前回覆）</string>
+  <string name="card_generation_settings_disabled_hint">沿用目前對話模型在回覆內直接產生卡片</string>
+  <string name="card_generation_settings_note">獨立模型只負責產生卡片 HTML；產生失敗會回退為一般文字或原有內嵌卡片，不影響正常聊天。</string>
+  <string name="widget_card_generating">正在產生互動卡片…</string>
+  <string name="widget_card_failed">互動卡片產生失敗</string>
+  <string name="widget_card_unrenderable">互動卡片內容無法顯示</string>
   <string name="assistant_overlay_settings_title">全域浮窗助手</string>
   <string name="assistant_overlay_settings_group">模型與思考</string>
   <string name="assistant_overlay_settings_model">浮窗助手模型</string>

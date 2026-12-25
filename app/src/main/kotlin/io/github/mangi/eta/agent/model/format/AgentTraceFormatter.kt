@@ -15,6 +15,8 @@ import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.agent.subagent.SubagentProfile
 import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
 import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
+import io.github.mangi.eta.agent.widget.WidgetActivityPayload
 import io.github.mangi.eta.core.AppStrings
 import java.net.URI
 import java.util.Locale
@@ -123,6 +125,7 @@ internal class AgentTraceFormatter {
             "open_system_panel" -> AppStrings.get(R.string.trace_arg_open_system_panel, "打开系统面板")
             "read_image" -> AppStrings.get(R.string.trace_arg_read_image, "查看图片")
             ImageGenToolCatalog.TOOL_NAME -> summarizeImageGenArguments(toolCall.argumentsJson)
+            AgentWidgetToolCatalog.TOOL_NAME -> AppStrings.get(R.string.trace_arg_generate_widget, "生成交互卡片")
             AgentTaskListToolCatalog.TOOL_NAME -> summarizeTaskListArguments(toolCall.argumentsJson)
             AgentUserQuestionToolCatalog.TOOL_NAME -> summarizeUserQuestionArguments(toolCall.argumentsJson)
             AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME -> summarizeOrchestratorHandoffArguments(toolCall.argumentsJson)
@@ -199,6 +202,8 @@ internal class AgentTraceFormatter {
             ).encodeForWire()
         } else if (toolCall.name == ImageGenToolCatalog.TOOL_NAME) {
             GeneratedImageActivityPayload.initialFromArguments(toolCall.argumentsJson)?.encode()
+        } else if (toolCall.name == AgentWidgetToolCatalog.TOOL_NAME) {
+            WidgetActivityPayload.initialFromArguments(toolCall.argumentsJson)?.encode()
         } else if (toolCall.name == AgentTaskListToolCatalog.TOOL_NAME) {
             TaskListSnapshot.fromArgumentsJson(toolCall.argumentsJson)?.encode()
         } else if (toolCall.name in AgentFileToolCatalog.names) {
@@ -488,6 +493,7 @@ internal class AgentTraceFormatter {
                 }
             }
             AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME -> json?.let(::summarizeOrchestratorHandoffResult) ?: done
+            AgentWidgetToolCatalog.TOOL_NAME -> AppStrings.get(R.string.trace_res_widget_generated, "交互卡片生成完成")
             AgentOrchestratorToolCatalog.REPORT_TOOL_NAME -> AppStrings.get(R.string.trace_res_report_sent, "已交回规划层")
             AgentSubagentToolCatalog.TOOL_NAME -> json?.let(::summarizeSubagentResult) ?: done
             AgentTaskListToolCatalog.TOOL_NAME -> json?.let(::summarizeTaskListResult) ?: done

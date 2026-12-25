@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.widget.WidgetActivityPayload
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.db.RuntimeResultEntity
 import kotlinx.coroutines.Dispatchers
@@ -109,8 +110,14 @@ internal object AgentRuntimeResultStore {
         )
     }
 
-    private fun RuntimeResultEntity.toDomain(): AgentRuntimeWire.CompletedRun =
-        AgentRuntimeWire.CompletedRun(
+    private fun RuntimeResultEntity.toDomain(): AgentRuntimeWire.CompletedRun {
+        val restoredTranscript = legacyCompatibleTranscript(
+            raw = transcriptJson,
+            ok = ok,
+            content = content,
+            reasoningContent = reasoningContent,
+        )
+        return AgentRuntimeWire.CompletedRun(
             handoff = AgentRuntimeWire.EntryHandoff(
                 id = handoffId,
                 source = handoffSource,
@@ -126,15 +133,12 @@ internal object AgentRuntimeResultStore {
                 contextSnapshot = AgentContextSnapshot.decode(contextSnapshotJson),
                 operation = operation,
                 rewriteTargetMessageId = rewriteTargetMessageId,
-                transcript = legacyCompatibleTranscript(
-                    raw = transcriptJson,
-                    ok = ok,
-                    content = content,
-                    reasoningContent = reasoningContent,
-                ),
+                transcript = restoredTranscript,
+                suppressEmptyResult = WidgetActivityPayload.transcriptHasSuccessfulWidgetCall(restoredTranscript),
             ),
             createdAt = createdAt,
         )
+    }
 
     private fun legacyCompatibleTranscript(
         raw: String,

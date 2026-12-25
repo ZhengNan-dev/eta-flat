@@ -617,6 +617,7 @@ private fun SettingsPageContent(
     val thinkingTitle = stringResource(R.string.ui_deep_thinking_enabled_by_default_c032d6)
     val autoCompactionTitle = stringResource(R.string.settings_auto_compaction)
     val conversationTitleSettingsTitle = stringResource(R.string.conversation_title_settings_title)
+    val cardGenerationSettingsTitle = stringResource(R.string.card_generation_settings_title)
     val memoryTitle = stringResource(R.string.ui_memory_b55ff5)
     val skillsTitle = stringResource(R.string.route_skills)
     val pluginsTitle = stringResource(R.string.route_plugins)
@@ -750,6 +751,13 @@ private fun SettingsPageContent(
                             title = conversationTitleSettingsTitle,
                             startAction = { SettingsIcon(Icons.Rounded.AutoAwesome) },
                             onClick = { onNavigate(AppRoute.ConversationTitleSettings) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(cardGenerationSettingsTitle, "卡片", "widget", "HTML")) {
+                        ArrowPreference(
+                            title = cardGenerationSettingsTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.Dashboard) },
+                            onClick = { onNavigate(AppRoute.CardGenerationSettings) },
                         )
                     },
                     SettingsRowSpec(listOf(memoryTitle)) {

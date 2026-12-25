@@ -19,6 +19,8 @@ import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.agent.terminal.files.FileActivityPayload
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
+import io.github.mangi.eta.agent.widget.WidgetActivityPayload
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.model.CustomBody
 import io.github.mangi.eta.data.model.CustomHeader
@@ -289,6 +291,7 @@ internal object AgentRuntimeWire {
         val contextSnapshotRef: String = "",
         val operation: String = OP_CHAT,
         val rewriteTargetMessageId: String? = null,
+        val suppressEmptyResult: Boolean = false,
     )
 
     data class EntryHandoff(
@@ -675,6 +678,7 @@ internal object AgentRuntimeWire {
     private fun RunResult.toBundle(compactForDrain: Boolean, payloadDirectory: File? = null): Bundle = Bundle().apply {
         if (!compactForDrain) AgentWireText.put(this, "complete_result_json", json.encodeToString(this@toBundle), payloadDirectory)
         putString("operation", operation)
+        putBoolean("suppress_empty_result", suppressEmptyResult)
         rewriteTargetMessageId?.let { putString("rewrite_target_message_id", it) }
         if (compactForDrain && runId.isNotBlank()) {
             putString("context_snapshot_ref", runId)
@@ -712,6 +716,7 @@ internal object AgentRuntimeWire {
             contextSnapshotRef = bundle.getString("context_snapshot_ref").orEmpty(),
             operation = bundle.getString("operation") ?: OP_CHAT,
             rewriteTargetMessageId = bundle.getString("rewrite_target_message_id"),
+            suppressEmptyResult = bundle.getBoolean("suppress_empty_result", false),
             runId = bundle.getString(KEY_RUN_ID).orEmpty(),
             ok = bundle.getBoolean(KEY_OK),
             content = bundle.getString(KEY_CONTENT).orEmpty(),
@@ -946,6 +951,8 @@ internal object AgentRuntimeWire {
                 putString("args_preview", event.argsPreview)
                 event.command?.let { raw ->
                     val safeCommand = when (event.name) {
+                        AgentWidgetToolCatalog.TOOL_NAME ->
+                            WidgetActivityPayload.sanitizeForWire(raw)
                         AgentSubagentToolCatalog.TOOL_NAME,
                         AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME,
                         ->
@@ -954,7 +961,7 @@ internal object AgentRuntimeWire {
                             FileActivityPayload.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS) ?: raw
                         else -> raw
                     }
-                    putString("command", safeCommand)
+                    if (safeCommand != null) putString("command", safeCommand)
                 }
             }
 
@@ -969,6 +976,8 @@ internal object AgentRuntimeWire {
                 event.success?.let { putBoolean("success", it) }
                 event.command?.let { raw ->
                     val safeCommand = when (event.name) {
+                        AgentWidgetToolCatalog.TOOL_NAME ->
+                            WidgetActivityPayload.sanitizeForWire(raw)
                         AgentSubagentToolCatalog.TOOL_NAME,
                         AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME,
                         ->
@@ -979,7 +988,7 @@ internal object AgentRuntimeWire {
                                 ?: raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
                         else -> raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
                     }
-                    putString("command", safeCommand)
+                    if (safeCommand != null) putString("command", safeCommand)
                 }
             }
 

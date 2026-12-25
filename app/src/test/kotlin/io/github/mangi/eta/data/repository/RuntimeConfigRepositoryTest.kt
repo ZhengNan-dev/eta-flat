@@ -19,6 +19,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RuntimeConfigRepositoryTest {
@@ -182,6 +183,70 @@ class RuntimeConfigRepositoryTest {
         )
         assertEquals(ReasoningEffort.OFF, plainAuto.reasoningEffort)
         assertFalse(plainAuto.thinkingEnabled)
+    }
+
+    @Test
+    fun cardGenerationSettingsDisableAllToolsAndNormalizeReasoningEffort() {
+        val base = AgentModelClient.ModelConfig(
+            baseUrl = "https://api.example.com/v1",
+            apiKey = "key",
+            model = "card-model",
+            systemPrompt = "主提示",
+            hostedWebSearchEnabled = true,
+            terminalTools = true,
+            browserTools = true,
+            deviceDirectTools = true,
+            deviceSensitiveReadTools = true,
+            deviceSensitiveActionTools = true,
+            appInspectTools = true,
+            appInspectAdvanced = true,
+            autoCompactionEnabled = true,
+            subagentTools = true,
+            orchestratorEnabled = true,
+            skillGitHubTools = true,
+            toolProfile = "all",
+            thinkingEnabled = true,
+            reasoningEffort = ReasoningEffort.HIGH,
+            reasoningCapabilities = ModelReasoningCapabilities(
+                supportedEfforts = listOf(ReasoningEffort.LOW, ReasoningEffort.MEDIUM, ReasoningEffort.HIGH),
+                canDisable = true,
+            ),
+        )
+        val disabled = RuntimeConfigRepository.applyCardGenerationSettings(base)
+        assertEquals(ReasoningEffort.OFF, disabled.reasoningEffort)
+        assertFalse(disabled.thinkingEnabled)
+        assertFalse(disabled.hostedWebSearchEnabled)
+        assertFalse(disabled.terminalTools)
+        assertFalse(disabled.browserTools)
+        assertFalse(disabled.deviceDirectTools)
+        assertFalse(disabled.deviceSensitiveReadTools)
+        assertFalse(disabled.deviceSensitiveActionTools)
+        assertFalse(disabled.appInspectTools)
+        assertFalse(disabled.appInspectAdvanced)
+        assertFalse(disabled.autoCompactionEnabled)
+        assertFalse(disabled.subagentTools)
+        assertFalse(disabled.orchestratorEnabled)
+        assertFalse(disabled.skillGitHubTools)
+        assertEquals("pure_chat", disabled.toolProfile)
+
+        val mandatory = base.copy(
+            reasoningCapabilities = ModelReasoningCapabilities(
+                supportedEfforts = listOf(ReasoningEffort.MEDIUM, ReasoningEffort.HIGH),
+                mandatory = true,
+            ),
+        )
+        val mandatoryLowest = RuntimeConfigRepository.applyCardGenerationSettings(mandatory)
+        assertEquals(ReasoningEffort.MEDIUM, mandatoryLowest.reasoningEffort)
+        assertTrue(mandatoryLowest.thinkingEnabled)
+
+        val nonReasoning = base.copy(
+            thinkingEnabled = false,
+            reasoningEffort = ReasoningEffort.OFF,
+            reasoningCapabilities = null,
+        )
+        val plain = RuntimeConfigRepository.applyCardGenerationSettings(nonReasoning)
+        assertEquals(ReasoningEffort.OFF, plain.reasoningEffort)
+        assertFalse(plain.thinkingEnabled)
     }
 
     @Test

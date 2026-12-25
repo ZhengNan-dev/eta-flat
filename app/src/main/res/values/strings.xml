@@ -1511,6 +1511,8 @@
   <string name="image_gen_configure_action">配置生图</string>
   <string name="tool_generate_image">AI 生图</string>
   <string name="tool_generate_image_description">使用已配置的生图模型根据文字描述创作图片，或基于参考图进行图像编辑与风格迁移。</string>
+  <string name="tool_generate_widget">交互卡片</string>
+  <string name="tool_generate_widget_description">调用独立卡片生成模型，根据自包含需求生成并直接展示可交互卡片。</string>
   <string name="web_tools_group_service">服务</string>
   <string name="web_tools_search_service">网页搜索</string>
   <string name="web_tools_fetch_service">网页读取</string>
@@ -1567,6 +1569,15 @@
   <string name="conversation_title_settings_reasoning_unsupported">Not supported by selected model</string>
   <string name="conversation_title_settings_note">Generated after the first reply. A lightweight model is recommended.</string>
   <string name="conversation_title_settings_disabled">Disabled</string>
+  <string name="card_generation_settings_title">Card generation model</string>
+  <string name="card_generation_settings_group">Card Generation</string>
+  <string name="card_generation_settings_model">Card model</string>
+  <string name="card_generation_settings_disabled">Off (use current reply)</string>
+  <string name="card_generation_settings_disabled_hint">Use the current chat model and inline cards</string>
+  <string name="card_generation_settings_note">The dedicated model only generates card HTML. On failure it falls back to plain text or the original inline card, without affecting chat.</string>
+  <string name="widget_card_generating">Generating interactive card…</string>
+  <string name="widget_card_failed">Interactive card generation failed</string>
+  <string name="widget_card_unrenderable">Interactive card content cannot be displayed</string>
   <string name="assistant_overlay_settings_title">Floating assistant</string>
   <string name="assistant_overlay_settings_group">Model &amp; Reasoning</string>
   <string name="assistant_overlay_settings_model">Assistant model</string>

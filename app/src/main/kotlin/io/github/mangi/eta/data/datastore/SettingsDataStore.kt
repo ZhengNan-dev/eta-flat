@@ -23,6 +23,7 @@ import io.github.mangi.eta.data.model.DEFAULT_INTERFACE_SCALE
 import io.github.mangi.eta.data.model.EmptyStateSuggestionMode
 import io.github.mangi.eta.data.model.StartupConversationMode
 import io.github.mangi.eta.data.model.AssistantOverlaySettings
+import io.github.mangi.eta.data.model.CardGenerationSettings
 import io.github.mangi.eta.data.model.ConversationTitleSettings
 import io.github.mangi.eta.data.model.ImageGenSettings
 import io.github.mangi.eta.data.model.SpeechSettings
@@ -44,6 +45,7 @@ internal object SettingsDataStore {
     private val IMAGE_GEN_SETTINGS = stringPreferencesKey("image_gen_settings_v1")
     private val SUBAGENT_SETTINGS = stringPreferencesKey("subagent_settings_v1")
     private val CONVERSATION_TITLE_SETTINGS = stringPreferencesKey("conversation_title_settings_v1")
+    private val CARD_GENERATION_SETTINGS = stringPreferencesKey("card_generation_settings_v1")
     private val ASSISTANT_OVERLAY_SETTINGS = stringPreferencesKey("assistant_overlay_settings_v1")
     private val speechJson = Json {
         ignoreUnknownKeys = true
@@ -144,6 +146,26 @@ internal object SettingsDataStore {
     suspend fun setConversationTitleSettings(settings: ConversationTitleSettings) {
         ensureInitialized()
         dataStore.edit { it[CONVERSATION_TITLE_SETTINGS] = speechJson.encodeToString(settings) }
+    }
+
+    fun cardGenerationSettingsFlow(): Flow<CardGenerationSettings> {
+        ensureInitialized()
+        return dataStore.data
+            .catch { cause ->
+                if (cause is IOException) emit(emptyPreferences()) else throw cause
+            }
+            .map { prefs ->
+                prefs[CARD_GENERATION_SETTINGS]?.let { raw ->
+                    runCatching { speechJson.decodeFromString<CardGenerationSettings>(raw) }.getOrNull()
+                } ?: CardGenerationSettings()
+            }
+    }
+
+    suspend fun cardGenerationSettings(): CardGenerationSettings = cardGenerationSettingsFlow().first()
+
+    suspend fun setCardGenerationSettings(settings: CardGenerationSettings) {
+        ensureInitialized()
+        dataStore.edit { it[CARD_GENERATION_SETTINGS] = speechJson.encodeToString(settings) }
     }
 
     fun assistantOverlaySettingsFlow(): Flow<AssistantOverlaySettings> {

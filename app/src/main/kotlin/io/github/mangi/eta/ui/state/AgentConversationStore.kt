@@ -12,6 +12,8 @@ import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
+import io.github.mangi.eta.agent.widget.WidgetActivityPayload
 import io.github.mangi.eta.data.db.ChunkedTextDao
 import io.github.mangi.eta.data.db.ConversationContextCheckpointEntity
 import io.github.mangi.eta.data.db.ConversationEntity
@@ -490,10 +492,12 @@ internal object AgentConversationStore {
             is ToolActivityMessageUi -> message.copy(
                 argumentsSummary = message.argumentsSummary.take(256),
                 command = message.command?.let { raw ->
-                    if (FileActivityPayload.isEncoded(raw)) {
-                        FileActivityPayload.sanitizeForWire(raw, 512)
-                    } else {
-                        raw.take(256)
+                    when {
+                        FileActivityPayload.isEncoded(raw) ->
+                            FileActivityPayload.sanitizeForWire(raw, 512)
+                        message.toolName == AgentWidgetToolCatalog.TOOL_NAME ->
+                            WidgetActivityPayload.sanitizeForWire(raw)
+                        else -> raw.take(256)
                     }
                 },
                 resultSummary = message.resultSummary?.take(256),

@@ -19,6 +19,7 @@ import io.github.mangi.eta.agent.model.provider.AgentModelFailure
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.imagegen.ImageGenToolExecutor
+import io.github.mangi.eta.agent.model.AgentLoop
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.memory.AgentMemoryContextBuilder
 import io.github.mangi.eta.agent.memory.ConversationMemoryPins
@@ -48,6 +49,9 @@ import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.PendingSkillConflictCapabilityParser
 import io.github.mangi.eta.agent.tool.ToolExecutionDecision
 import io.github.mangi.eta.agent.voice.EtaAssistantOverlayService
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
+import io.github.mangi.eta.agent.widget.WidgetActivityPayload
+import io.github.mangi.eta.agent.widget.WidgetToolExecutor
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.AppStrings
@@ -109,6 +113,7 @@ internal class AgentRuntimeRunExecutor(
         var guiRun: GuiControlCoordinator.RunControl? = null
         var browserBinding: AutoCloseable? = null
         var response: AgentModelClient.ModelResponse.Text? = null
+        var loopStopMeta: AgentLoop.StopMeta? = null
         var cancelled = false
         var checkpointRecorder: AgentRunCheckpointRecorder? = null
         val timing = AgentRunTiming(AndroidAgentLogger)
@@ -390,6 +395,18 @@ internal class AgentRuntimeRunExecutor(
                 roleplayContext == null &&
                 scheduledRunContext == null &&
                 activeProfile != AgentToolProfile.PURE_CHAT
+            val widgetGenerationEnabled = request.operation == AgentRuntimeWire.OP_CHAT &&
+                activeProfile != AgentToolProfile.PURE_CHAT &&
+                Prefs.isToolEnabled(AgentWidgetToolCatalog.TOOL_NAME) &&
+                runBlocking {
+                    runCatching {
+                        RuntimeConfigRepository.cardGenerationRuntimeConfig() != null
+                    }.getOrDefault(false)
+                }
+            val widgetToolExecutor = WidgetToolExecutor(
+                runController = runController,
+                loadConfig = { RuntimeConfigRepository.cardGenerationRuntimeConfig() },
+            )
             val baseExtraSystemContext = listOfNotNull(
                 projectContext?.buildSystemGuidance()?.takeIf { it.isNotBlank() },
                 scheduledRunContext?.buildSystemGuidance()?.takeIf { it.isNotBlank() },
@@ -407,6 +424,7 @@ internal class AgentRuntimeRunExecutor(
                     supportsHistoryTool(request.operation),
                 includeScheduledSelfRunTools = scheduledRunContext != null,
                 includeImageGenTool = imageGenEnabled,
+                includeWidgetTool = widgetGenerationEnabled,
             ).also { tools ->
                 if (orchestratorActive) {
                     tools.put(AgentOrchestratorToolCatalog.handoffSchema())
@@ -421,6 +439,7 @@ internal class AgentRuntimeRunExecutor(
                     includeScheduledManageTool = supportsHistoryTool(request.operation),
                     includeScheduledSelfRunTools = false,
                     includeImageGenTool = imageGenEnabled,
+                    includeWidgetTool = widgetGenerationEnabled,
                 ).also { tools ->
                     tools.put(AgentOrchestratorToolCatalog.reportSchema())
                 }
@@ -451,7 +470,19 @@ internal class AgentRuntimeRunExecutor(
                 else -> scheduledToolFilter
             }
             val runToolExecutor = AgentModelClient.ToolExecutor { call ->
-                if (call.name in ImageGenToolCatalog.names) {
+                if (call.name == AgentWidgetToolCatalog.TOOL_NAME) {
+                    if (!widgetGenerationEnabled || !Prefs.isToolEnabled(call.name)) {
+                        AgentModelClient.ToolResult(
+                            JSONObject()
+                                .put("ok", false)
+                                .put("code", "TOOL_DISABLED")
+                                .put("message", "独立卡片生成不可用或工具已关闭，本次未执行")
+                                .toString(),
+                        )
+                    } else {
+                        widgetToolExecutor.execute(call)
+                    }
+                } else if (call.name in ImageGenToolCatalog.names) {
                     if (!Prefs.isToolEnabled(call.name)) {
                         AgentModelClient.ToolResult(
                             JSONObject()
@@ -616,6 +647,8 @@ internal class AgentRuntimeRunExecutor(
                 memoryContext = memoryContext,
                 additionalTools = runTools,
                 executionContext = executor.terminalExecutionContext,
+                earlyStopToolName = if (widgetGenerationEnabled) AgentWidgetToolCatalog.TOOL_NAME else null,
+                onLoopStopMeta = { meta -> loopStopMeta = meta },
             ) { event ->
                 timing.accept(event)
                 acceptEvent(
@@ -627,6 +660,13 @@ internal class AgentRuntimeRunExecutor(
                 )
             }
             response = completedResponse
+            val widgetToolSucceeded =
+                WidgetActivityPayload.transcriptHasSuccessfulWidgetCall(completedResponse.transcript)
+            val suppressEmptyResult = completedResponse.content.isBlank() && (
+                (widgetGenerationEnabled &&
+                    loopStopMeta?.stopKind == AgentLoop.StopKind.EARLY_TOOL_STOP) ||
+                    widgetToolSucceeded
+                )
             AgentRuntimeWire.RunResult(
                 runId = request.runId,
                 ok = true,
@@ -636,6 +676,7 @@ internal class AgentRuntimeRunExecutor(
                 contextSnapshot = completedResponse.contextSnapshot?.copy(operationId = request.runId),
                 operation = request.operation,
                 rewriteTargetMessageId = request.rewriteTargetMessageId,
+                suppressEmptyResult = suppressEmptyResult,
             )
         } catch (throwable: Throwable) {
             // 失败时历史是否完整落盘不确定，放弃固定的记忆快照；记忆未变时重新注入的内容逐字节相同。
@@ -792,12 +833,14 @@ internal class AgentRuntimeRunExecutor(
             includeScheduledManageTool: Boolean = false,
             includeScheduledSelfRunTools: Boolean = false,
             includeImageGenTool: Boolean = false,
+            includeWidgetTool: Boolean = false,
         ): JSONArray = JSONArray(mcpTools.toString()).also { tools ->
             if (subagentAllowed) AgentSubagentToolCatalog.appendSchemas(tools)
             if (includeHistoryTool) tools.put(AgentConversationToolCatalog.schema())
             if (includeScheduledManageTool) ScheduledTaskToolCatalog.appendManageTool(tools)
             if (includeScheduledSelfRunTools) ScheduledTaskToolCatalog.appendSelfRunTools(tools)
             if (includeImageGenTool) ImageGenToolCatalog.appendTo(tools)
+            if (includeWidgetTool) AgentWidgetToolCatalog.appendTo(tools)
             if (includeCharacterMemoryTools) {
                 val temp = JSONArray().also(CharacterMemoryTools::appendSchemas)
                 for (index in 0 until temp.length()) {

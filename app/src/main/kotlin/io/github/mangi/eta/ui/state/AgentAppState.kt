@@ -3057,7 +3057,7 @@ internal class AgentAppState(
             }
             else -> {
                 val notice = when {
-                    result.ok && result.content.isNotBlank() -> null
+                    result.ok && (result.content.isNotBlank() || result.suppressEmptyResult) -> null
                     result.ok -> SystemNoticeCode.EmptyResult
                     isStoppedResultError(result.error) ->
                         SystemNoticeCode.Stopped

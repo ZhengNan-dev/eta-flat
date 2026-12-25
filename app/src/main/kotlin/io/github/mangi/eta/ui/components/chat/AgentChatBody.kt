@@ -94,6 +94,7 @@ import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
 import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
 import io.github.mangi.eta.agent.question.FormattedUserQuestionReply
 import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
@@ -1472,6 +1473,7 @@ private fun AgentTimelineEntry.contentType(): Any = when (this) {
     is AgentTimelineEntry.Message -> when (val message = message) {
         is ToolActivityMessageUi -> when (message.toolName) {
             ImageGenToolCatalog.TOOL_NAME -> "chat-item:imagegen"
+            AgentWidgetToolCatalog.TOOL_NAME -> "chat-item:widget"
             AgentUserQuestionToolCatalog.TOOL_NAME -> "chat-item:user-question"
             else -> "chat-item:tool-activity"
         }
@@ -1489,6 +1491,7 @@ private fun AgentChatMessageUi.isWorkProcessMessage(): Boolean =
         this is ToolSummaryMessageUi ||
         (this is ToolActivityMessageUi &&
             toolName != ImageGenToolCatalog.TOOL_NAME &&
+            toolName != AgentWidgetToolCatalog.TOOL_NAME &&
             toolName != AgentUserQuestionToolCatalog.TOOL_NAME)
 
 /**

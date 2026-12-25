@@ -41,6 +41,7 @@
     <string name="trace_arg_read_image">View image</string>
     <string name="trace_arg_edit_image">Edit image</string>
     <string name="trace_arg_generate_image">Generate image</string>
+    <string name="trace_arg_generate_widget">Generate interactive card</string>
     <string name="trace_arg_image_count">%1$s · %2$d images</string>
     <string name="trace_arg_open_uri">Open in external app</string>
     <string name="trace_arg_browser_action">Browser action</string>
@@ -205,6 +206,7 @@
         <item quantity="other">Generated %1$d images</item>
     </plurals>
     <string name="trace_res_image_gen_done">Image generation completed</string>
+    <string name="trace_res_widget_generated">Interactive card ready</string>
     <string name="trace_res_done">Done</string>
     <string name="trace_res_failed">Failed</string>
     <string name="trace_res_saved">Saved</string>

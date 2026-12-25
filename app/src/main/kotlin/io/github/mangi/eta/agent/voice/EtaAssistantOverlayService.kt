@@ -675,7 +675,8 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             )
         }
         val notice = when {
-            result.ok && result.content.isBlank() -> SystemNoticeCode.EmptyResult
+            result.ok && (result.content.isNotBlank() || result.suppressEmptyResult) -> null
+            result.ok -> SystemNoticeCode.EmptyResult
             !result.ok && (
                 result.error == LEGACY_STOPPED_ERROR ||
                     result.error == SYNTHETIC_STOPPED ||

@@ -15,6 +15,7 @@ import org.json.JSONArray
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.ipc.AgentEventJsonCodec
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
+import io.github.mangi.eta.agent.widget.WidgetActivityPayload
 
 /**
  * Process-persistent archive for externally initiated runs that should later be
@@ -104,6 +105,16 @@ internal object AgentRunArchiveStore {
 
     private fun RuntimeArchiveRunWithEvents.toDomain(): ArchivedRun? =
         runCatching {
+            val restoredTranscript = AgentConversationCodec.decodeTranscript(run.transcriptJson).ifEmpty {
+                if (!run.ok || run.content.isBlank()) return@ifEmpty emptyList()
+                listOf(
+                    AgentModelClient.ConversationMessage(
+                        role = "assistant",
+                        content = run.content,
+                        reasoningContent = run.reasoningContent,
+                    )
+                )
+            }
             ArchivedRun(
                 handoff = AgentRuntimeWire.EntryHandoff(
                     id = run.handoffId,
@@ -120,16 +131,8 @@ internal object AgentRunArchiveStore {
                     contextSnapshot = AgentContextSnapshot.decode(run.contextSnapshotJson),
                     operation = run.operation,
                     rewriteTargetMessageId = run.rewriteTargetMessageId,
-                    transcript = AgentConversationCodec.decodeTranscript(run.transcriptJson).ifEmpty {
-                        if (!run.ok || run.content.isBlank()) return@ifEmpty emptyList()
-                        listOf(
-                            AgentModelClient.ConversationMessage(
-                                role = "assistant",
-                                content = run.content,
-                                reasoningContent = run.reasoningContent,
-                            )
-                        )
-                    },
+                    transcript = restoredTranscript,
+                    suppressEmptyResult = WidgetActivityPayload.transcriptHasSuccessfulWidgetCall(restoredTranscript),
                 ),
                 createdAt = run.createdAt,
                 userImagePreviews = JSONArray(run.userImagePreviewsJson).let { previews ->

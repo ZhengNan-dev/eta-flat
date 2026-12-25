@@ -2,6 +2,8 @@ package io.github.mangi.eta.ui.state
 
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
+import io.github.mangi.eta.agent.widget.WidgetActivityPayload
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.CompactionOutcome
@@ -891,6 +893,78 @@ class AgentRunMessageProjectorTest {
         )
         assertEquals(completed, (finishedValid.last() as ToolActivityMessageUi).command)
         assertSame(finishedValid, projector.applyEvent(runId, progressEvent, finishedValid))
+    }
+
+    @Test
+    fun widgetToolFinishValidatesPayloadAndSuppressedEmptyResultKeepsShortAssistant() {
+        val projector = AgentRunMessageProjector { 1_000L }
+        val runId = "run-widget"
+        val initial = WidgetActivityPayload(title = "卡片", brief = "需求").encode()
+        val valid = WidgetActivityPayload(
+            title = "卡片",
+            brief = "需求",
+            html = "<div>ok</div>",
+            model = "m",
+        ).encode()
+        var messages: List<AgentChatMessageUi> = listOf(UserMessageUi("user-$runId", "画卡片"))
+        messages = projector.applyEvent(
+            runId,
+            AgentEvent.ToolStarted(
+                round = 1,
+                toolCallId = "call-w",
+                name = AgentWidgetToolCatalog.TOOL_NAME,
+                argsPreview = "生成交互卡片",
+                command = initial,
+            ),
+            messages,
+        )
+        messages = projector.finishTool(
+            runId,
+            AgentEvent.ToolFinished(
+                round = 1,
+                toolCallId = "call-w",
+                name = AgentWidgetToolCatalog.TOOL_NAME,
+                resultSummary = "交互卡片生成完成",
+                imageCount = 0,
+                imageBytes = 0,
+                success = true,
+                command = "{\"version\":1",
+            ),
+            messages,
+        )
+        val corrupt = messages.last() as ToolActivityMessageUi
+        assertEquals(initial, corrupt.command)
+        assertEquals(ToolActivityStatusUi.Success, corrupt.status)
+
+        messages = projector.finishTool(
+            runId,
+            AgentEvent.ToolFinished(
+                round = 1,
+                toolCallId = "call-w",
+                name = AgentWidgetToolCatalog.TOOL_NAME,
+                resultSummary = "交互卡片生成完成",
+                imageCount = 0,
+                imageBytes = 0,
+                success = true,
+                command = valid,
+            ),
+            messages,
+        )
+        assertEquals(valid, (messages.last() as ToolActivityMessageUi).command)
+
+        val withAssistant = messages + AgentMessageUi(
+            id = "assistant-$runId-1-0",
+            content = "完成",
+            isStreaming = true,
+        )
+        val finalized = AgentRunMessageProjector.applyResult(runId, withAssistant, "", null)
+        val assistant = finalized.filterIsInstance<AgentMessageUi>().single()
+        assertEquals("完成", assistant.content)
+        assertFalse(assistant.isStreaming)
+
+        val suppressed = AgentRunMessageProjector.applyResult(runId, messages, "", null)
+        assertEquals(messages.size, suppressed.size)
+        assertTrue(suppressed.none { it is SystemNoticeMessageUi })
     }
 
     @Test
