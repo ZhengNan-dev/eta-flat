@@ -977,13 +977,8 @@ internal fun AgentChatInputBar(
             }
             prevImeBottomPx = imeBottomPx
         }
-        val isFlatExpanded = isInputFocused ||
-            textFieldState.text.isNotEmpty() ||
-            pendingImages.isNotEmpty() ||
-            pendingFileReferences.isNotEmpty() ||
-            isEditingMessage ||
-            isHoldingSpeech ||
-            isThinkingPopupOpen
+        // 输入框常驻展开（两行：文本区 + 底部操作行），失焦/空文本也不缩成细条。
+        val isFlatExpanded = true
         val expandProgress by animateFloatAsState(
             targetValue = if (isFlatExpanded) 1f else 0f,
             animationSpec = spring(
