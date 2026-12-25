@@ -22,6 +22,7 @@ import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.provider.OfficialModelCatalog
 import io.github.mangi.eta.data.provider.ProviderConnectionProfile
+import io.github.mangi.eta.data.provider.ReasoningCapabilityResolver
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
@@ -104,7 +105,12 @@ internal object RemoteModelFetcher {
                     profile == null && provider is AnthropicProviderSetting -> fetchAnthropic(provider, controller, client, credentials)
                     else -> fetchOpenAiCompatible(provider, controller, client, credentials)
                 }
-                val models = if (profile == ProviderConnectionProfile.OPENAI_CODEX) fetched else fetched.filter(::isChatCapableModel)
+                val chatModels = if (profile == ProviderConnectionProfile.OPENAI_CODEX) fetched else fetched.filter(::isChatCapableModel)
+                val models = if (profile == null && !provider.isBuiltIn) {
+                    withGatewayThinkingDefault(chatModels)
+                } else {
+                    chatModels
+                }
                 controller.throwIfCancelled()
                 if (binding != null && !credentials.isCurrent(binding)) {
                     throw ProviderAuthException(
@@ -146,6 +152,24 @@ internal object RemoteModelFetcher {
         override fun accessToken(providerId: String, authMode: String, controller: AgentRunController, rejected: String?) =
             ProviderCredentialRepository.accessToken(providerId, authMode, controller, rejected)
     }
+
+    /**
+     * 自定义网关的 `/models` 通常不返回思考能力字段。导入时把“未声明”落盘为
+     * 默认支持思考，编辑页开关与模型标签随之显示开启；网关明确声明不支持
+     * （reasoning=false）或已给出档位元数据的模型保持原样。
+     */
+    internal fun withGatewayThinkingDefault(models: List<Model>): List<Model> =
+        models.map { model ->
+            if (model.reasoning != null) {
+                model
+            } else {
+                model.copy(
+                    reasoning = true,
+                    reasoningCapabilities = model.reasoningCapabilities
+                        ?: ReasoningCapabilityResolver.gatewayDefaultCapabilities(model.modelId),
+                )
+            }
+        }
 
     internal fun parseOpenAiModels(body: String): List<Model> =
         modelArray(body, "data").map { element ->

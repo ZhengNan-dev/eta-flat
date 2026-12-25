@@ -34,7 +34,6 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,7 +57,6 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeClient
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.data.model.AppearanceSettings
-import io.github.mangi.eta.data.model.ChatChromeStyle
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.MainActivity
 import io.github.mangi.eta.ui.conversationHandoffStartMode
@@ -137,7 +135,6 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
     private var windowManager: WindowManager? = null
     private var windowView: ComposeView? = null
     private var windowParams: WindowManager.LayoutParams? = null
-    private var lastAppliedBlurRadiusPx: Int = 0
     private var detachingWindowView: View? = null
     private val windowDetachCallbacks = mutableListOf<(Boolean) -> Unit>()
     private var backInvokedDispatcher: OnBackInvokedDispatcher? = null
@@ -360,12 +357,9 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         val view = createComposeView {
             val appearance by AppearanceSettingsRepository.settingsFlow()
                 .collectAsStateWithLifecycle(initialValue = AppearanceSettings())
-            val blurBehindSheet = uiState.messages.isNotEmpty() &&
-                appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
-                !handoffExitRequested
-            LaunchedEffect(blurBehindSheet) {
-                updateWindowBlurBehind(blurBehindSheet)
-            }
+            // 背景不要模糊：窗口全屏，系统跨窗模糊会把整屏背景糊掉。
+            // 只让控件（建议胶囊/输入框/内容卡）用半透明玻璃表面，
+            // 窗口本身不加跨窗模糊、不压暗，背景保持清晰。
             AgentAppTheme(
                 appearance = appearance,
                 applyInterfaceScale = false,
@@ -425,6 +419,7 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
                             },
                         handoffRunning = handoffInProgress,
                         exitRequested = handoffExitRequested,
+                        glassControls = !handoffExitRequested,
                         onOpenConversation = ::openConversation,
                     )
                 }
@@ -446,7 +441,6 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.START
-            dimAmount = 0f
             setFitInsetsTypes(0)
             layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -681,7 +675,8 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             )
         }
         val notice = when {
-            result.ok && result.content.isBlank() -> SystemNoticeCode.EmptyResult
+            result.ok && (result.content.isNotBlank() || result.suppressEmptyResult) -> null
+            result.ok -> SystemNoticeCode.EmptyResult
             !result.ok && (
                 result.error == LEGACY_STOPPED_ERROR ||
                     result.error == SYNTHETIC_STOPPED ||
@@ -756,31 +751,6 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         runCatching { wm.updateViewLayout(view, params) }
     }
 
-    private fun updateWindowBlurBehind(enabled: Boolean) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        val wm = windowManager ?: return
-        val view = windowView ?: return
-        val params = windowParams ?: return
-        val crossWindowBlurSupported = runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
-        val targetRadiusPx = if (enabled && crossWindowBlurSupported) {
-            (24f * resources.displayMetrics.density).toInt()
-        } else {
-            0
-        }
-        if (targetRadiusPx == lastAppliedBlurRadiusPx) return
-        if (targetRadiusPx > 0) {
-            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-            params.blurBehindRadius = targetRadiusPx
-        } else {
-            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
-            params.blurBehindRadius = 0
-        }
-        val updated = runCatching { wm.updateViewLayout(view, params) }.isSuccess
-        if (updated) {
-            lastAppliedBlurRadiusPx = targetRadiusPx
-        }
-    }
-
     private fun hideForForegroundOperation(onComplete: ((Boolean) -> Unit)? = null) {
         hiddenForForegroundOperation = true
         EtaVoiceInteractionSession.requestHideForForegroundOperation(this)
@@ -808,7 +778,6 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
             windowView = null
             windowParams = null
             windowManager = null
-            lastAppliedBlurRadiusPx = 0
             onComplete?.invoke(true)
             return
         }
@@ -846,7 +815,6 @@ internal class EtaAssistantOverlayService : Service(), LifecycleOwner, SavedStat
         windowView = null
         windowParams = null
         windowManager = null
-        lastAppliedBlurRadiusPx = 0
         if (!view.isAttachedToWindow) {
             view.removeOnAttachStateChangeListener(attachListener)
             finishWindowDetach(success = true)

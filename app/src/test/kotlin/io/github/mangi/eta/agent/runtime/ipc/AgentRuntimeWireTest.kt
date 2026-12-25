@@ -7,6 +7,8 @@ import android.util.Base64
 import io.github.mangi.eta.agent.media.AgentImageCodec
 import io.github.mangi.eta.agent.media.ModelImageBudget
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
+import io.github.mangi.eta.agent.widget.WidgetActivityPayload
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderTypes
@@ -28,8 +30,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import io.github.mangi.eta.agent.runtime.AgentRuntimeSession
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
-import io.github.mangi.eta.agent.runtime.archive.recoveryProjection
-import io.github.mangi.eta.agent.runtime.archive.replayProjection
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34, 36])
@@ -856,6 +856,60 @@ class AgentRuntimeWireTest {
             elapsedMs = 500L,
         )
         assertEquals(shortEnd, AgentEventJsonCodec.decode(AgentEventJsonCodec.encode(shortEnd)))
+    }
+
+    @Test
+    fun widgetToolCommandBypasses16kTruncationAndDropsCorruptOrOversizePayload() {
+        val html = "<div class=\"card\">" + "内容".repeat(9_000) + "</div>"
+        val payload = WidgetActivityPayload(title = "大卡片", brief = "需求", html = html, model = "m")
+        val encoded = payload.encode()
+        assertTrue(encoded.length > 16_000)
+        assertTrue(WidgetActivityPayload.isWireSafe(encoded))
+        val finished = AgentEvent.ToolFinished(
+            round = 1,
+            toolCallId = "w-1",
+            name = AgentWidgetToolCatalog.TOOL_NAME,
+            resultSummary = "交互卡片生成完成",
+            imageCount = 0,
+            imageBytes = 0,
+            success = true,
+            command = encoded,
+        )
+        val restored = AgentRuntimeWire.eventFromBundle(AgentRuntimeWire.eventToBundle(finished)) as AgentEvent.ToolFinished
+        assertEquals(encoded, restored.command)
+        val jsonRestored = AgentEventJsonCodec.decode(AgentEventJsonCodec.encode(finished)) as AgentEvent.ToolFinished
+        assertEquals(encoded, jsonRestored.command)
+
+        val started = AgentEvent.ToolStarted(
+            round = 1,
+            toolCallId = "w-1",
+            name = AgentWidgetToolCatalog.TOOL_NAME,
+            argsPreview = "生成交互卡片",
+            command = WidgetActivityPayload(title = "大卡片", brief = "需求").encode(),
+        )
+        val restoredStarted = AgentRuntimeWire.eventFromBundle(AgentRuntimeWire.eventToBundle(started)) as AgentEvent.ToolStarted
+        assertEquals(started.command, restoredStarted.command)
+
+        val corrupt = finished.copy(command = encoded.take(20_000))
+        val corruptOut = AgentRuntimeWire.eventFromBundle(AgentRuntimeWire.eventToBundle(corrupt)) as AgentEvent.ToolFinished
+        assertNull(corruptOut.command)
+
+        val oversize = finished.copy(
+            command = """{"version":1,"html":"<div>ok</div>","padding":"${"x".repeat(130_000)}"}""",
+        )
+        val oversizeOut = AgentRuntimeWire.eventFromBundle(AgentRuntimeWire.eventToBundle(oversize)) as AgentEvent.ToolFinished
+        assertNull(oversizeOut.command)
+    }
+
+    @Test
+    fun suppressedEmptyResultSurvivesResultBundle() {
+        val result = AgentRuntimeWire.RunResult(
+            runId = "widget-run",
+            ok = true,
+            content = "",
+            suppressEmptyResult = true,
+        )
+        assertEquals(result, AgentRuntimeWire.runResultFromBundle(AgentRuntimeWire.toBundle(result)))
     }
 
     @Test

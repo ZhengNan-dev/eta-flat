@@ -415,6 +415,31 @@ class AgentPromptBuilderTest {
         assertFalse(focusDev.contains("<web_and_browser>"))
     }
 
+    @Test
+    fun widgetToolInstructionReplacesInlineWidgetOnlyWhenVisible() {
+        val config = modelConfig("", terminalTools = false, browserTools = false)
+        fun core(visible: Set<String>?): String = AgentPromptBuilder.buildSystemMessages(
+            config = config,
+            skillContext = SkillContext.EMPTY,
+            memoryContext = AgentMemoryContext.DISABLED,
+            rootAvailable = true,
+            visibleToolNames = visible,
+        ).systemContents().joinToString("\n")
+
+        val withWidget = core(setOf("generate_widget"))
+        assertTrue(withWidget.contains("调用 `generate_widget`"))
+        assertTrue(withWidget.contains("<widget_brief>") || withWidget.contains("brief"))
+        assertTrue(withWidget.contains("不要再输出 `eta-widget`"))
+        assertFalse(withWidget.contains("开放式 UI 可用 `eta-widget`"))
+
+        val withoutWidget = core(setOf("observe_screen"))
+        assertTrue(withoutWidget.contains("开放式 UI 可用 `eta-widget`"))
+        assertFalse(withoutWidget.contains("调用 `generate_widget`"))
+
+        val unknownTools = core(null)
+        assertTrue(unknownTools.contains("开放式 UI 可用 `eta-widget`"))
+    }
+
     private fun modelConfig(
         systemPrompt: String,
         terminalTools: Boolean,

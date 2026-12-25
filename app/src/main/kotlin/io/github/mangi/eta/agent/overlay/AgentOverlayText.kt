@@ -56,7 +56,6 @@ internal fun toolDisplayName(resources: Resources, name: String): String {
 @StringRes
 internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "observe_screen" -> R.string.tool_observe_screen
-    "app_inspect" -> R.string.tool_app_inspect
     "release_gui" -> R.string.tool_release_gui
     "present_to_user" -> R.string.tool_present_to_user
     "tap" -> R.string.tool_tap
@@ -84,11 +83,9 @@ internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "open_uri" -> R.string.tool_open_uri
     "browser_use" -> R.string.tool_browser_use
     "web_search" -> R.string.tool_web_search
-    "image_search" -> R.string.tool_image_search
     "fetch_url" -> R.string.tool_fetch_url
     "generate_image" -> R.string.tool_generate_image
-    "update_task_list" -> R.string.tool_update_task_list
-    "ask_user_question" -> R.string.tool_ask_user_question
+    "generate_widget" -> R.string.tool_generate_widget
     "terminal" -> R.string.tool_terminal
     "terminal_job" -> R.string.tool_terminal_job
     "terminal_daemon" -> R.string.tool_terminal_daemon
@@ -103,8 +100,6 @@ internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "list_directory" -> R.string.tool_list_directory
     "memory_get" -> R.string.tool_memory_get
     "memory_write" -> R.string.tool_memory_write
-    "handoff_to_executor" -> R.string.tool_handoff_to_executor
-    "report_to_planner" -> R.string.tool_report_to_planner
     "subagent" -> R.string.tool_subagent
     "subagent_profile" -> R.string.tool_subagent_profile
     "set_alarm" -> R.string.tool_set_alarm

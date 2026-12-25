@@ -238,7 +238,9 @@ private class BlockConverter(
                 return MarkdownRichPlaceholder(
                     offset = node.startOffset,
                     kindLabel = RichBlockParser.placeholderLabelFor(language),
-                    rawPreview = rawBody,
+                    // 占位预览只显示前 3 行：截断到 240 字符后流式增量不再
+                    // 每帧把整段源码交给 Text 测量，占位块实例也可保持相等跳过重组。
+                    rawPreview = rawBody.take(240),
                 )
             }
             when (RichBlockParser.normalizeLanguage(language)) {
@@ -259,6 +261,9 @@ private class BlockConverter(
                 }
                 "eta-video", "video" -> RichBlockParser.parseVideoCard(rawBody)?.let {
                     return MarkdownVideoCard(node.startOffset, it)
+                }
+                "eta-widget", "widget" -> RichBlockParser.parseWidget(rawBody)?.let {
+                    return MarkdownWidget(node.startOffset, it)
                 }
             }
         }
@@ -469,6 +474,7 @@ internal fun List<MarkdownBlock>.revealKeys(): Set<RevealBlockKey> = buildSet {
             is MarkdownInteractiveUi,
             is MarkdownDocumentCard,
             is MarkdownVideoCard,
+            is MarkdownWidget,
             -> Unit
         }
     }
@@ -494,6 +500,7 @@ private fun List<MarkdownBlock>.firstRevealKey(): RevealBlockKey? = asSequence()
             is MarkdownInteractiveUi,
             is MarkdownDocumentCard,
             is MarkdownVideoCard,
+            is MarkdownWidget,
             -> null
         }
     }

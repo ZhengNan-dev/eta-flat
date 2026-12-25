@@ -15,12 +15,14 @@ import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.model.AgentToolProfile
+import io.github.mangi.eta.agent.orchestrator.OrchestratorMode
 import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
 import io.github.mangi.eta.ui.components.chat.chatConversationCompositionKey
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.AgentHomeAction
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
+import io.github.mangi.eta.ui.model.SkillItemUi
 import io.github.mangi.eta.ui.model.roleplayChatUi
 import io.github.mangi.eta.ui.state.PluginMessageActionEntry
 
@@ -38,6 +40,8 @@ internal fun AgentHomeScreen(
     onAction: (AgentHomeAction) -> Unit,
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     orchestratorEnabled: Boolean = false,
+    orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
+    skills: List<SkillItemUi> = emptyList(),
     isLoadingConversation: Boolean = false,
     conversationLoadFailed: Boolean = false,
     historyLoadState: ConversationHistoryLoadState = ConversationHistoryLoadState.Idle,
@@ -102,7 +106,9 @@ internal fun AgentHomeScreen(
                     toolProfile = toolProfile,
                     onToolProfileSelected = { onAction(AgentHomeAction.ToolProfileSelected(it.wireValue)) },
                     orchestratorEnabled = orchestratorEnabled,
-                    onOrchestratorEnabledChange = { onAction(AgentHomeAction.OrchestratorModeChanged(it)) },
+                    skills = skills,
+                    orchestratorMode = orchestratorMode,
+                    onOrchestratorModeChange = { onAction(AgentHomeAction.OrchestratorModeChanged(it)) },
                     onCompactContext = { onAction(AgentHomeAction.CompactContext) },
                     canCompactContext = state.canCompactContext,
                     onModelSelected = { onAction(AgentHomeAction.ModelSelected(it)) },

@@ -11,6 +11,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.device.DeviceLocationProvider
 import io.github.mangi.eta.agent.device.RootAccess
+import io.github.mangi.eta.agent.device.RootPermissionGrant
 import io.github.mangi.eta.ui.model.PermissionHealthItemUi
 import io.github.mangi.eta.ui.model.PermissionHealthUiState
 import io.github.mangi.eta.ui.model.PermissionStatusUi
@@ -44,7 +45,38 @@ internal class PermissionHealthStore(
         permissionRefreshJob?.cancel()
         permissionRefreshJob = scope.launch(Dispatchers.IO) {
             val refreshed = buildPermissionHealthState(appContext)
-            withContext(Dispatchers.Main) { permissionHealthState = refreshed }
+            withContext(Dispatchers.Main) {
+                permissionHealthState = refreshed.copy(
+                    rootGranting = permissionHealthState.rootGranting,
+                    rootGrantMessage = permissionHealthState.rootGrantMessage,
+                )
+            }
+        }
+    }
+
+    /** Root 一键授权：逐项尝试授予全部权限，复检后汇报仍未成功的项目。 */
+    fun rootGrantAll() {
+        if (permissionHealthState.rootGranting) return
+        permissionHealthState = permissionHealthState.copy(rootGranting = true, rootGrantMessage = null)
+        scope.launch(Dispatchers.IO) {
+            val outcome = runCatching { RootPermissionGrant.grantAll(appContext) }
+                .getOrElse { RootPermissionGrant.Outcome(executed = false, errorCode = "ROOT_GRANT_FAILED") }
+            val refreshed = buildPermissionHealthState(appContext)
+            val stillMissing = refreshed.items
+                .filter { it.id != "root" && it.status != PermissionStatusUi.Available }
+                .map { it.title }
+            val message = when {
+                !outcome.executed -> appContext.getString(R.string.ui_permission_root_grant_failed)
+                stillMissing.isEmpty() -> appContext.getString(R.string.ui_permission_root_grant_all_done)
+                else -> appContext.getString(
+                    R.string.ui_permission_root_grant_partial,
+                    stillMissing.joinToString("、"),
+                )
+            }
+            withContext(Dispatchers.Main) {
+                permissionHealthState = refreshed.copy(rootGranting = false, rootGrantMessage = message)
+            }
+            RootAccess.refresh(appContext)
         }
     }
 }

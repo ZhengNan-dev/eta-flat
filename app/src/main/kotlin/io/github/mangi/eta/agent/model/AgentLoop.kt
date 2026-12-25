@@ -58,22 +58,18 @@ internal class AgentLoop(
     private val purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
     private val roleplayContext: RoleplayRunContext? = null,
     initialSupplementIndex: Int = 0,
-    private val loopGuard: AgentLoopGuard? = AgentLoopGuard(),
-    private val emitLoopGuardHardStopToUser: Boolean = true,
     private val externalSteeringPending: (() -> Boolean)? = null,
     private val earlyStopToolName: String? = null,
 ) {
     enum class StopKind {
         COMPLETED,
         AWAITING_USER_QUESTION,
-        LOOP_GUARD,
         EARLY_TOOL_STOP,
         STEERING_INTERRUPTED,
     }
 
     data class StopMeta(
         val stopKind: StopKind = StopKind.COMPLETED,
-        val guardReasonCode: String? = null,
         val earlyStopToolResult: AgentModelClient.ToolResult? = null,
         val sensitiveToolCallIds: Set<String> = emptySet(),
     )
@@ -406,27 +402,9 @@ internal class AgentLoop(
                     outcome.call.name == AgentUserQuestionToolCatalog.TOOL_NAME &&
                         !outcome.result.command.isNullOrBlank()
                 }
-                val guardDecision = if (awaitingQuestion == null && purpose == ProviderRequestPurpose.CHAT) {
-                    loopGuard?.onToolBatchCompleted(
-                        round = round,
-                        observations = outcomes.map { AgentLoopGuard.observeToolOutcome(it.call, it.result) },
-                    )
-                } else {
-                    null
-                }
-                outcomes.forEachIndexed { idx, outcome ->
+                outcomes.forEach { outcome ->
                     collectLocalWebSources(outcome)
-                    val toolResultMsg = AgentMessage.toolResult(outcome.call, outcome.result)
-                    val isLastForSoftRemind = guardDecision is AgentLoopGuard.GuardDecision.SoftRemind &&
-                        idx == outcomes.lastIndex
-                    if (isLastForSoftRemind) {
-                        val reminder = guardDecision.reminderText
-                        // 软提醒仅近端注入模型请求消息尾部以保 KV Cache，不写入持久 transcript。
-                        messages.add(toolResultMsg.copy(content = toolResultMsg.content + reminder))
-                        transcript.add(toolResultMsg)
-                    } else {
-                        appendMessage(toolResultMsg)
-                    }
+                    appendMessage(AgentMessage.toolResult(outcome.call, outcome.result))
                 }
                 publishTranscript()
                 appendToolImages(round, outcomes)
@@ -477,90 +455,6 @@ internal class AgentLoop(
                         sensitiveToolCallIds = ids,
                         stopMeta = StopMeta(
                             stopKind = StopKind.STEERING_INTERRUPTED,
-                            sensitiveToolCallIds = ids,
-                        ),
-                    )
-                }
-                if (guardDecision is AgentLoopGuard.GuardDecision.HardStop) {
-                    val summary = guardDecision.userSummary
-                    val ids = sensitiveToolCallIds.toSet()
-                    if (!emitLoopGuardHardStopToUser) {
-                        publishTranscript()
-                        onEvent(AgentEvent.RunFinished(round = round, contentChars = summary.length))
-                        return Result(
-                            content = summary,
-                            reasoningContent = reasoningSnapshot(),
-                            sensitiveToolCallIds = ids,
-                            stopMeta = StopMeta(
-                                stopKind = StopKind.LOOP_GUARD,
-                                guardReasonCode = guardDecision.reasonCode,
-                                sensitiveToolCallIds = ids,
-                            ),
-                        )
-                    }
-                    val guardToolCallId = "guard-$operationId-$round"
-                    // 零协议污染：不伪造 assistant.tool_call，仅写入纯文本诊断摘要并向 UI 发送合成交互卡事件。
-                    appendMessage(
-                        AgentMessage.assistant(
-                            content = summary,
-                            messageId = "assistant-$operationId-guard-$round",
-                        ),
-                    )
-                    onEvent(
-                        AgentEvent.AssistantBlockStart(
-                            round = round,
-                            kind = AgentEvent.AssistantBlockKind.TEXT,
-                            index = GUARD_ASSISTANT_BLOCK_INDEX,
-                        ),
-                    )
-                    onEvent(
-                        AgentEvent.AssistantBlockDelta(
-                            round = round,
-                            kind = AgentEvent.AssistantBlockKind.TEXT,
-                            index = GUARD_ASSISTANT_BLOCK_INDEX,
-                            deltaChars = summary.length,
-                            delta = summary,
-                        ),
-                    )
-                    onEvent(
-                        AgentEvent.AssistantBlockEnd(
-                            round = round,
-                            kind = AgentEvent.AssistantBlockKind.TEXT,
-                            index = GUARD_ASSISTANT_BLOCK_INDEX,
-                            contentChars = summary.length,
-                        ),
-                    )
-                    onEvent(
-                        AgentEvent.ToolStarted(
-                            round = round,
-                            toolCallId = guardToolCallId,
-                            name = AgentUserQuestionToolCatalog.TOOL_NAME,
-                            argsPreview = "执行已暂停 · 等待你的决策",
-                            command = null,
-                        ),
-                    )
-                    onEvent(
-                        AgentEvent.ToolFinished(
-                            round = round,
-                            toolCallId = guardToolCallId,
-                            name = AgentUserQuestionToolCatalog.TOOL_NAME,
-                            resultSummary = "等待用户选择（1 题）",
-                            imageCount = 0,
-                            imageBytes = 0,
-                            success = true,
-                            command = guardDecision.questionSpec.encode(),
-                        ),
-                    )
-                    publishTranscript()
-                    if (purpose.allowsTools) context.compact(final = true)
-                    onEvent(AgentEvent.RunFinished(round = round, contentChars = summary.length))
-                    return Result(
-                        content = summary,
-                        reasoningContent = reasoningSnapshot(),
-                        sensitiveToolCallIds = ids,
-                        stopMeta = StopMeta(
-                            stopKind = StopKind.LOOP_GUARD,
-                            guardReasonCode = guardDecision.reasonCode,
                             sensitiveToolCallIds = ids,
                         ),
                     )
@@ -807,7 +701,7 @@ internal class AgentLoop(
                     index += 1
                 }
                 val allDistinct = readOnlyBatch
-                    .map { it.name to AgentLoopGuard.normalizeArgsSignature(it.argumentsJson) }
+                    .map { it.name to normalizeArgsSignature(it.argumentsJson) }
                     .distinct()
                     .size == readOnlyBatch.size
                 if (readOnlyBatch.size == 1 || !allDistinct) {
@@ -1201,7 +1095,30 @@ internal class AgentLoop(
 
     internal companion object {
         const val READ_ONLY_CONCURRENCY_LIMIT = 3
-        private const val GUARD_ASSISTANT_BLOCK_INDEX = 99
+
+        private val WHITESPACE_REGEX = Regex("\\s+")
+
+        // 仅用于判断同一批次只读调用是否重复（决定能否并行），不限制执行次数。
+        private fun normalizeArgsSignature(argumentsJson: String): String {
+            val trimmed = argumentsJson.trim()
+            if (trimmed.isEmpty()) return "{}"
+            val parsed = runCatching { JSONObject(trimmed) }.getOrNull()
+            val canonical = if (parsed != null) {
+                parsed.remove("description")
+                val keys = parsed.keys().asSequence().toList().sorted()
+                buildString {
+                    append('{')
+                    keys.forEachIndexed { index, key ->
+                        if (index > 0) append(',')
+                        append(JSONObject.quote(key)).append(':').append(parsed.opt(key)?.toString().orEmpty())
+                    }
+                    append('}')
+                }
+            } else {
+                trimmed
+            }
+            return canonical.replace(WHITESPACE_REGEX, " ").take(256)
+        }
 
         private fun isToolResultOk(result: AgentModelClient.ToolResult): Boolean =
             runCatching { JSONObject(result.content).optBoolean("ok", true) }.getOrDefault(true)

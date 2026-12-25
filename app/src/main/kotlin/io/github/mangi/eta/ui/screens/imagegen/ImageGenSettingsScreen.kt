@@ -656,7 +656,7 @@ private fun ImageGenFeedbackBlock(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MiuixTheme.colorScheme.surfaceContainer),
+                        .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (bitmap != null) {

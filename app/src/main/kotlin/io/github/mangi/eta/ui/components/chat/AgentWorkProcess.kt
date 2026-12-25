@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -71,6 +73,8 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.agent.terminal.files.FileActivityPayload
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
+import io.github.mangi.eta.ui.components.chatBubbleGlass
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardBorder
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardSurface
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownState
@@ -136,7 +140,13 @@ internal fun AgentWorkProcess(
                 .fillMaxWidth()
                 .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 0.dp)
                 .clip(topJoinedShape)
-                .background(cardSurface, topJoinedShape)
+                .chatBubbleGlass(
+                    backdrop = LocalChatWallpaperBackdrop.current,
+                    cornerRadius = 0.dp,
+                    isDark = isDark,
+                    tintColor = cardSurface,
+                    shape = topJoinedShape,
+                )
                 .drawBehind {
                     val r = 18.dp.toPx()
                     val stroke = 0.5.dp.toPx()
@@ -170,7 +180,13 @@ internal fun AgentWorkProcess(
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 4.dp)
                 .clip(cardShape)
-                .background(cardSurface, cardShape)
+                .chatBubbleGlass(
+                    backdrop = LocalChatWallpaperBackdrop.current,
+                    cornerRadius = 16.dp,
+                    isDark = isDark,
+                    tintColor = cardSurface,
+                    shape = cardShape,
+                )
                 .border(0.5.dp, cardBorder, cardShape)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         }
@@ -533,20 +549,20 @@ internal fun ShimmerText(
             ),
             label = "work_shimmer_progress",
         )
+        val brushCache = remember(highlight) { HorizontalShimmerBrushCache(highlight) }
         Modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
                 val band = maxOf(size.width * 0.35f, 72.dp.toPx())
                 val center = -band + (size.width + band * 2f) * progress.value
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(Color.Transparent, highlight, Color.Transparent),
-                        startX = center - band,
-                        endX = center + band,
-                    ),
-                    blendMode = BlendMode.SrcAtop,
-                )
+                translate(left = center - band) {
+                    drawRect(
+                        brush = brushCache.brush(band),
+                        size = Size(band * 2f, size.height),
+                        blendMode = BlendMode.SrcAtop,
+                    )
+                }
             }
     } else {
         Modifier
@@ -559,6 +575,25 @@ internal fun ShimmerText(
         overflow = TextOverflow.Ellipsis,
         modifier = modifier.then(shimmerModifier),
     )
+}
+
+/** 扫光高光带宽度变化时才重建渐变；绘制帧只按进度平移已缓存的画刷。 */
+private class HorizontalShimmerBrushCache(private val highlight: Color) {
+    private var lastBand = Float.NaN
+    private var cached: Brush? = null
+
+    fun brush(band: Float): Brush {
+        val existing = cached
+        if (existing != null && lastBand == band) return existing
+        val created = Brush.horizontalGradient(
+            colors = listOf(Color.Transparent, highlight, Color.Transparent),
+            startX = 0f,
+            endX = band * 2f,
+        )
+        lastBand = band
+        cached = created
+        return created
+    }
 }
 
 @Composable

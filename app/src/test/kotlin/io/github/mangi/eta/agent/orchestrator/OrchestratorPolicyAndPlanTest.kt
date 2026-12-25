@@ -133,8 +133,8 @@ class OrchestratorPolicyAndPlanTest {
         assertEquals(TaskListItemStatus.FAILED, failSnap.items[0].status)
         assertEquals("文件不存在", failSnap.items[0].detail)
 
-        val frozen = fallbackSpec.toFrozenSystemPrompt(cycleIndex = 1, maxCycles = 3)
-        assertTrue(frozen.contains("<frozen_execution_plan cycle=\"1/3\">"))
+        val frozen = fallbackSpec.toFrozenSystemPrompt(cycleIndex = 1)
+        assertTrue(frozen.contains("<frozen_execution_plan cycle=\"1\">"))
         assertTrue(frozen.contains("改 Parser.kt 第 42 行"))
         assertNull(OrchestratorPlanSpec.fromArgumentsJson("""{"goal":"","plan":"x"}"""))
     }

@@ -37,14 +37,22 @@ internal object GeminiModelCapabilities {
         false -> ModelReasoningCapabilities()
         true -> model.reasoningCapabilitiesOverride ?: ModelReasoningCapabilities()
         null -> if (model.reasoning == false) ModelReasoningCapabilities() else {
-            model.reasoningCapabilities ?: requestReasoningCapabilities(model.modelId)
+            // 旧版网关默认落盘的全档位不是真实元数据，按模型名重新取档。
+            model.reasoningCapabilities
+                ?.takeUnless(ReasoningCapabilityResolver::isLegacyGatewayDefault)
+                ?: requestReasoningCapabilities(model.modelId)
         }
     }
 
     /** 标准 `generateContent` 同时兼容带档位的 Gemini 3/4、预算制的 Gemini 2.5 以及无思考模型。 */
     fun resolveGenerateContentReasoning(model: Model): ModelReasoningCapabilities? {
         if (model.effectiveReasoning == false) return null
-        model.effectiveReasoningCapabilities?.let { return it }
+        model.effectiveReasoningCapabilities
+            ?.takeUnless {
+                model.reasoningOverride == null &&
+                    ReasoningCapabilityResolver.isLegacyGatewayDefault(it)
+            }
+            ?.let { return it }
         val id = normalize(model.modelId)
         knownModels[id]?.reasoning?.let { return it }
         return when {
@@ -66,10 +74,13 @@ internal object GeminiModelCapabilities {
                 defaultEnabled = true,
                 canDisable = true,
             )
-            model.effectiveReasoning == true -> ModelReasoningCapabilities(
-                defaultEnabled = true,
-                mandatory = true,
-            )
+            // 网关用 Gemini 协议转发其他家族模型时，档位同样按模型名推断。
+            model.effectiveReasoning == true ->
+                ReasoningCapabilityResolver.inferredCapabilities(model.modelId)
+                    ?: ModelReasoningCapabilities(
+                        defaultEnabled = true,
+                        mandatory = true,
+                    )
             else -> null
         }
     }

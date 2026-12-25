@@ -1,6 +1,5 @@
 package io.github.mangi.eta.ui.screens.subagent
 
-import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.JoinLeft
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -48,9 +46,7 @@ import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
-import io.github.mangi.eta.ui.components.AgentRoundBudgetDialog
 import io.github.mangi.eta.ui.components.DialogActions
-import io.github.mangi.eta.ui.components.formatRoundBudgetSummary
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.OptionalModelPickerContent
 import io.github.mangi.eta.ui.components.ScaffoldPage
@@ -105,21 +101,6 @@ internal fun SubagentSettingsScreen(
     var subagentEnabled by remember(agentPrefs) {
         mutableStateOf(agentPrefs?.getBoolean(Prefs.Keys.AGENT_SUBAGENT_ENABLED, defaultEnabled) ?: defaultEnabled)
     }
-    var roundBudget by remember(agentPrefs) {
-        mutableStateOf(Prefs.roundBudget(agentPrefs))
-    }
-    var showRoundBudgetDialog by remember { mutableStateOf(false) }
-    DisposableEffect(agentPrefs) {
-        val targetPrefs = agentPrefs ?: return@DisposableEffect onDispose {}
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, key ->
-            if (key == Prefs.Keys.AGENT_ROUND_BUDGET_JSON) {
-                roundBudget = Prefs.roundBudget(changedPrefs)
-            }
-        }
-        targetPrefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { targetPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
-
     val providers by ProviderRepository.providersFlow().collectAsStateWithLifecycle(initialValue = emptyList())
     val primaryProviderId by RuntimeConfigRepository.selectedProviderIdFlow().collectAsStateWithLifecycle(initialValue = null)
     val primaryModelId by RuntimeConfigRepository.selectedModelIdFlow().collectAsStateWithLifecycle(initialValue = null)
@@ -355,19 +336,6 @@ internal fun SubagentSettingsScreen(
                 )
             }
 
-            AgentRoundBudgetDialog(
-                show = showRoundBudgetDialog,
-                currentBudget = roundBudget,
-                backdrop = overlayBackdrop,
-                onDismiss = { showRoundBudgetDialog = false },
-                onSave = { updated ->
-                    if (Prefs.setRoundBudget(updated, EtaApp.serviceInstance)) {
-                        roundBudget = updated
-                        showRoundBudgetDialog = false
-                    }
-                },
-            )
-
             val currentProfile = inspectedProfile ?: retainedProfile
             GlassBottomSheet(
                 show = inspectedProfile != null,
@@ -525,12 +493,6 @@ internal fun SubagentSettingsScreen(
                         onSelectedIndexChange = onEffortChange,
                     )
                 }
-                ArrowPreference(
-                    title = stringResource(R.string.round_budget_title),
-                    summary = formatRoundBudgetSummary(roundBudget),
-                    enabled = agentPrefs != null,
-                    onClick = { showRoundBudgetDialog = true },
-                )
             }
             Text(
                 text = stringResource(R.string.subagent_settings_orchestrator_hint),

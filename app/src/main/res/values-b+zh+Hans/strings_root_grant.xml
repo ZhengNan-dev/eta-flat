@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="ui_permission_root_grant_all">Root 一键授权</string>
+  <string name="ui_permission_root_granting">Root 授权中…</string>
+  <string name="ui_permission_root_grant_summary">通过 Root 一次授予下方全部权限；无法这样授予的项目会列出，请手动开启。</string>
+  <string name="ui_permission_root_grant_all_done">全部权限已授权。</string>
+  <string name="ui_permission_root_grant_partial">仍未授权：%1$s，请点对应项手动开启。</string>
+  <string name="ui_permission_root_grant_failed">Root 授权失败，请确认已授予 Root，或手动开启各项权限。</string>
+</resources>

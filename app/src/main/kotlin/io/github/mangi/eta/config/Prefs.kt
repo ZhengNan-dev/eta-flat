@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.github.libxposed.service.XposedService
 import io.github.mangi.eta.agent.context.PersonalSearchTools
-import io.github.mangi.eta.agent.model.AgentRoundBudget
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
@@ -47,7 +46,6 @@ internal object Prefs {
         const val AGENT_DEVICE_SENSITIVE_ACTION_TOOLS = "agent_device_sensitive_action_tools"
         const val AGENT_THINKING_ENABLED = "agent_thinking_enabled"
         const val AGENT_DEFAULT_REASONING_EFFORT = "agent_default_reasoning_effort"
-        const val AGENT_ROUND_BUDGET_JSON = "agent_round_budget_json"
         const val AGENT_AUTO_COMPACTION_ENABLED = "agent_auto_compaction_enabled"
         const val AGENT_SUBAGENT_ENABLED = "agent_subagent_enabled"
         const val AGENT_SKILL_GITHUB_TOOLS = "agent_skill_github_tools"
@@ -64,6 +62,8 @@ internal object Prefs {
         const val AGENT_CONVERSATION_ORCHESTRATOR_JSON = "agent_conversation_orchestrator_json"
         const val AGENT_RUNTIME_CONFIG_JSON = "agent_runtime_config_json"
         const val AGENT_DISABLED_TOOLS_JSON = "agent_disabled_tools_json"
+        const val AGENT_PURGE_ENABLED = "agent_purge_enabled"
+        const val AGENT_PURGE_GROUP_PREFIX = "agent_purge_group_"
 
         /** 全部布尔开关及其默认值。 */
         val BOOLEAN_DEFAULTS: Map<String, Boolean> = mapOf(
@@ -86,6 +86,7 @@ internal object Prefs {
             AGENT_APP_INSPECT_ADVANCED_RISK_ACCEPTED to false,
             AGENT_APP_INSPECT_ALLOW_SECURE_WINDOW to false,
             AGENT_APP_INSPECT_REDACT_SENSITIVE_FIELDS to true,
+            AGENT_PURGE_ENABLED to false,
         )
 
         /** 由 Eta Runtime 最终裁决、不要求 Xposed 框架在线的开关。 */
@@ -105,6 +106,7 @@ internal object Prefs {
             AGENT_APP_INSPECT_ADVANCED_RISK_ACCEPTED,
             AGENT_APP_INSPECT_ALLOW_SECURE_WINDOW,
             AGENT_APP_INSPECT_REDACT_SENSITIVE_FIELDS,
+            AGENT_PURGE_ENABLED,
         )
 
         val LOCAL_AGENT_STRING_DEFAULTS: Map<String, String> = mapOf(
@@ -113,7 +115,6 @@ internal object Prefs {
             AGENT_APP_INSPECT_ALLOWED_PACKAGES_JSON to "[]",
             AGENT_CONVERSATION_TOOL_PROFILES_JSON to "{}",
             AGENT_CONVERSATION_ORCHESTRATOR_JSON to "{}",
-            AGENT_ROUND_BUDGET_JSON to "",
         )
     }
 
@@ -180,27 +181,6 @@ internal object Prefs {
         }.getOrNull()
         val parsed = ReasoningEffort.fromWireValue(raw)
         return if (parsed != null && parsed != ReasoningEffort.OFF) parsed else ReasoningEffort.DEFAULT
-    }
-
-    fun roundBudget(
-        preferences: SharedPreferences? = localAgent ?: remote,
-    ): AgentRoundBudget = AgentRoundBudget.fromJson(
-        getLocalString(Keys.AGENT_ROUND_BUDGET_JSON, "", preferences),
-    )
-
-    fun setRoundBudget(
-        budget: AgentRoundBudget,
-        service: XposedService? = null,
-    ): Boolean {
-        val local = localAgent ?: return false
-        val encoded = budget.sanitized().toJson()
-        val committed = runCatching {
-            local.edit().putString(Keys.AGENT_ROUND_BUDGET_JSON, encoded).commit()
-        }.getOrDefault(false)
-        if (committed && service != null) {
-            reconcileAgentPreferences(service)
-        }
-        return committed
     }
 
     fun powerAssistantTarget(): PowerAssistantTarget = powerAssistantTarget(remote)

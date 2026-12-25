@@ -61,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,7 +71,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -105,8 +106,11 @@ import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.question.FormattedUserQuestionReply
 import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
+import io.github.mangi.eta.ui.components.chatBubbleGlass
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardBorder
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardSurface
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
@@ -365,19 +369,19 @@ fun AITypingIndicator(modifier: Modifier = Modifier) {
     ) {
         repeat(3) { index ->
             val delay = index * 150
-            val alpha by infiniteTransition.animateFloat(
+            val alpha = infiniteTransition.animateFloat(
                 initialValue = 0.3f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(
                     animation = tween(600, delayMillis = delay, easing = FastOutSlowInEasing),
                     repeatMode = RepeatMode.Reverse
                 ),
-                label = "alpha"
+                label = "alpha_$index"
             )
             Box(
                 modifier = Modifier
                     .size(6.dp)
-                    .graphicsLayer(alpha = alpha)
+                    .graphicsLayer { this.alpha = alpha.value }
                     .background(MiuixTheme.colorScheme.onSurfaceVariantSummary, CircleShape)
             )
         }
@@ -387,15 +391,17 @@ fun AITypingIndicator(modifier: Modifier = Modifier) {
 /**
  * 只有正在执行的状态才持有无限动画。历史思考和工具条目保持静态，避免长会话里
  * 每个已完成节点都持续产生帧时钟与状态更新。
+ *
+ * 返回 [State] 交给调用方在 graphicsLayer 中读取，动画帧只使图层失效，不触发重组。
  */
 @Composable
 internal fun rememberActivePulse(
     active: Boolean,
     label: String,
-): Float {
-    if (!active) return 1f
+): State<Float>? {
+    if (!active) return null
     val transition = rememberInfiniteTransition(label = label)
-    val alpha by transition.animateFloat(
+    return transition.animateFloat(
         initialValue = 0.58f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -404,7 +410,6 @@ internal fun rememberActivePulse(
         ),
         label = "${label}_alpha",
     )
-    return alpha
 }
 
 @Composable
@@ -531,6 +536,11 @@ internal fun ChatMessageItem(
                 onEditImage = onEditGeneratedImage,
                 modifier = modifier,
             )
+            AgentWidgetToolCatalog.TOOL_NAME -> AgentWidgetMessageCard(
+                message = message,
+                assistantOverlay = assistantOverlay,
+                modifier = modifier,
+            )
             AgentUserQuestionToolCatalog.TOOL_NAME -> UserQuestionMessageCard(
                 message = message,
                 answeredLaterInChat = message.id in answeredQuestionMessageIds,
@@ -638,20 +648,17 @@ private fun UserMessageBubble(
             )
         }
         if (visiblePrompt.request.isNotBlank()) {
-            MessageSelectableText(
-                fallbackContent = visiblePrompt.request,
-                onQuoteText = if (assistantOverlay) null else onQuoteText,
-                onOpenMenu = if (assistantOverlay) null else onOpenMenu,
-            ) {
-                Text(
-                    text = visiblePrompt.request,
-                    style = MiuixTheme.textStyles.body1.copy(
-                        lineHeight = 23.sp,
-                        lineHeightStyle = EditorialLineHeightStyle,
-                    ),
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-            }
+            // 不在气泡内直接包裹 SelectionContainer，避免长按同时触发
+            // 自定义操作面板与系统文本选择工具栏（原版 Eta 2a410cc 修复）。
+            // 选择文本改走操作面板的「选择文本」底表。
+            Text(
+                text = visiblePrompt.request,
+                style = MiuixTheme.textStyles.body1.copy(
+                    lineHeight = 23.sp,
+                    lineHeightStyle = EditorialLineHeightStyle,
+                ),
+                color = MiuixTheme.colorScheme.onSurface,
+            )
         }
         if (bubbleFooterText.isNotEmpty()) {
             Text(
@@ -712,26 +719,34 @@ private fun UserMessageBubble(
                     bgCardSurface != null -> if (isDarkSurface) Color(0xFF282B33).copy(alpha = bgCardSurface.alpha) else Color(0xFFF0F2F6).copy(alpha = bgCardSurface.alpha)
                     else -> MiuixTheme.colorScheme.surfaceContainerHigh
                 }
+                // 玻璃是统一 22dp 圆角，气泡右下 4dp 利角处底板/描边会
+                // 超出玻璃露出一只小脚；有玻璃时底板与描边统一 22dp，
+                // 无玻璃（浮层/纯色）保留原利角形状。
+                val bubbleBackdrop = if (assistantOverlay) null else LocalChatWallpaperBackdrop.current
+                val bubbleSurfaceShape = if (bubbleBackdrop != null) RoundedCornerShape(22.dp) else bubbleShape
                 Column(
                     modifier = Modifier
                         .widthIn(max = 316.dp)
-                        .clip(bubbleShape)
-                        .background(
-                            color = bgColor,
-                            shape = bubbleShape,
+                        .clip(bubbleSurfaceShape)
+                        .chatBubbleGlass(
+                            backdrop = bubbleBackdrop,
+                            cornerRadius = 22.dp,
+                            isDark = isDarkSurface,
+                            tintColor = bgColor,
+                            shape = bubbleSurfaceShape,
                         )
                         .then(
                             if (isEditing) {
                                 Modifier.border(
                                     width = 1.dp,
                                     color = MiuixTheme.colorScheme.primary,
-                                    shape = bubbleShape,
+                                    shape = bubbleSurfaceShape,
                                 )
                             } else if (bgCardSurface != null) {
                                 Modifier.border(
                                     width = 0.5.dp,
                                     color = resolveChatMessageCardBorder(chatBg, isDarkSurface),
-                                    shape = bubbleShape,
+                                    shape = bubbleSurfaceShape,
                                 )
                             } else {
                                 Modifier
@@ -792,8 +807,8 @@ private fun UserMessageImages(
         single -> 16.dp
         else -> 14.dp
     }
-    // 普通 HashMap 只在点击瞬间或飞行绘制时读取，列表滚动更新坐标不触发任何组合状态写入。
-    val itemBounds = remember(messageId) { HashMap<Int, Rect>() }
+    // 普通 HashMap 保存布局坐标引用，点击瞬间才换算窗口矩形；列表滚动更新坐标不触发任何状态写入。
+    val itemCoordinates = remember(messageId) { HashMap<Int, LayoutCoordinates>() }
 
     if (single) {
         val bitmap = rememberDataUrlBitmap(images[0]) ?: return
@@ -819,14 +834,16 @@ private fun UserMessageImages(
             borderWidth = borderWidth,
             borderColor = borderColor,
             isHiddenInViewer = { previewer?.isPresenting(messageId, 0) == true },
-            onBoundsChanged = { itemBounds[0] = it },
+            onBoundsChanged = { coords -> itemCoordinates[0] = coords },
             onClick = previewer?.let { viewer ->
                 {
                     viewer.open(
                         images = images,
                         initialIndex = 0,
                         groupKey = messageId,
-                        sourceBoundsProvider = { itemBounds[it] },
+                        sourceBoundsProvider = { page ->
+                            itemCoordinates[page]?.takeIf { it.isAttached }?.boundsInWindow()
+                        },
                         sourceCornerRadius = cornerRadius,
                     )
                 }
@@ -870,14 +887,16 @@ private fun UserMessageImages(
                 borderWidth = borderWidth,
                 borderColor = borderColor,
                 isHiddenInViewer = { previewer?.isPresenting(messageId, index) == true },
-                onBoundsChanged = { itemBounds[index] = it },
+                onBoundsChanged = { coords -> itemCoordinates[index] = coords },
                 onClick = previewer?.let { viewer ->
                     {
                         viewer.open(
                             images = images,
                             initialIndex = index,
                             groupKey = messageId,
-                            sourceBoundsProvider = { itemBounds[it] },
+                            sourceBoundsProvider = { page ->
+                                itemCoordinates[page]?.takeIf { it.isAttached }?.boundsInWindow()
+                            },
                             sourceCornerRadius = cornerRadius,
                         )
                     }
@@ -897,7 +916,7 @@ private fun UserMessageImageCard(
     borderWidth: Dp,
     borderColor: Color,
     isHiddenInViewer: () -> Boolean,
-    onBoundsChanged: (Rect) -> Unit,
+    onBoundsChanged: (LayoutCoordinates) -> Unit,
     onClick: (() -> Unit)?,
 ) {
     val clickModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
@@ -905,7 +924,7 @@ private fun UserMessageImageCard(
         modifier = Modifier
             .size(width = width, height = height)
             .onGloballyPositioned { coords ->
-                if (coords.isAttached) onBoundsChanged(coords.boundsInWindow())
+                if (coords.isAttached) onBoundsChanged(coords)
             }
             .graphicsLayer {
                 alpha = if (isHiddenInViewer()) 0f else 1f
@@ -915,7 +934,7 @@ private fun UserMessageImageCard(
                     val shape = RoundedCornerShape(cornerRadius)
                     Modifier
                         .clip(shape)
-                        .background(MiuixTheme.colorScheme.surfaceContainer, shape)
+                        .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f), shape)
                         .border(borderWidth, borderColor, shape)
                 } else {
                     Modifier.squircleSurface(
@@ -1028,7 +1047,13 @@ private fun AgentMessageBlock(
                 .fillMaxWidth()
                 .padding(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 4.dp)
                 .clip(bottomJoinedShape)
-                .background(cardSurface, bottomJoinedShape)
+                .chatBubbleGlass(
+                    backdrop = LocalChatWallpaperBackdrop.current,
+                    cornerRadius = 0.dp,
+                    isDark = isDark,
+                    tintColor = cardSurface,
+                    shape = bottomJoinedShape,
+                )
                 .drawBehind {
                     val r = 18.dp.toPx()
                     val stroke = 0.5.dp.toPx()
@@ -1052,12 +1077,18 @@ private fun AgentMessageBlock(
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp)
         }
         cardSurface != null -> {
-            val cardShape = RoundedCornerShape(18.dp)
+            val cardShape = RoundedCornerShape(22.dp)
             modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 4.dp)
                 .clip(cardShape)
-                .background(cardSurface, cardShape)
+                .chatBubbleGlass(
+                    backdrop = LocalChatWallpaperBackdrop.current,
+                    cornerRadius = 22.dp,
+                    isDark = isDark,
+                    tintColor = cardSurface,
+                    shape = cardShape,
+                )
                 .border(0.5.dp, cardBorder, cardShape)
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         }
@@ -1314,7 +1345,7 @@ private fun CandidateSwitcher(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(RoundedCornerShape(percent = 50))
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+            .background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f))
             .padding(horizontal = 2.dp),
     ) {
         AnswerActionButton(
@@ -1418,7 +1449,7 @@ internal fun ThinkingRow(
                     contentDescription = null,
                     modifier = Modifier
                         .size(15.dp)
-                        .graphicsLayer(alpha = if (message.isStreaming) pulseAlpha else 1f),
+                        .graphicsLayer { alpha = pulseAlpha?.value ?: 1f },
                     tint = if (message.isStreaming) {
                         MiuixTheme.colorScheme.primary
                     } else {
@@ -1523,6 +1554,12 @@ private fun ThinkingTailWindow(
     val maxHeight = with(LocalDensity.current) {
         (THINKING_TAIL_WINDOW_LINES * THINKING_LINE_HEIGHT_SP).sp.toDp()
     }
+    val tailFadeBrush = remember {
+        Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.35f to Color.Black,
+        )
+    }
     Box(
         modifier = modifier
             .heightIn(max = maxHeight)
@@ -1533,10 +1570,7 @@ private fun ThinkingTailWindow(
                 drawContent()
                 if (size.height >= maxHeight.toPx() - 1f) {
                     drawRect(
-                        brush = Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.35f to Color.Black,
-                        ),
+                        brush = tailFadeBrush,
                         blendMode = BlendMode.DstIn,
                     )
                 }
@@ -1618,7 +1652,7 @@ private fun ToolSummaryInline(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(MiuixTheme.colorScheme.surface)
+                    .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.85f))
                     .border(
                         0.5.dp,
                         MiuixTheme.colorScheme.outline.copy(alpha = 0.5f),
@@ -1664,7 +1698,7 @@ private fun SuggestionChipsRow(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(MiuixTheme.colorScheme.surface)
+                    .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.85f))
                     .border(
                         0.5.dp,
                         MiuixTheme.colorScheme.outline.copy(alpha = 0.55f),

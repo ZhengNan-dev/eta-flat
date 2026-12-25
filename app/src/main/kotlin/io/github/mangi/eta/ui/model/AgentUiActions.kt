@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.model
 
+import io.github.mangi.eta.agent.orchestrator.OrchestratorMode
 import io.github.mangi.eta.data.model.ReasoningEffort
 
 sealed interface AgentHomeAction {
@@ -9,7 +10,7 @@ sealed interface AgentHomeAction {
     data object CompactContext : AgentHomeAction
     data class ReasoningEffortChanged(val effort: ReasoningEffort) : AgentHomeAction
     data class ToolProfileSelected(val profileWireValue: String) : AgentHomeAction
-    data class OrchestratorModeChanged(val enabled: Boolean) : AgentHomeAction
+    data class OrchestratorModeChanged(val mode: OrchestratorMode) : AgentHomeAction
     data class ModelSelected(val modelId: String) : AgentHomeAction
     data class SubmitMessage(val text: String) : AgentHomeAction
     data class InterruptAndSubmitMessage(val text: String) : AgentHomeAction
@@ -45,6 +46,7 @@ sealed interface AgentHomeAction {
 
 sealed interface PermissionHealthAction {
     data class OpenItemAction(val itemId: String) : PermissionHealthAction
+    data object RootGrantAll : PermissionHealthAction
     data object NavigateBack : PermissionHealthAction
 }
 

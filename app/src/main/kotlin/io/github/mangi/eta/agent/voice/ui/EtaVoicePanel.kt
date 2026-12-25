@@ -125,6 +125,7 @@ internal fun EtaVoicePanel(
     canOpenConversation: Boolean,
     handoffRunning: Boolean,
     exitRequested: Boolean,
+    glassControls: Boolean = false,
     onInputEdited: () -> Unit,
     onSuggestionClick: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -132,7 +133,7 @@ internal fun EtaVoicePanel(
     onClose: () -> Unit,
     onOpenConversation: () -> Unit,
 ) {
-    val colors = rememberEtaVoicePanelColors()
+    val colors = rememberEtaVoicePanelColors(forceLiquidGlass = glassControls)
     val keyboard = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
     val entryProgress = remember { Animatable(0f) }

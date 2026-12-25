@@ -120,8 +120,8 @@ android {
         }
         create("coexist") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".coexist"
-            versionNameSuffix = "-coexist" + buildMetadataSuffix
+            applicationIdSuffix = ".X"
+            versionNameSuffix = "-X" + buildMetadataSuffix
             matchingFallbacks += listOf("release")
         }
     }
@@ -242,7 +242,6 @@ dependencies {
     // OkHttp：替代 HttpURLConnection，支持 SSE
     implementation(libs.okhttp)
     implementation(libs.nimbus.jose.jwt)
-    implementation(libs.okhttp.sse)
 
     // Kotlinx Serialization：Provider 设置与运行时配置 JSON
     implementation(libs.kotlinx.serialization.json)
@@ -252,6 +251,5 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.json)
-    testImplementation(libs.room.testing)
     testImplementation(libs.robolectric)
 }

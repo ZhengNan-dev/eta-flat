@@ -952,7 +952,6 @@ class AgentModelClientLoopTest {
             runController = AgentRunController(),
             traceFormatter = AgentTraceFormatter(),
             onEvent = {},
-            loopGuard = null,
         ).run()
 
         assertEquals("完成", result.content)

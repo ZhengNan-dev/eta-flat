@@ -612,6 +612,28 @@ class RemoteModelFetcherTest {
         assertEquals(64_000, anthropic.maxOutputTokens)
     }
 
+    @Test
+    fun gatewayImportDefaultsUnknownModelsToThinking() {
+        val parsed = RemoteModelFetcher.parseOpenAiModels(
+            """{"data":[
+              {"id":"cn:deepseek-v4.1-flash","owned_by":"workbuddy"},
+              {"id":"plain-model","reasoning":false}
+            ]}""",
+        )
+        val stamped = RemoteModelFetcher.withGatewayThinkingDefault(parsed)
+            .associateBy { it.modelId }
+
+        val gateway = stamped.getValue("cn:deepseek-v4.1-flash")
+        assertTrue(gateway.supportsReasoning)
+        assertEquals(true, gateway.reasoningCapabilities?.defaultEnabled)
+        assertEquals(ReasoningEffort.MAX, gateway.reasoningCapabilities?.selectableEfforts?.last())
+
+        // 网关明确声明不支持思考的模型不被默认开启覆盖。
+        val plain = stamped.getValue("plain-model")
+        assertFalse(plain.supportsReasoning)
+        assertEquals(null, plain.reasoningCapabilities)
+    }
+
     private fun modelWithId(modelId: String): Model =
         Model(id = modelId, modelId = modelId, displayName = modelId)
 }

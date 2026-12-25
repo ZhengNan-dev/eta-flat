@@ -133,6 +133,9 @@ internal data class VideoCardSpec(
     val aspectRatio: Float? = null,
     val referer: String? = null,
     val sourceUrl: String? = null,
+    val badge: String? = null,
+    /** 显式直链标记：无扩展名的 CDN 播放地址（如抖音 play 接口）也走卡内播放，不跳转外部。 */
+    val directPlayable: Boolean = false,
 )
 
 /**
@@ -244,6 +247,16 @@ internal enum class DocumentBlockKind {
     CodeDoc,
     Generic,
 }
+
+/**
+ * 开放式 UI 小组件（`eta-widget` 围栏块）：模型现写的 HTML/CSS/JS 片段，
+ * 由宿主套统一主题外壳后在沙箱 WebView 内渲染（见 EtaWidgetCard）。
+ */
+@Immutable
+internal data class WidgetBlockSpec(
+    val title: String? = null,
+    val html: String,
+)
 
 @Immutable
 @Serializable

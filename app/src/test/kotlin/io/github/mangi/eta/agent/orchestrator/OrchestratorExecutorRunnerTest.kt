@@ -2,7 +2,6 @@ package io.github.mangi.eta.agent.orchestrator
 
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.model.AgentLoop
-import io.github.mangi.eta.agent.model.AgentLoopGuard
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
@@ -29,7 +28,7 @@ class OrchestratorExecutorRunnerTest {
             parentController = parentController,
             parentEvents = parentEvents,
         ) { args ->
-            assertTrue(args.extraSystemContext.contains("<frozen_execution_plan cycle=\"1/6\">"))
+            assertTrue(args.extraSystemContext.contains("<frozen_execution_plan cycle=\"1\">"))
             val midTask = TaskListSnapshot(
                 title = "编排 · 修 Bug",
                 items = listOf(
@@ -72,7 +71,7 @@ class OrchestratorExecutorRunnerTest {
         val payload = JSONObject(result.content)
         assertTrue(payload.getBoolean("ok"))
         assertEquals("completed", payload.getString("status"))
-        assertEquals("1/6", payload.getString("cycle"))
+        assertEquals(1, payload.getInt("cycle"))
         assertFalse(result.sensitive)
 
         val snap = SubagentActivitySnapshot.decode(result.command)
@@ -91,70 +90,15 @@ class OrchestratorExecutorRunnerTest {
     }
 
     @Test
-    fun loopGuardSteeringSensitiveAndCycleLimitPropagateCleanly() {
-        assertEquals(6, OrchestratorPlannerPolicy.MAX_ORCHESTRATION_CYCLES)
-        assertEquals(18, OrchestratorExecutorRunner.DEFAULT_EXECUTOR_GUARD_CONFIG.softReminderRound)
-        assertEquals(28, OrchestratorExecutorRunner.DEFAULT_EXECUTOR_GUARD_CONFIG.hardStopRound)
+    fun steeringPropagatesAndHandoffsHaveNoCycleLimit() {
         val parentEvents = mutableListOf<AgentEvent>()
         val parentController = AgentRunController()
-        var mode = "guard"
+        var mode = "steer"
         val runner = createRunner(
             parentController = parentController,
             parentEvents = parentEvents,
-            maxCycles = 3,
         ) { args ->
             when (mode) {
-                "guard" -> {
-                    args.onEvent(
-                        AgentEvent.ToolStarted(
-                            round = 1,
-                            toolCallId = "tc-w1",
-                            name = "write_file",
-                            argsPreview = "写入构建脚本",
-                            command = "/workspace/build-android.sh",
-                        ),
-                    )
-                    args.onEvent(
-                        AgentEvent.ToolFinished(
-                            round = 1,
-                            toolCallId = "tc-w1",
-                            name = "write_file",
-                            resultSummary = "已写入 3809 字符",
-                            imageCount = 0,
-                            imageBytes = 0,
-                            success = true,
-                            command = "/workspace/build-android.sh",
-                        ),
-                    )
-                    args.onEvent(
-                        AgentEvent.ToolFinished(
-                            round = 2,
-                            toolCallId = "tc-task",
-                            name = AgentTaskListToolCatalog.TOOL_NAME,
-                            resultSummary = "1/2",
-                            imageCount = 0,
-                            imageBytes = 0,
-                            success = true,
-                            command = TaskListSnapshot(
-                                title = "编排 · 修 Bug",
-                                items = listOf(
-                                    io.github.mangi.eta.agent.tasklist.TaskListItemSnapshot("s1", "写构建脚本", TaskListItemStatus.COMPLETED),
-                                    io.github.mangi.eta.agent.tasklist.TaskListItemSnapshot("s2", "执行构建", TaskListItemStatus.PENDING),
-                                ),
-                            ).encode(),
-                        ),
-                    )
-                    args.onLoopStopMeta(
-                        AgentLoop.StopMeta(
-                            stopKind = AgentLoop.StopKind.LOOP_GUARD,
-                            guardReasonCode = AgentLoopGuard.REASON_CONSECUTIVE_FAILURES,
-                            sensitiveToolCallIds = setOf("sens-1"),
-                        ),
-                    )
-                    AgentModelClient.ModelResponse.Text(
-                        content = "已自动暂停（第 28 轮）：连续失败 3 轮。\n\n请在下方选择下一步，或在「其他」中直接补充准确路径或纠偏说明。",
-                    )
-                }
                 "steer" -> {
                     parentController.steer("先别改，只查原因")
                     assertTrue(args.externalSteeringPending())
@@ -168,38 +112,23 @@ class OrchestratorExecutorRunnerTest {
             }
         }
 
-        val guardRes = runner.execute(1, handoffCall("h1"))
-        val guardJson = JSONObject(guardRes.content)
-        assertFalse(guardJson.getBoolean("ok"))
-        assertEquals("guard_triggered", guardJson.getString("status"))
-        assertEquals(AgentLoopGuard.REASON_CONSECUTIVE_FAILURES, guardJson.getString("guard_reason_code"))
-        assertTrue(guardRes.sensitive)
-        val guardSummary = guardJson.getString("summary")
-        assertFalse(guardSummary.contains("请在下方选择下一步"))
-        assertTrue(guardSummary.contains("写构建脚本"))
-        assertTrue(guardSummary.contains("写入构建脚本"))
-        val guardSnap = SubagentActivitySnapshot.decode(guardRes.command)
-        assertNotNull(guardSnap)
-        assertFalse(guardSnap!!.output.contains("请在下方选择下一步"))
-
-        mode = "steer"
-        val steerRes = runner.execute(2, handoffCall("h2"))
+        val steerRes = runner.execute(1, handoffCall("h1"))
         assertEquals("steering_interrupted", JSONObject(steerRes.content).getString("status"))
         assertTrue(parentController.hasPendingSteering)
         assertEquals("先别改，只查原因", parentController.pollSteeringMessage())
 
+        // 派发次数不设上限：远超旧上限的连续派发全部正常执行。
         mode = "done"
-        assertTrue(JSONObject(runner.execute(3, handoffCall("h3")).content).getBoolean("ok"))
-
-        val limitRes = runner.execute(4, handoffCall("h4"))
-        assertFalse(JSONObject(limitRes.content).getBoolean("ok"))
-        assertEquals("ORCHESTRATION_CYCLE_LIMIT", JSONObject(limitRes.content).getString("code"))
+        repeat(30) { index ->
+            val res = runner.execute(index + 2, handoffCall("h${index + 2}"))
+            assertTrue(JSONObject(res.content).getBoolean("ok"))
+            assertEquals(index + 2, JSONObject(res.content).getInt("cycle"))
+        }
     }
 
     private fun createRunner(
         parentController: AgentRunController,
         parentEvents: MutableList<AgentEvent>,
-        maxCycles: Int = OrchestratorPlannerPolicy.MAX_ORCHESTRATION_CYCLES,
         completeRunner: (OrchestratorExecutorRunner.ExecutorCompleteArgs) -> AgentModelClient.ModelResponse.Text,
     ): OrchestratorExecutorRunner = OrchestratorExecutorRunner(
         conversationKey = "conv-1",
@@ -219,7 +148,6 @@ class OrchestratorExecutorRunnerTest {
         executorAdditionalTools = JSONArray(),
         executionContext = null,
         onParentEvent = parentEvents::add,
-        maxCycles = maxCycles,
         completeRunner = completeRunner,
     )
 

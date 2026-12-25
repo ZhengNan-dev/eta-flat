@@ -18,6 +18,8 @@ internal enum class ChatShellMode {
     MiuixGlass,
 }
 
+// 必须保持 FlatMinimal：自定义聊天背景层与附件弹窗分段按钮都挂在扁平壳上，
+// Miuix 覆盖靠调色板/液态玻璃 chrome 实现，壳层切到 MiuixGlass 会丢背景且弹窗退化为列表菜单。
 internal val LocalChatShellMode = staticCompositionLocalOf { ChatShellMode.FlatMinimal }
 
 @Immutable
@@ -41,37 +43,22 @@ internal fun rememberFlatChatPalette(): FlatChatPalette {
     val colors = MiuixTheme.colorScheme
     val isDark = colors.surface.luminance() < 0.5f
     val pureBlack = isDark && colors.surface == Color.Black
-    return remember(isDark, pureBlack, colors.surface) {
-        if (isDark) {
-            FlatChatPalette(
-                isDark = true,
-                pageBackground = if (pureBlack) Color.Black else Color(0xFF121212),
-                surfaceElevated = if (pureBlack) Color(0xFF18191C) else Color(0xFF1E1F22),
-                surfaceMuted = if (pureBlack) Color(0xFF222328) else Color(0xFF26272B),
-                borderSubtle = Color.White.copy(alpha = 0.10f),
-                shadowColor = Color.Black.copy(alpha = 0.42f),
-                textPrimary = Color(0xFFF2F2F2),
-                textSecondary = Color(0xFF9A9AA6),
-                accentBackground = Color(0xFFFFFFFF),
-                accentForeground = Color(0xFF0D0D0D),
-                disabledBackground = Color.White.copy(alpha = 0.08f),
-                disabledForeground = Color.White.copy(alpha = 0.30f),
-            )
-        } else {
-            FlatChatPalette(
-                isDark = false,
-                pageBackground = Color(0xFFFFFFFF),
-                surfaceElevated = Color(0xFFFFFFFF),
-                surfaceMuted = Color(0xFFF7F7F8),
-                borderSubtle = Color.Black.copy(alpha = 0.08f),
-                shadowColor = Color.Black.copy(alpha = 0.08f),
-                textPrimary = Color(0xFF0D0D0D),
-                textSecondary = Color(0xFF6E6E80),
-                accentBackground = Color(0xFF0D0D0D),
-                accentForeground = Color(0xFFFFFFFF),
-                disabledBackground = Color.Black.copy(alpha = 0.06f),
-                disabledForeground = Color.Black.copy(alpha = 0.28f),
-            )
-        }
+    return remember(isDark, pureBlack, colors) {
+        // 全量 Miuix/HyperOS 覆盖：扁平壳所有表面（设置/抽屉/气泡/输入/对话框/顶栏）
+        // 统一映射到 MiuixTheme 色板，不再用硬编码灰阶。
+        FlatChatPalette(
+            isDark = isDark,
+            pageBackground = if (pureBlack) Color.Black else colors.background,
+            surfaceElevated = colors.surfaceContainerHigh.copy(alpha = if (isDark) 0.82f else 0.88f),
+            surfaceMuted = colors.surfaceContainer.copy(alpha = if (isDark) 0.72f else 0.80f),
+            borderSubtle = colors.outline.copy(alpha = if (isDark) 0.35f else 0.45f),
+            shadowColor = Color.Black.copy(alpha = if (isDark) 0.42f else 0.10f),
+            textPrimary = colors.onSurface,
+            textSecondary = colors.onSurfaceVariantSummary,
+            accentBackground = colors.primary,
+            accentForeground = colors.onPrimary,
+            disabledBackground = colors.surfaceContainer.copy(alpha = 0.55f),
+            disabledForeground = colors.disabledOnSecondaryVariant,
+        )
     }
 }

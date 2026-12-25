@@ -1,7 +1,9 @@
 package io.github.mangi.eta.ui.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -40,6 +42,7 @@ import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.components.AdaptiveTopAppBar
+import io.github.mangi.eta.ui.components.runtimeShaderSupported
 import io.github.mangi.eta.ui.components.AgentTopBarChatHeader
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.chat.shell.ChatBackgroundLayer
@@ -52,6 +55,7 @@ import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.progressiveTopBarBackdrop
+import io.github.mangi.eta.ui.components.rememberCompositeBackdrop
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.FlatCircleIconButton
@@ -87,7 +91,6 @@ import top.yukonga.miuix.kmp.icon.glass.NewMessage
 import top.yukonga.miuix.kmp.icon.glass.Sidebar
 import top.yukonga.miuix.kmp.icon.glass.VolumeOff
 import top.yukonga.miuix.kmp.icon.glass.VolumeUp
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -158,7 +161,7 @@ internal fun AgentAppShell(
         val hasCustomHomeBg = useFlatHomeShell && chatBg.type != ChatBackgroundType.NONE
         val useLiquidGlassHome = useFlatHomeShell &&
             appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
-            isRuntimeShaderSupported()
+            runtimeShaderSupported
         // 首页顶栏高度固定，不参与折叠；未绑定顶栏的滚动行为会吞掉聊天列表的单向滑动。
         val scrollBehavior = if (currentRoute is AppRoute.Home) null else MiuixScrollBehavior()
         val flatPalette = if (useFlatHomeShell) rememberFlatChatPalette() else null
@@ -169,13 +172,19 @@ internal fun AgentAppShell(
             useFlatHomeShell -> null
             else -> rememberGlassBackdrop()
         }
-        val wallpaperBackdrop = if (useLiquidGlassHome && hasCustomHomeBg) {
-            rememberGlassBackdrop(containerColor = Color.Transparent)
-        } else {
-            null
-        }
+        val externalWallpaperBackdrop = LocalChatWallpaperBackdrop.current
+        val ownWallpaperBackdrop = rememberGlassBackdrop(containerColor = Color.Transparent)
+        val wallpaperBackdrop = externalWallpaperBackdrop
+            ?: ownWallpaperBackdrop.takeIf { useLiquidGlassHome && hasCustomHomeBg }
+        // 性能：液态玻璃首页已有壁纸层 + 消息层两层录制，顶栏/弹窗直接
+        // 组合采样这两层即可，不再整屏录制一遍页面（嵌套录制每帧多一遍
+        // 全屏离屏重绘）。模糊效果不变，下方文字仍透进玻璃。
+        val externalChatBackdrop = LocalChatContentBackdrop.current
+        val compositePageBackdrop = rememberCompositeBackdrop(wallpaperBackdrop, externalChatBackdrop)
+        val useCompositePageBackdrop = useLiquidGlassHome && externalChatBackdrop != null
+        val effectivePageBackdrop = if (useCompositePageBackdrop) compositePageBackdrop else pageBackdrop
         Box(modifier = Modifier.fillMaxSize()) {
-            if (hasCustomHomeBg && !useLiquidGlassHome) {
+            if (hasCustomHomeBg && !useLiquidGlassHome && externalWallpaperBackdrop == null) {
                 ChatBackgroundLayer(
                     settings = chatBg,
                     modifier = Modifier.fillMaxSize(),
@@ -184,6 +193,7 @@ internal fun AgentAppShell(
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = when {
+                    externalWallpaperBackdrop != null -> Color.Transparent
                     hasCustomHomeBg -> Color.Transparent
                     useFlatHomeShell -> flatPalette!!.pageBackground
                     else -> MiuixTheme.colorScheme.background
@@ -197,7 +207,7 @@ internal fun AgentAppShell(
                         route = currentRoute,
                         isCurrentRoute = isCurrentRoute,
                         scrollBehavior = scrollBehavior,
-                        backdrop = pageBackdrop,
+                        backdrop = effectivePageBackdrop,
                         useLiquidGlassHome = useLiquidGlassHome,
                         hasCustomHomeBackground = hasCustomHomeBg,
                         onBack = onBack,
@@ -220,19 +230,19 @@ internal fun AgentAppShell(
             },
         ) { padding ->
             CompositionLocalProvider(
-                LocalGlassPageBackdrop provides pageBackdrop,
+                LocalGlassPageBackdrop provides effectivePageBackdrop,
                 LocalChatWallpaperBackdrop provides wallpaperBackdrop,
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .captureGlassBackdrop(pageBackdrop)
+                        .captureGlassBackdrop(if (useCompositePageBackdrop) null else pageBackdrop)
                         .then(
                             if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
                             else Modifier,
                         ),
                 ) {
-                    if (hasCustomHomeBg && useLiquidGlassHome) {
+                    if (hasCustomHomeBg && useLiquidGlassHome && externalWallpaperBackdrop == null) {
                         ChatBackgroundLayer(
                             settings = chatBg,
                             modifier = Modifier
@@ -288,13 +298,15 @@ internal fun AgentAppShell(
         }
     }
 
-    if (LocalChatImagePreviewer.current != null) {
-        Box(modifier = modifier.fillMaxSize()) {
-            shellContent()
-        }
-    } else {
-        ChatImagePreviewHost(modifier = modifier) {
-            shellContent()
+    Box(modifier = modifier.fillMaxSize()) {
+        if (LocalChatImagePreviewer.current != null) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                shellContent()
+            }
+        } else {
+            ChatImagePreviewHost(modifier = Modifier.fillMaxSize()) {
+                shellContent()
+            }
         }
     }
 }
@@ -691,12 +703,14 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.PluginDetail -> stringResource(R.string.route_plugin_detail)
     is AppRoute.PluginPanel -> stringResource(R.string.route_plugin_panel)
     is AppRoute.ScheduledTasks -> stringResource(R.string.route_scheduled_tasks)
+    is AppRoute.Purge -> stringResource(R.string.route_purge)
     is AppRoute.ScheduledTaskDetail -> stringResource(R.string.route_scheduled_task_detail)
     is AppRoute.ScheduledTaskEditor -> stringResource(
         if (route.taskId.isNullOrBlank()) R.string.route_scheduled_task_new else R.string.route_scheduled_task_edit,
     )
     is AppRoute.Subagents -> stringResource(R.string.ui_misc_route_subagents)
     is AppRoute.ConversationTitleSettings -> stringResource(R.string.conversation_title_settings_title)
+    is AppRoute.CardGenerationSettings -> stringResource(R.string.card_generation_settings_title)
     is AppRoute.AssistantOverlaySettings -> stringResource(R.string.assistant_overlay_settings_title)
     is AppRoute.Characters -> stringResource(R.string.conversation_dock_characters)
     is AppRoute.CharacterDetail -> stringResource(R.string.ui_misc_route_character_detail)

@@ -46,43 +46,76 @@ internal object SystemSpeechRecognizer {
         }
     }
 
-    internal fun resolveExternalService(context: Context): ComponentName? {
+    /** 按优先级列出全部外部识别服务；首选服务报权限错误时可依次回退。 */
+    fun candidateComponents(context: Context): List<ComponentName> {
+        val appContext = context.applicationContext
         val configured = Settings.Secure.getString(
-            context.contentResolver,
+            appContext.contentResolver,
             VOICE_RECOGNITION_SERVICE,
         )?.let(ComponentName::unflattenFromString)
-        val services = context.packageManager.queryIntentServices(
+        val services = appContext.packageManager.queryIntentServices(
             Intent(RecognitionService.SERVICE_INTERFACE),
             PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong()),
         )
-        return selectExternalService(services, context.packageName, configured)
+        return selectExternalServices(services, appContext.packageName, configured)
     }
+
+    fun isOnDeviceAvailable(context: Context): Boolean =
+        runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context.applicationContext) }
+            .getOrDefault(false)
+
+    /** [component] 为 null 时创建端侧识别器。 */
+    fun create(context: Context, component: ComponentName?): SpeechRecognizer? {
+        val appContext = context.applicationContext
+        return if (component != null) {
+            SpeechRecognizer.createSpeechRecognizer(appContext, component)
+        } else if (SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
+        } else {
+            null
+        }
+    }
+
+    internal fun resolveExternalService(context: Context): ComponentName? =
+        candidateComponents(context).firstOrNull()
 
     internal fun selectExternalService(
         services: List<ResolveInfo>,
         ownPackage: String,
         configured: ComponentName?,
-    ): ComponentName? = services
+    ): ComponentName? = selectExternalServices(services, ownPackage, configured).firstOrNull()
+
+    internal fun selectExternalServices(
+        services: List<ResolveInfo>,
+        ownPackage: String,
+        configured: ComponentName?,
+    ): List<ComponentName> = services
             .asSequence()
             .mapNotNull { it.serviceInfo }
             .filter {
-                it.packageName != ownPackage && it.exported && it.enabled &&
-                    it.applicationInfo?.enabled != false
-            }
-            .filter {
-                val component = ComponentName(it.packageName, it.name)
-                component == configured ||
-                    it.permission == "android.permission.BIND_SPEECH_RECOGNITION_SERVICE"
+                // 排除全部 Eta 变体（.X/.coexist/原版）：只排当前包名会跨包调用
+                // 另一版 Eta 的识别服务，其应用未授权时报缺麦克风，且可能互相委托。
+                !isEtaFamilyPackage(it.packageName, ownPackage) &&
+                    !it.name.endsWith(".EtaRecognitionService") &&
+                    it.exported && it.enabled && it.applicationInfo?.enabled != false
             }
             .sortedWith(
                 compareByDescending<android.content.pm.ServiceInfo> {
                     ComponentName(it.packageName, it.name) == configured
                 }.thenByDescending {
+                    it.permission == "android.permission.BIND_SPEECH_RECOGNITION_SERVICE"
+                }.thenByDescending {
                     (it.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM != 0
                 },
             )
             .map { ComponentName(it.packageName, it.name) }
-            .firstOrNull()
+            .distinct()
+            .toList()
+
+    private fun isEtaFamilyPackage(packageName: String, ownPackage: String): Boolean =
+        packageName == ownPackage ||
+            packageName == "io.github.mangi.eta" ||
+            packageName.startsWith("io.github.mangi.eta.")
 
     private const val VOICE_RECOGNITION_SERVICE = "voice_recognition_service"
 }

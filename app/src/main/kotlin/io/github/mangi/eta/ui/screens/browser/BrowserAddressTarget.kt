@@ -19,7 +19,7 @@ internal fun resolveBrowserAddress(input: String): String? {
     }
     return Uri.Builder()
         .scheme("https")
-        .authority("www.google.com")
+        .authority("cn.bing.com")
         .path("search")
         .appendQueryParameter("q", value)
         .build()

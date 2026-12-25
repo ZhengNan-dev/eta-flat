@@ -20,7 +20,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.github.mangi.eta.R
+import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSetting
+import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.provider.ProviderSourceRegistry
 import io.github.mangi.eta.ui.components.providerBrandLogoRes as sharedProviderBrandLogoRes
 import top.yukonga.miuix.kmp.basic.Card
@@ -51,16 +54,6 @@ internal fun ProviderSection(
     }
 }
 
-/** 厂商品牌原色图标；资源已经包含适合圆形裁剪的背景与安全区。 */
-@Composable
-internal fun ProviderBrandIcon(
-    sourceType: String,
-    modifier: Modifier = Modifier,
-) {
-    val logo = providerBrandLogoRes(sourceType) ?: return
-    ProviderBrandImage(logo = logo, modifier = modifier)
-}
-
 @Composable
 private fun ProviderBrandImage(
     @DrawableRes logo: Int,
@@ -88,7 +81,11 @@ internal fun providerBrandLogoRes(sourceType: String): Int? =
 /** 列表展示只对已识别的官方/内置来源显示品牌图标，避免第三方兼容网关套用协议原厂 Logo。 */
 @DrawableRes
 internal fun providerDisplayBrandLogoRes(provider: ProviderSetting): Int? =
-    ProviderSourceRegistry.resolveExplicitBrand(provider)?.let(::sharedProviderBrandLogoRes)
+    if (provider.id == BuiltinProviders.CODEX_ID || provider.authMode == ProviderAuthModes.OPENAI_CHATGPT) {
+        R.drawable.provider_logo_codex
+    } else {
+        ProviderSourceRegistry.resolveExplicitBrand(provider)?.let(::sharedProviderBrandLogoRes)
+    }
 
 /** 已知厂商使用品牌图标，未知来源统一使用中性网关图标。 */
 @Composable

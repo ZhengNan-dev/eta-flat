@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
 /**
@@ -29,6 +30,7 @@ internal object RichBlockParser {
         "eta-ui", "eta-form",
         "eta-doc", "eta-writing", "eta-document",
         "eta-video", "video",
+        "eta-widget", "widget",
         -> true
         else -> false
     }
@@ -43,7 +45,35 @@ internal object RichBlockParser {
         "eta-ui", "eta-form" -> "Form"
         "eta-doc", "eta-writing", "eta-document" -> "Document"
         "eta-video", "video" -> "Video"
+        "eta-widget", "widget" -> "Widget"
         else -> "RichBlock"
+    }
+
+    /** eta-widget 片段上限（字符），与 Maple show_widget 的 48000 对齐。 */
+    const val MAX_WIDGET_HTML_CHARS = 48_000
+
+    /**
+     * 解析开放式 UI 片段：首行可选 `<!-- title: 标题 -->`；模型误写完整文档时
+     * 只取 body 内层。空片段或超限返回 null，调用方降级为普通代码块展示源码。
+     */
+    fun parseWidget(rawBody: String): WidgetBlockSpec? {
+        var html = rawBody.trim()
+        if (html.isEmpty() || html.length > MAX_WIDGET_HTML_CHARS) return null
+        var title: String? = null
+        val titleMatch = Regex("""^<!--\s*title:\s*(.+?)\s*-->""").find(html)
+        if (titleMatch != null) {
+            title = titleMatch.groupValues[1].trim().take(80).takeIf { it.isNotEmpty() }
+            html = html.substring(titleMatch.range.last + 1).trim()
+        }
+        val bodyMatch = Regex(
+            """<body[^>]*>([\s\S]*)</body>""",
+            RegexOption.IGNORE_CASE,
+        ).find(html)
+        if (bodyMatch != null) {
+            html = bodyMatch.groupValues[1].trim()
+        }
+        if (html.isEmpty()) return null
+        return WidgetBlockSpec(title = title, html = html)
     }
 
     fun parseMermaid(rawBody: String): MermaidBlockSpec {
@@ -283,6 +313,13 @@ internal object RichBlockParser {
             (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.toFloatOrNull()
         }
 
+    private fun JsonObject.boolProp(vararg keys: String): Boolean? =
+        keys.firstNotNullOfOrNull { key ->
+            val prim = this[key] as? JsonPrimitive ?: return@firstNotNullOfOrNull null
+            prim.booleanOrNull ?: prim.contentOrNull?.trim()?.lowercase()
+                ?.let { if (it == "true" || it == "1") true else if (it == "false" || it == "0") false else null }
+        }
+
     private fun JsonObject.intProp(vararg keys: String): Int? =
         keys.firstNotNullOfOrNull { key ->
             (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.toFloatOrNull()?.toInt()
@@ -306,6 +343,8 @@ internal object RichBlockParser {
             val referer = root.stringProp("referer", "referrer")
             val sourceUrl = root.stringProp("sourceUrl", "source_url", "pageUrl", "page_url")
                 ?.let { safeLinkUrl(it) }
+            val badge = root.stringProp("badge", "source", "platform")
+            val direct = root.boolProp("direct", "directPlayable", "direct_playable", "playable") ?: false
             return VideoCardSpec(
                 url = url,
                 title = title,
@@ -315,6 +354,8 @@ internal object RichBlockParser {
                 aspectRatio = ratio,
                 referer = referer,
                 sourceUrl = sourceUrl,
+                badge = badge,
+                directPlayable = direct,
             )
         }
 
@@ -338,7 +379,18 @@ internal object RichBlockParser {
             return false
         }
         val cleanPath = lower.substringBefore('?').substringBefore('#')
-        return DIRECT_VIDEO_EXTENSIONS.any { cleanPath.endsWith(it) }
+        if (DIRECT_VIDEO_EXTENSIONS.any { cleanPath.endsWith(it) }) return true
+        // 无扩展名 CDN 播放接口（如抖音 aweme/v1/play/?video_id=…、douyinvod 直链）：
+        // 旧卡片没有 direct 标记时也必须卡内播放，不能误判成网页跳转外部。
+        val host = cleanPath.substringAfter("://").substringBefore('/')
+        val path = cleanPath.substringAfter(host)
+        val query = lower.substringAfter('?', "")
+        val douyinCdn = host.endsWith("snssdk.com") || host.contains("douyinvod") ||
+            host.contains("douyinpic") || host.endsWith("zjcdn.com") || host.contains("aweme")
+        if (douyinCdn && (path.contains("/play") || path.contains("video") || query.contains("video_id="))) {
+            return true
+        }
+        return path.endsWith("/play") && query.contains("video_id=")
     }
 
     private fun sanitizeVideoSource(raw: String): String? {

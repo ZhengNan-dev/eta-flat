@@ -1,6 +1,7 @@
 package io.github.mangi.eta.data.repository
 
 import android.content.SharedPreferences
+import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.datastore.SettingsDataStore
@@ -9,6 +10,7 @@ import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
 import io.github.mangi.eta.data.model.AssistantOverlaySettings
+import io.github.mangi.eta.data.model.CardGenerationSettings
 import io.github.mangi.eta.data.model.ConversationTitleSettings
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
@@ -54,6 +56,12 @@ internal object RuntimeConfigRepository {
 
     suspend fun setConversationTitleSettings(settings: ConversationTitleSettings) {
         SettingsDataStore.setConversationTitleSettings(settings)
+    }
+
+    fun cardGenerationSettingsFlow() = SettingsDataStore.cardGenerationSettingsFlow()
+
+    suspend fun setCardGenerationSettings(settings: CardGenerationSettings) {
+        SettingsDataStore.setCardGenerationSettings(settings)
     }
 
     fun assistantOverlaySettingsFlow() = SettingsDataStore.assistantOverlaySettingsFlow()
@@ -158,6 +166,57 @@ internal object RuntimeConfigRepository {
             subagentTools = false,
             hostedWebSearchEnabled = false,
             autoCompactionEnabled = false,
+            thinkingEnabled = effort.enablesReasoning,
+            reasoningEffort = effort,
+        )
+    }
+
+    /**
+     * 解析独立卡片生成模型配置。
+     *
+     * 未选择模型、模型被停用/删除或服务商缺失时返回 `null`，由调用方安全回退到原有内联
+     * eta-widget，而不是悄悄改用主模型走额外调用。模型可用时强制关闭全部工具、托管联网、
+     * 自动压缩、子代理与编排器，并把思考降到模型支持的最低档（不得对强制思考模型硬设 OFF）。
+     */
+    suspend fun cardGenerationRuntimeConfig(): AgentModelClient.ModelConfig? {
+        val settings = SettingsDataStore.cardGenerationSettings()
+        val customModelId = settings.modelId?.takeIf { it.isNotBlank() } ?: return null
+        ProviderRepository.ensureBuiltInsMerged()
+        val (provider, model) = ProviderRepository.allProviders().enabledModel(customModelId)
+            ?: return null
+        return applyCardGenerationSettings(buildRuntimeConfig(provider, model))
+    }
+
+    internal fun applyCardGenerationSettings(
+        base: AgentModelClient.ModelConfig,
+    ): AgentModelClient.ModelConfig {
+        val capabilities = base.reasoningCapabilities
+        val effort = if (capabilities != null) {
+            val selectable = capabilities.selectableEfforts
+            when {
+                !capabilities.mandatory && ReasoningEffort.OFF in selectable -> ReasoningEffort.OFF
+                else -> selectable
+                    .filter { it != ReasoningEffort.OFF && it != ReasoningEffort.DEFAULT }
+                    .minByOrNull(ReasoningEffort::rank)
+                    ?: ReasoningEffort.DEFAULT
+            }
+        } else {
+            ReasoningEffort.OFF
+        }
+        return base.copy(
+            hostedWebSearchEnabled = false,
+            terminalTools = false,
+            browserTools = false,
+            deviceDirectTools = false,
+            deviceSensitiveReadTools = false,
+            deviceSensitiveActionTools = false,
+            appInspectTools = false,
+            appInspectAdvanced = false,
+            autoCompactionEnabled = false,
+            subagentTools = false,
+            orchestratorEnabled = false,
+            skillGitHubTools = false,
+            toolProfile = AgentToolProfile.PURE_CHAT.wireValue,
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
         )
@@ -424,11 +483,17 @@ internal object RuntimeConfigRepository {
     }
 
     fun reasoningCapabilities(provider: ProviderSetting, model: Model): ModelReasoningCapabilities? {
+        // 用户自加的网关提供商：/models 一般不返回思考能力，未知默认按支持思考，
+        // 已导入的旧模型也立即生效；内置官方提供商仍只认目录与远端元数据。
+        val gatewayDefault = !provider.isBuiltIn &&
+            ProviderConnectionProfile.forAuthMode(provider.authMode) == null
         val effectiveProtocol = provider.effectiveProtocolFor(model)
         if (effectiveProtocol.isGemini) {
             if (effectiveProtocol.isVertexAi) return GeminiModelCapabilities.resolveVertexReasoning(model)
             if (effectiveProtocol == ApiProtocol.GEMINI_GENERATE_CONTENT) {
                 return GeminiModelCapabilities.resolveGenerateContentReasoning(model)
+                    ?: ReasoningCapabilityResolver.gatewayDefaultCapabilities(model.modelId)
+                        .takeIf { gatewayDefault && model.effectiveReasoning != false }
             }
             return GeminiModelCapabilities.resolveReasoning(model)
         }
@@ -440,6 +505,7 @@ internal object RuntimeConfigRepository {
             sourceType = if (inferOpenAiCatalog) ProviderSourceTypes.OPENAI else sourceType,
             model = model,
             inferExactCatalogModel = inferOpenAiCatalog,
+            defaultUnknownToThinking = gatewayDefault,
         )
     }
 

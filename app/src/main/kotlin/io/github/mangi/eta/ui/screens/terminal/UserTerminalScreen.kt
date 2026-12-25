@@ -140,7 +140,7 @@ internal fun UserTerminalScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MiuixTheme.colorScheme.surface)
+            .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.85f))
             .imePadding()
             .navigationBarsPadding(),
     ) {

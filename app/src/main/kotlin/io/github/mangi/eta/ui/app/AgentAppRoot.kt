@@ -44,13 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import io.github.mangi.eta.BuildConfig
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
-import io.github.mangi.eta.data.update.AppLatestRelease
-import io.github.mangi.eta.data.update.AppUpdateManager
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.device.DeviceLocationProvider
 import io.github.mangi.eta.agent.device.RootAccess
@@ -70,7 +66,6 @@ import io.github.mangi.eta.ui.screens.settings.TokenUsageScreen
 import io.github.mangi.eta.ui.screens.settings.AppearanceSettingsScreen
 import io.github.mangi.eta.ui.IncomingShareRequest
 import io.github.mangi.eta.ui.screens.settings.SettingsScreen
-import io.github.mangi.eta.ui.components.AppUpdateDialog
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
@@ -115,6 +110,7 @@ import io.github.mangi.eta.ui.screens.plugins.AgentPluginsScreen
 import io.github.mangi.eta.ui.screens.plugins.PluginDetailScreen
 import io.github.mangi.eta.ui.screens.plugins.PluginPanelScreen
 import io.github.mangi.eta.ui.screens.settings.AssistantOverlaySettingsScreen
+import io.github.mangi.eta.ui.screens.settings.CardGenerationSettingsScreen
 import io.github.mangi.eta.ui.screens.settings.ConversationTitleSettingsScreen
 import io.github.mangi.eta.ui.screens.skills.AgentSkillsScreen
 import io.github.mangi.eta.ui.screens.subagent.SubagentSettingsScreen
@@ -134,7 +130,6 @@ import io.github.mangi.eta.ui.screens.voice.SpeechSettingsScreen
 import io.github.mangi.eta.ui.screens.voice.SpeechSynthesisScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -196,6 +191,8 @@ fun AgentAppRoot(
     val appViewModel = viewModel<AgentAppViewModel>()
     val agentState = appViewModel.state
     val skills = appViewModel.skills
+    // 斜杠 Skills 选择需要列表，进应用先刷新一次（管理页打开时仍会再刷新）。
+    LaunchedEffect(Unit) { skills.refreshSkills() }
     val plugins = appViewModel.plugins
     val memory = appViewModel.memory
     val permissionHealth = appViewModel.permissionHealth
@@ -241,34 +238,6 @@ fun AgentAppRoot(
     }
     LaunchedEffect(Unit) {
         unreadCrash = withContext(Dispatchers.IO) { CrashReportStore.peekUnreadCrash(context) }
-    }
-    LaunchedEffect(context) {
-        AppUpdateManager.init(context)
-        delay(2_500L)
-        AppUpdateManager.checkSilentlyIfDue(
-            currentVersionName = BuildConfig.VERSION_NAME,
-            currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
-        )
-    }
-    val updateBadgeState by AppUpdateManager.stateFlow.collectAsStateWithLifecycle()
-    var startupUpdateRelease by remember { mutableStateOf<AppLatestRelease?>(null) }
-    var retainedStartupUpdate by remember { mutableStateOf<AppLatestRelease?>(null) }
-    if (startupUpdateRelease != null) retainedStartupUpdate = startupUpdateRelease
-    LaunchedEffect(
-        updateBadgeState.showStartupDialog,
-        updateBadgeState.availableRelease,
-        unreadCrash,
-        retainedCrash,
-    ) {
-        val pending = updateBadgeState.availableRelease
-        if (updateBadgeState.showStartupDialog &&
-            pending != null &&
-            unreadCrash == null &&
-            retainedCrash == null
-        ) {
-            startupUpdateRelease = pending
-            AppUpdateManager.markStartupDialogShown(pending)
-        }
     }
     val conversationExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/markdown"),
@@ -529,7 +498,7 @@ fun AgentAppRoot(
             onHomeReasoningEffortChange = agentState::updateReasoningEffort,
             isHomeStreaming = isHome && agentState.homeState.isStreaming,
             hasPermissionAttention = isHome && hasPermissionAttention,
-            hasUpdateAttention = isHome && updateBadgeState.showBadge,
+            hasUpdateAttention = false,
             onHomeModelSelected = agentState::selectModel,
             onOpenCharacter = {
                 agentState.homeState.roleplay?.let { pushRoute(AppRoute.CharacterDetail(it.characterId)) }
@@ -592,6 +561,8 @@ fun AgentAppRoot(
                                 modelPickerState = agentState.modelPickerState,
                                 toolProfile = agentState.currentToolProfile,
                                 orchestratorEnabled = agentState.currentOrchestratorEnabled,
+                                orchestratorMode = agentState.currentOrchestratorMode,
+                                skills = skills.skillsState.skills,
                                 isBranching = agentState.isBranchingCurrentConversation,
                                 conversationKey = agentState.conversationPaneState.selectedConversationId,
                                 topInset = shellPadding.calculateTopPadding(),
@@ -604,7 +575,7 @@ fun AgentAppRoot(
                                                 io.github.mangi.eta.agent.model.AgentToolProfile.fromWireValue(action.profileWireValue),
                                             )
                                         is AgentHomeAction.OrchestratorModeChanged ->
-                                            agentState.updateOrchestratorEnabled(action.enabled)
+                                            agentState.updateOrchestratorMode(action.mode)
                                         AgentHomeAction.CompactContext -> agentState.compactCurrentContext()
                                         AgentHomeAction.LoadEarlierMessages -> agentState.loadEarlierMessages()
                                         is AgentHomeAction.HistoryViewportChanged -> agentState.updateHistoryViewport(action.atLatest)
@@ -763,6 +734,9 @@ fun AgentAppRoot(
                     }
                     entry<AppRoute.ConversationTitleSettings>(swipeDismiss = activeSwipeDismiss) {
                         ConversationTitleSettingsScreen(onBack = ::popRoute)
+                    }
+                    entry<AppRoute.CardGenerationSettings>(swipeDismiss = activeSwipeDismiss) {
+                        CardGenerationSettingsScreen(onBack = ::popRoute)
                     }
                     entry<AppRoute.AssistantOverlaySettings>(swipeDismiss = activeSwipeDismiss) {
                         AssistantOverlaySettingsScreen(onBack = ::popRoute)
@@ -936,6 +910,7 @@ fun AgentAppRoot(
                             onAction = { action ->
                                 when (action) {
                                     PermissionHealthAction.NavigateBack -> popRoute()
+                                    PermissionHealthAction.RootGrantAll -> permissionHealth.rootGrantAll()
                                     is PermissionHealthAction.OpenItemAction -> {
                                         when (action.itemId) {
                                             LOCAL_NETWORK_PERMISSION_ITEM_ID -> requestLocalNetworkPermission()
@@ -1174,6 +1149,11 @@ fun AgentAppRoot(
                     entry<AppRoute.ScheduledTasks>(swipeDismiss = activeSwipeDismiss) {
                         ScheduledTasksScreen(
                             onNavigate = { route -> pushRoute(route) },
+                            onBack = ::popRoute,
+                        )
+                    }
+                    entry<AppRoute.Purge>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.mangi.eta.ui.screens.purge.PurgeSettingsScreen(
                             onBack = ::popRoute,
                         )
                     }
@@ -1490,34 +1470,6 @@ fun AgentAppRoot(
             )
         }
     }
-
-    val activeStartupUpdate = startupUpdateRelease ?: retainedStartupUpdate
-    AppUpdateDialog(
-        show = startupUpdateRelease != null,
-        release = activeStartupUpdate,
-        currentVersionName = BuildConfig.VERSION_NAME,
-        isStartupPrompt = true,
-        backdrop = sceneBackdrop,
-        onDismiss = { startupUpdateRelease = null },
-        onDismissFinished = { if (startupUpdateRelease == null) retainedStartupUpdate = null },
-        onIgnoreVersion = AppUpdateManager::dismissUpdate,
-        onOpenUrl = { url ->
-            runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            }.onFailure {
-                Toast.makeText(
-                    context.applicationContext,
-                    resources.getString(R.string.about_open_url_failed),
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-        },
-        onCopyPasscode = { label, code, toastMsg ->
-            context.getSystemService(ClipboardManager::class.java)
-                ?.setPrimaryClip(ClipData.newPlainText(label, code))
-            Toast.makeText(context.applicationContext, toastMsg, Toast.LENGTH_SHORT).show()
-        },
-    )
 
     val activeEditor = projectEditorRequest
     ProjectEditorSheet(

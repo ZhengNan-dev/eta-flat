@@ -1,6 +1,5 @@
 package io.github.mangi.eta.ui.components.pane
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -46,6 +45,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -63,8 +63,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -96,14 +98,12 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.BookOutline
 import top.yukonga.miuix.kmp.icon.glass.ChevronForward
 import top.yukonga.miuix.kmp.icon.glass.ClockOutline
 import top.yukonga.miuix.kmp.icon.glass.Contacts
 import top.yukonga.miuix.kmp.icon.glass.Delete
 import top.yukonga.miuix.kmp.icon.glass.Download
 import top.yukonga.miuix.kmp.icon.glass.Edit
-import top.yukonga.miuix.kmp.icon.glass.GridView
 import top.yukonga.miuix.kmp.icon.glass.More
 import top.yukonga.miuix.kmp.icon.glass.Pin
 import top.yukonga.miuix.kmp.icon.glass.Processor
@@ -116,8 +116,11 @@ import io.github.mangi.eta.ui.components.CharacterAvatar
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
+import io.github.mangi.eta.ui.components.chatBubbleGlass
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
+import io.github.mangi.eta.agent.purge.PurgeRuntime
+import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
@@ -163,11 +166,13 @@ internal fun ConversationPanePanel(
     onOpenScheduledTasks: () -> Unit = {},
     onOpenCharacters: () -> Unit,
     onOpenPermissions: () -> Unit,
+    backdrop: Backdrop? = null,
     modifier: Modifier = Modifier,
 ) {
     // state.conversations 已由 AgentAppState 按标题、预览与消息内容过滤。
     val isFlatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
     val flatPalette = rememberFlatChatPalette()
+    val paneContext = LocalContext.current
     val query = state.searchQuery.trim()
     val isSearching = query.isNotBlank()
     val historyConversations = remember(state.conversations, state.projects, isSearching) {
@@ -182,6 +187,8 @@ internal fun ConversationPanePanel(
         state.conversations.filter { it.projectId != null }.groupBy { it.projectId!! }
     }
     var projectsSectionExpanded by remember { mutableStateOf(true) }
+    // 破甲总开关在侧栏随手开关。
+    var purgeEnabled by remember { mutableStateOf(Prefs.isEnabled(Prefs.Keys.AGENT_PURGE_ENABLED)) }
     val expandedProjectIds = remember { mutableStateMapOf<String, Boolean>() }
     val shownAllProjectIds = remember { mutableStateMapOf<String, Boolean>() }
     LaunchedEffect(state.activeProjectId) {
@@ -190,6 +197,9 @@ internal fun ConversationPanePanel(
     val groups = remember(historyConversations) { historyConversations.groupForDrawer() }
     val containerColor = if (isFlatShell) flatPalette.pageBackground else conversationPaneContainerColor()
     val paneBackdrop = if (isFlatShell) null else rememberGlassBackdrop(containerColor)
+    // 侧栏完全收起时整体位于屏幕外，不激活玻璃采样与离屏滤镜；开始滑入(>0.5px)即恢复。
+    val activeBackdrop = backdrop.takeIf { isRevealed }
+    val activePaneBackdrop = paneBackdrop?.takeIf { isRevealed }
     val barInsets = remember { PaneBarInsets() }
     val keyboard = LocalSoftwareKeyboardController.current
     var selectionMode by remember { mutableStateOf(false) }
@@ -244,7 +254,17 @@ internal fun ConversationPanePanel(
         modifier = modifier
             .width(width)
             .fillMaxHeight()
-            .background(containerColor),
+            .chatBubbleGlass(
+                backdrop = activeBackdrop,
+                cornerRadius = 28.dp,
+                isDark = containerColor.luminance() < 0.5f,
+                // tint 别压太深：采样的是下方场景（壁纸+聊天页），tint 太重会把
+                // 压在侧栏下面的聊天文字整段吞掉、整块发黑；0.62*0.62 透出模糊
+                // 场景的同时侧栏自身白字仍可读。
+                tintColor = containerColor.copy(alpha = 0.30f),
+                shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+                tintOverlayFraction = 0.45f,
+            ),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // 测量顶栏与底栏真实高度（含安全区与 IME），同步给滚动画布的 contentPadding，
@@ -255,7 +275,6 @@ internal fun ConversationPanePanel(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(containerColor)
                             .then(bodyCaptureModifier),
                     ) {
                         LazyColumn(
@@ -294,19 +313,20 @@ internal fun ConversationPanePanel(
                                                     onClick = onOpenCharacters,
                                                 ),
                                                 FlatPaneNavEntry(
-                                                    icon = MiuixIcons.Glass.GridView,
-                                                    title = stringResource(R.string.route_tools),
-                                                    onClick = onOpenTools,
-                                                ),
-                                                FlatPaneNavEntry(
-                                                    icon = MiuixIcons.Glass.BookOutline,
-                                                    title = stringResource(R.string.route_skills),
-                                                    onClick = onOpenSkills,
-                                                ),
-                                                FlatPaneNavEntry(
                                                     icon = MiuixIcons.Glass.ClockOutline,
                                                     title = stringResource(R.string.route_scheduled_tasks),
                                                     onClick = onOpenScheduledTasks,
+                                                ),
+                                                FlatPaneNavEntry(
+                                                    icon = Icons.Rounded.Security,
+                                                    title = stringResource(R.string.route_purge),
+                                                    isToggle = true,
+                                                    checked = purgeEnabled,
+                                                    onCheckedChange = { value ->
+                                                        purgeEnabled = value
+                                                        PurgeRuntime.setEnabled(paneContext, value)
+                                                        PurgeRuntime.refresh(paneContext)
+                                                    },
                                                 ),
                                             ),
                                         )
@@ -359,7 +379,7 @@ internal fun ConversationPanePanel(
                                                     expanded = isProjectExpanded,
                                                     active = project.id == state.activeProjectId,
                                                     isFlatShell = isFlatShell,
-                                                    backdrop = paneBackdrop,
+                                                    backdrop = activePaneBackdrop,
                                                     onToggleExpand = {
                                                         expandedProjectIds[project.id] = !isProjectExpanded
                                                     },
@@ -383,11 +403,12 @@ internal fun ConversationPanePanel(
                                                     items(
                                                         items = visibleChats,
                                                         key = { "proj-${project.id}-${it.id}" },
+                                                        contentType = { "conversation" },
                                                     ) { conversation ->
                                                         ConversationHistoryRow(
                                                             conversation = conversation,
                                                             selected = conversation.id == state.selectedConversationId,
-                                                            backdrop = paneBackdrop,
+                                                            backdrop = activePaneBackdrop,
                                                             isFlatShell = isFlatShell,
                                                             childIndent = 16.dp,
                                                             selectionMode = selectionMode,
@@ -456,11 +477,12 @@ internal fun ConversationPanePanel(
                                     items(
                                         items = group.items,
                                         key = { it.id },
+                                        contentType = { "conversation" },
                                     ) { conversation ->
                                         ConversationHistoryRow(
                                             conversation = conversation,
                                             selected = conversation.id == state.selectedConversationId,
-                                            backdrop = paneBackdrop,
+                                            backdrop = activePaneBackdrop,
                                             isFlatShell = isFlatShell,
                                             showProjectSubtitle = isSearching,
                                             selectionMode = selectionMode,
@@ -494,6 +516,8 @@ internal fun ConversationPanePanel(
                     }
                     if (isFlatShell) {
                         FlatPaneHeader(
+                            onNewConversation = onNewConversation,
+                            backdrop = activeBackdrop,
                             selectionMode = selectionMode,
                             selectedCount = effectiveSelectedIds.size,
                             allSelected = selectableAllIds.isNotEmpty() && effectiveSelectedIds.size == selectableAllIds.size,
@@ -512,9 +536,20 @@ internal fun ConversationPanePanel(
                                 selectionMode = false
                                 selectedIds = emptySet()
                             },
-                            modifier = Modifier.background(containerColor),
+                            // 顶/底栏与侧栏整块同款毛玻璃：采样同一场景 backdrop、
+                            // 同 tint，滚到栏下的列表文字被模糊遮住，不再是两条
+                            // 半透明色带压在整块玻璃上。
+                            modifier = Modifier.chatBubbleGlass(
+                                backdrop = activeBackdrop,
+                                cornerRadius = 0.dp,
+                                isDark = containerColor.luminance() < 0.5f,
+                                tintColor = containerColor.copy(alpha = 0.30f),
+                                shape = RoundedCornerShape(topEnd = 28.dp),
+                                tintOverlayFraction = 0.45f,
+                            ),
                         )
                         FlatPaneBottomBar(
+                            backdrop = activeBackdrop,
                             query = state.searchQuery,
                             onSearchChange = onSearchChange,
                             hasPermissionAttention = hasPermissionAttention,
@@ -536,12 +571,19 @@ internal fun ConversationPanePanel(
                                     showBatchDeleteConfirm = true
                                 }
                             },
-                            modifier = Modifier.background(containerColor.copy(alpha = 0.96f)),
+                            modifier = Modifier.chatBubbleGlass(
+                                backdrop = activeBackdrop,
+                                cornerRadius = 0.dp,
+                                isDark = containerColor.luminance() < 0.5f,
+                                tintColor = containerColor.copy(alpha = 0.30f),
+                                shape = RoundedCornerShape(bottomEnd = 28.dp),
+                                tintOverlayFraction = 0.45f,
+                            ),
                         )
                     } else {
                         ConversationPaneTopBar(
                             containerColor = containerColor,
-                            backdrop = paneBackdrop,
+                            backdrop = activePaneBackdrop,
                             onNewConversation = onNewConversation,
                         )
                         ConversationPaneBottomDock(
@@ -550,7 +592,7 @@ internal fun ConversationPanePanel(
                             hasPermissionAttention = hasPermissionAttention,
                             hasUpdateAttention = hasUpdateAttention,
                             containerColor = containerColor,
-                            backdrop = paneBackdrop,
+                            backdrop = activePaneBackdrop,
                             onSearchChange = onSearchChange,
                             onOpenPermissions = onOpenPermissions,
                             onOpenSettings = onOpenSettings,
@@ -583,7 +625,7 @@ internal fun ConversationPanePanel(
             )
             GlassDialog(
                 show = showBatchDeleteConfirm && effectiveSelectedIds.isNotEmpty(),
-                backdrop = currentGlassOverlayBackdrop() ?: paneBackdrop,
+                backdrop = currentGlassOverlayBackdrop() ?: activePaneBackdrop,
                 title = stringResource(R.string.conversation_batch_delete_confirm_title),
                 summary = if (hasSelectedActiveRun) {
                     "${stringResource(R.string.conversation_batch_delete_confirm_summary, effectiveSelectedIds.size)}\n${stringResource(R.string.conversation_batch_running_protected)}"
@@ -638,16 +680,6 @@ private fun PaneWorkbenchSection(
             icon = MiuixIcons.Glass.Contacts,
             title = stringResource(R.string.conversation_dock_characters),
             onClick = onOpenCharacters,
-        ),
-        WorkbenchEntry(
-            icon = MiuixIcons.Glass.GridView,
-            title = stringResource(R.string.route_tools),
-            onClick = onOpenTools,
-        ),
-        WorkbenchEntry(
-            icon = MiuixIcons.Glass.BookOutline,
-            title = stringResource(R.string.route_skills),
-            onClick = onOpenSkills,
         ),
         WorkbenchEntry(
             icon = MiuixIcons.Glass.ClockOutline,
@@ -795,11 +827,28 @@ private fun ConversationHistoryRow(
     onDelete: () -> Unit,
 ) {
     var showActionMenu by remember { mutableStateOf(false) }
-    var rowBounds by remember { mutableStateOf(Rect.Zero) }
+    var actionMenuAnchorBounds by remember { mutableStateOf(Rect.Zero) }
+    val rowCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val hapticFeedback = LocalHapticFeedback.current
     val moreAnchor = rememberGlassPopupAnchor()
     val colors = MiuixTheme.colorScheme
     val isDark = colors.surface.luminance() < 0.5f
+    val openActionMenu: () -> Unit = {
+        val coords = rowCoordinates[0]
+        actionMenuAnchorBounds = if (coords != null && coords.isAttached) {
+            coords.boundsInWindow()
+        } else {
+            Rect.Zero
+        }
+        showActionMenu = true
+    }
+    val onRowPositioned: (LayoutCoordinates) -> Unit = { coords ->
+        rowCoordinates[0] = coords
+        if (showActionMenu) {
+            val bounds = if (coords.isAttached) coords.boundsInWindow() else Rect.Zero
+            if (bounds != actionMenuAnchorBounds) actionMenuAnchorBounds = bounds
+        }
+    }
 
     val rowBackground = if (selected) {
         colors.tertiaryContainer.copy(alpha = if (isDark) 0.72f else 0.90f)
@@ -827,7 +876,7 @@ private fun ConversationHistoryRow(
                 if (isFlatShell) {
                     Modifier
                         .padding(start = childIndent)
-                        .onGloballyPositioned { rowBounds = it.boundsInWindow() }
+                        .onGloballyPositioned { onRowPositioned(it) }
                 } else {
                     Modifier
                         .padding(horizontal = ConversationPanelMetrics.PaneHorizontalPadding)
@@ -870,23 +919,23 @@ private fun ConversationHistoryRow(
                 onLongClick = {
                     if (!selectionMode) {
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                        showActionMenu = true
+                        openActionMenu()
                     }
                 },
-                onMoreClick = { showActionMenu = true },
+                onMoreClick = openActionMenu,
             )
         } else {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = ConversationPanelMetrics.RowMinHeight)
-                    .onGloballyPositioned { rowBounds = it.boundsInWindow() }
+                    .onGloballyPositioned { onRowPositioned(it) }
                     .then(rowModifier)
                     .combinedClickable(
                         onClick = onClick,
                         onLongClick = {
                             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                            showActionMenu = true
+                            openActionMenu()
                         },
                     )
                     .padding(
@@ -976,7 +1025,7 @@ private fun ConversationHistoryRow(
                                 role = Role.Button,
                                 onClickLabel = moreLabel,
                             ) {
-                                showActionMenu = true
+                                openActionMenu()
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1111,7 +1160,7 @@ private fun ConversationHistoryRow(
                 GlassPopup(
                     show = showActionMenu,
                     onDismissRequest = { showActionMenu = false },
-                    anchorBounds = rowBounds,
+                    anchorBounds = actionMenuAnchorBounds,
                     backdrop = overlayBackdrop,
                     content = menuContent,
                 )
@@ -1346,7 +1395,8 @@ private fun PaneProjectFolderRow(
     onDeleteProject: () -> Unit,
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    var rowBounds by remember { mutableStateOf(Rect.Zero) }
+    var menuAnchorBounds by remember { mutableStateOf(Rect.Zero) }
+    val rowCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val hapticFeedback = LocalHapticFeedback.current
     val flatPalette = rememberFlatChatPalette()
     val colors = MiuixTheme.colorScheme
@@ -1355,12 +1405,28 @@ private fun PaneProjectFolderRow(
     val rowBg = if (active && isFlatShell) flatPalette.surfaceMuted.copy(alpha = 0.65f) else if (active) colors.tertiaryContainer.copy(alpha = 0.45f) else Color.Transparent
     val rowPaddingH = if (isFlatShell) 10.dp else ConversationPanelMetrics.PaneHorizontalPadding
     val rowShape = RoundedCornerShape(12.dp)
+    val openMenu: () -> Unit = {
+        val coords = rowCoordinates[0]
+        menuAnchorBounds = if (coords != null && coords.isAttached) {
+            coords.boundsInWindow()
+        } else {
+            Rect.Zero
+        }
+        showMenu = true
+    }
+    val onRowPositioned: (LayoutCoordinates) -> Unit = { coords ->
+        rowCoordinates[0] = coords
+        if (showMenu) {
+            val bounds = if (coords.isAttached) coords.boundsInWindow() else Rect.Zero
+            if (bounds != menuAnchorBounds) menuAnchorBounds = bounds
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = rowPaddingH)
-            .onGloballyPositioned { rowBounds = it.boundsInWindow() },
+            .onGloballyPositioned { onRowPositioned(it) },
     ) {
         Row(
             modifier = Modifier
@@ -1372,7 +1438,7 @@ private fun PaneProjectFolderRow(
                     onClick = onToggleExpand,
                     onLongClick = {
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                        showMenu = true
+                        openMenu()
                     },
                 )
                 .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
@@ -1410,7 +1476,7 @@ private fun PaneProjectFolderRow(
                 modifier = Modifier
                     .size(28.dp)
                     .clip(CircleShape)
-                    .clickable(role = Role.Button) { showMenu = true },
+                    .clickable(role = Role.Button) { openMenu() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -1441,7 +1507,7 @@ private fun PaneProjectFolderRow(
             GlassPopup(
                 show = showMenu,
                 onDismissRequest = { showMenu = false },
-                anchorBounds = rowBounds,
+                anchorBounds = menuAnchorBounds,
                 backdrop = overlayBackdrop,
             ) {
                 GlassPopupItem(

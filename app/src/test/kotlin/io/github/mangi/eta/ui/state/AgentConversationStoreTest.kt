@@ -1,12 +1,13 @@
 package io.github.mangi.eta.ui.state
 
 import android.content.Context
-import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.roleplay.CharacterCardCodec
 import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageLink
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
+import io.github.mangi.eta.agent.widget.WidgetActivityPayload
 import io.github.mangi.eta.data.db.ConversationEntity
 import io.github.mangi.eta.data.db.ConversationMessageEntity
 import io.github.mangi.eta.data.db.ConversationStateEntity
@@ -198,6 +199,48 @@ class AgentConversationStoreTest {
         assertEquals(ReasoningEffort.HIGH, restored.reasoningEffort)
         assertEquals(conversation.messages, restored.messages)
         assertEquals(conversation.history, restored.history)
+    }
+
+    @Test
+    fun widgetPayloadSurvivesLargeMessageStorageAndUnload() = runBlocking {
+        val html = "<div>" + "内容".repeat(9_000) + "</div>"
+        val payload = WidgetActivityPayload(
+            title = "大卡片",
+            brief = "需求",
+            html = html,
+            model = "m",
+        ).encode()
+        assertTrue(payload.length > 16_000)
+        val message = ToolActivityMessageUi(
+            id = "tool-widget",
+            toolName = AgentWidgetToolCatalog.TOOL_NAME,
+            status = ToolActivityStatusUi.Success,
+            argumentsSummary = "生成交互卡片",
+            command = payload,
+            resultSummary = "交互卡片生成完成",
+        )
+        val state = AgentChatHomeUiState(
+            messages = listOf(message),
+            input = "",
+            isStreaming = false,
+            thinkingEnabled = false,
+        )
+        AgentConversationStore.save(
+            context = context,
+            selectedConversationId = "conv-widget",
+            conversationsById = mapOf("conv-widget" to state),
+            titles = mapOf("conv-widget" to "卡片"),
+            updatedAt = mapOf("conv-widget" to 1L),
+        )
+
+        val restored = AgentConversationStore.load(context)
+            .conversationsById.getValue("conv-widget")
+            .messages.single() as ToolActivityMessageUi
+        assertEquals(payload, restored.command)
+        assertEquals(payload, WidgetActivityPayload.decode(restored.command)?.encode())
+        val unloaded = AgentConversationStore.unloadConversation(state)
+            .messages.single() as ToolActivityMessageUi
+        assertEquals(payload, unloaded.command)
     }
 
     @Test

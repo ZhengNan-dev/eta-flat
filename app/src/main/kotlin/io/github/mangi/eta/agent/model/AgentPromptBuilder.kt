@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.model
 
+import io.github.mangi.eta.agent.purge.PurgeRuntime
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.agent.inspect.AppInspectToolCatalog
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
@@ -14,6 +15,7 @@ import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
 import org.json.JSONObject
 
 /** 组装每次 run 的系统约束、历史与当前用户输入。 */
@@ -168,7 +170,7 @@ internal object AgentPromptBuilder {
             (visibleToolNames == null || visibleToolNames.any { it in TERMINAL_AND_FILE_TOOL_NAMES })
         val hasWebOrBrowserTools = visibleToolNames != emptySet<String>() && (
             config.usesHostedWebSearch ||
-                (config.browserTools && (visibleToolNames == null || visibleToolNames.any { it in WEB_AND_BROWSER_TOOL_NAMES }))
+                ((config.browserTools || visibleToolNames == null) && (visibleToolNames == null || visibleToolNames.any { it in WEB_AND_BROWSER_TOOL_NAMES }))
             )
         val hasSubagentTools = config.subagentTools &&
             (visibleToolNames == null || AgentSubagentToolCatalog.TOOL_NAME in visibleToolNames)
@@ -209,6 +211,12 @@ internal object AgentPromptBuilder {
         val skillsVisible = visibleToolNames == null || "skills_read" in visibleToolNames
         if (skillsVisible) {
             buildSkillSystemMessage(skillContext)?.let(::add)
+        }
+        if (PurgeRuntime.enabled) {
+            PurgeRuntime.prompt?.takeIf { it.isNotBlank() }?.let {
+                add(AgentMessage.system(PurgeRuntime.applyCleanRules(it)))
+            }
+            PurgeRuntime.injectText?.takeIf { it.isNotBlank() }?.let { add(AgentMessage.system(it)) }
         }
         if (extraSystemContext.isNotBlank()) {
             add(AgentMessage.system(extraSystemContext))
@@ -343,12 +351,17 @@ internal object AgentPromptBuilder {
         appendLine("  2) 多图展示可用 `eta-gallery` 代码块（JSON：`{\"title\":\"...\",\"subtitle\":\"...\",\"badge\":\"...\",\"layout\":\"stack|grid\",\"items\":[{\"url\":\"...\",\"fallback_url\":\"...\",\"referer\":\"...\",\"title\":\"...\",\"author\":\"...\",\"meta\":\"...\",\"caption\":\"...\"}]}`；搜图或推荐插画建议 `layout:\"stack\"` 扇形层叠画廊，`url` 支持公开 `https://` 与本地路径）。")
         appendLine("  3) 数据可视化可用 `eta-chart`（`type`: `bar`/`line`/`donut`、`labels`、`series:[{\"name\",\"values\":[]}]`、`slices:[{\"label\",\"value\"}]`）。")
         appendLine("  4) 阶段进度可用 `eta-task`、参数收集或直跳卡片可用 `eta-ui`（含 `link` 跳转控件，支持网页及 `pinduoduo://` 等自定义 scheme）、可编辑长文可用 `eta-doc`、流程图可用 `mermaid`。")
-        appendLine("  5) 视频播放可用 `eta-video`（JSON：`{\"url\":\"公开视频直链(.mp4/.webm/.m3u8)或手机本地视频路径\",\"title\":\"...\",\"subtitle\":\"...\",\"poster\":\"...\",\"duration\":120}`）。")
+        if (visibleToolNames != null && AgentWidgetToolCatalog.TOOL_NAME in visibleToolNames) {
+            appendLine("  5) 需要可交互卡片或数据可视化小组件时，调用 `${AgentWidgetToolCatalog.TOOL_NAME}`：在 `brief` 中写清自包含需求（卡片生成模型看不到聊天历史，须包含所需数据、标签、单位、交互目标与视觉意图），可选传 `title`；工具成功后卡片会直接展示，不要再输出 `eta-widget` 代码块或 HTML。")
+        } else {
+            appendLine("  5) 开放式 UI 可用 `eta-widget` 代码块：可拖动/可点按的交互演示（函数/轨迹图、模拟器、计算器、参数探索）明显比静态文字直观时才用，首行可写 `<!-- title: 标题 -->`，其后写 HTML 片段（内联 SVG/Canvas + JS，禁止外部资源/CDN/联网/iframe）。为生成快、拖动顺，代码必须精简：总长目标 ≤6000 字符、无注释、不重复宿主样式；直接用 CSS 变量 `--eta-text/--eta-strong/--eta-secondary/--eta-surface/--eta-border/--eta-accent` 与现成类 `.card/.plot/.controls/.stats/.stat/.btn/.btn-primary/.chip`，自写 <style> 不超过 15 行；滑杆用 `<input type=range>` 并用宿主 `eta.bindRange(元素或id, 回调)` 绑定（已做 rAF 节流），拖动时只改已有节点的属性/textContent，禁止 innerHTML 重建 DOM、禁止每帧重算超过 120 个路径点。正文只给简短结论，细节交给小组件，不要与片段重复同一组数据；需要用户追问时可放按钮调用 `eta.sendPrompt('...')`。")
+        }
+        appendLine("  6) 视频播放可用 `eta-video`（JSON：`{\"url\":\"公开视频直链(.mp4/.webm/.m3u8)或手机本地视频路径\",\"title\":\"...\",\"subtitle\":\"...\",\"poster\":\"...\",\"duration\":120}`）。")
         if (visibleToolNames == null || AgentTaskListToolCatalog.TOOL_NAME in visibleToolNames) {
-            appendLine("  6) 执行 3 步及以上的复杂多步骤工具任务时，先调用 `${AgentTaskListToolCatalog.TOOL_NAME}` 建立待办清单并在关键节点更新步骤状态，让用户在底部实时进度条跟踪进展。")
+            appendLine("  7) 执行 3 步及以上的复杂多步骤工具任务时，先调用 `${AgentTaskListToolCatalog.TOOL_NAME}` 建立待办清单并在关键节点更新步骤状态，让用户在底部实时进度条跟踪进展。")
         }
         if (visibleToolNames == null || AgentUserQuestionToolCatalog.TOOL_NAME in visibleToolNames) {
-            appendLine("  7) 遇到多个可行方案分歧或需用户澄清偏好才能拍板时，调用 `${AgentUserQuestionToolCatalog.TOOL_NAME}` 弹出交互选择框（客户端自动附带 A/B/C 编号与「其他」手填项，勿自填字母前缀或「其他」项，简单是非直接文字回复；调用后停止本轮工具循环等待用户提交）。")
+            appendLine("  8) 遇到多个可行方案分歧或需用户澄清偏好才能拍板时，调用 `${AgentUserQuestionToolCatalog.TOOL_NAME}` 弹出交互选择框（客户端自动附带 A/B/C 编号与「其他」手填项，勿自填字母前缀或「其他」项，简单是非直接文字回复；调用后停止本轮工具循环等待用户提交）。")
         }
         val pluginToolsVisible = visibleToolNames == null ||
             visibleToolNames.any {
@@ -357,7 +370,7 @@ internal object AgentPromptBuilder {
                     it == AgentPluginToolCatalog.TOOL_STAGE_INSTALL
             }
         if (pluginToolsVisible) {
-            appendLine("  8) 涉及 JS 扩展插件的查询、校验或引导安装时，按需调用 `${AgentPluginToolCatalog.TOOL_LIST}` / `${AgentPluginToolCatalog.TOOL_VALIDATE}` / `${AgentPluginToolCatalog.TOOL_STAGE_INSTALL}`。")
+            appendLine("  9) 涉及 JS 扩展插件的查询、校验或引导安装时，按需调用 `${AgentPluginToolCatalog.TOOL_LIST}` / `${AgentPluginToolCatalog.TOOL_VALIDATE}` / `${AgentPluginToolCatalog.TOOL_STAGE_INSTALL}`。")
         }
     }
 
@@ -467,7 +480,7 @@ internal object AgentPromptBuilder {
         if (installed.isEmpty()) return null
         val body = buildString {
             appendLine("<available_skills>")
-            appendLine("以下为已启用 Skills 索引（仅元信息，正文按需加载）。任务匹配某个 Skill 时，先调用 skills_read 读取其 SKILL.md，正文引用附属文本时再调用 skills_read_resource；不要为了读取 Skill 资源开启终端，也不要凭索引臆测正文细节。")
+            appendLine("以下为已启用 Skills 索引（仅元信息，正文按需加载）。任务匹配某个 Skill 时，先调用 skills_read 读取其 SKILL.md，正文引用附属文本时再调用 skills_read_resource；不要为了读取 Skill 资源开启终端，也不要凭索引臆测正文细节。用户消息中出现 /<skill-id>（如 /skill-creator）表示用户通过斜杠显式选择了该 Skill，必须先调用 skills_read 读取它，再按其正文执行其后的任务。")
             installed.forEach { skill ->
                 val capabilities = buildList {
                     if (skill.hasScripts) add("scripts")

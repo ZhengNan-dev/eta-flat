@@ -1,15 +1,15 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.agent.orchestrator.OrchestratorMode
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,12 +41,9 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -70,6 +66,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -87,10 +84,12 @@ import io.github.mangi.eta.ui.components.chat.shell.FlatAttachmentMenuItem
 import io.github.mangi.eta.ui.components.chat.shell.FlatAttachmentPopup
 import io.github.mangi.eta.ui.components.chat.shell.FlatChatPalette
 import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
+import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -118,6 +117,7 @@ import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.label
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
 
 internal val ChatInputPopupMargin = 8.dp
 internal val ChatInputActionSize = 40.dp
@@ -159,14 +159,19 @@ internal fun calculateInputBarPopupLayout(
 
     val targetBottomPx = inputContainerTopPx - marginPx
     val baseGapPx = (targetBottomPx - anchorBottomPx).coerceAtMost(0f)
-    val gapPx = if (measuredHeightPx > 0f && anchorTopPx > 0f) {
+    // 实测/预估高度必须先钳制到当前 maxHeight 再反推 gap：统计卡在键盘收起时
+    // 实测可达 560dp 以上，键盘弹起后输入框上方只剩约 440dp，若仍按旧高度反推，
+    // 面板顶边会被推到屏幕外，表现为点圆环有时唤不出统计卡。面板实际高度同样
+    // 受 maxHeight 钳制，按钳制后的高度反推才能让底边停在输入框上方。
+    val effectiveHeightPx = measuredHeightPx.coerceAtMost(maxHeightDp.value * density)
+    val gapPx = if (effectiveHeightPx > 0f && anchorTopPx > 0f) {
         val minTopPx = statusBarTopPx + safeMarginPx
         val shiftedTop = anchorTopPx + baseGapPx
         val below = windowBottomPx - safeMarginPx - shiftedTop
         val above = targetBottomPx - minTopPx
-        val willAlignTop = measuredHeightPx <= below || below >= above
+        val willAlignTop = effectiveHeightPx <= below || below >= above
         if (willAlignTop) {
-            ((targetBottomPx - measuredHeightPx) - anchorTopPx).coerceAtMost(0f)
+            ((targetBottomPx - effectiveHeightPx) - anchorTopPx).coerceAtMost(0f)
         } else {
             baseGapPx
         }
@@ -182,6 +187,7 @@ internal fun rememberInputBarPopupLayout(
     anchorTopPx: Float,
     anchorBottomPx: Float,
     measuredHeightPx: Float,
+    defaultMaxHeightDp: Dp = GlassPopupDefaults.MaxHeight,
 ): InputBarPopupLayout {
     val density = LocalDensity.current
     // miuix-glass 0.9.5-rc01 的 GlassPopupSurface 内部仅读取 systemBars 与 displayCutout，
@@ -200,6 +206,7 @@ internal fun rememberInputBarPopupLayout(
             safeMarginPx = GlassPopupDefaults.SafeMargin.toPx(),
             marginPx = ChatInputPopupMargin.toPx(),
             density = this.density,
+            defaultMaxHeightDp = defaultMaxHeightDp,
         )
     }
 }
@@ -211,7 +218,8 @@ internal fun AgentAttachmentPickerButton(
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
     orchestratorEnabled: Boolean = false,
-    onOrchestratorEnabledChange: (Boolean) -> Unit = {},
+    orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
+    onOrchestratorModeChange: (OrchestratorMode) -> Unit = {},
     onAttachImage: (String) -> Unit,
     onAttachFiles: (List<String>) -> Unit,
     onAttachFolder: (String) -> Unit,
@@ -306,6 +314,10 @@ internal fun AgentAttachmentPickerButton(
             MiuixIcons.Glass.Edit,
         )
     }
+    val addRotation by animateFloatAsState(
+        targetValue = if (showPopup) 45f else 0f,
+        label = "addRotation",
+    )
     Box(modifier = modifier) {
         IconButton(
             onClick = { showPopup = true },
@@ -313,7 +325,7 @@ internal fun AgentAttachmentPickerButton(
             minHeight = 34.dp,
             modifier = Modifier
                 .then(
-                    if (isFlatShell) {
+                    if (isFlatShell && glassBackdrop == null) {
                         Modifier
                     } else {
                         Modifier.glassPopupAnchor(
@@ -331,17 +343,17 @@ internal fun AgentAttachmentPickerButton(
             Icon(
                 imageVector = MiuixIcons.Glass.Add,
                 contentDescription = stringResource(R.string.ui_add_attachment_dba9e8),
-                modifier = if (isFlatShell) {
+                modifier = (if (isFlatShell && glassBackdrop == null) {
                     Modifier.size(23.dp)
                 } else {
                     Modifier
                         .size(23.dp)
                         .glassPopupAnchorContent(popupAnchor)
-                },
+                }).graphicsLayer { rotationZ = addRotation },
                 tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
             )
         }
-        if (isFlatShell) {
+        if (isFlatShell && glassBackdrop == null) {
             val menuItems = remember(options, optionIcons) {
                 options.mapIndexed { index, label ->
                     FlatAttachmentMenuItem(
@@ -365,13 +377,13 @@ internal fun AgentAttachmentPickerButton(
                                 onToolProfileSelected(profile)
                             },
                         )
-                        OrchestratorToggleRow(
-                            checked = orchestratorEnabled,
+                        OrchestratorModeSection(
+                            mode = orchestratorMode,
                             enabled = toolProfile != AgentToolProfile.PURE_CHAT,
                             palette = palette,
-                            onToggle = { next ->
+                            onSelect = { next ->
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onOrchestratorEnabledChange(next)
+                                onOrchestratorModeChange(next)
                             },
                         )
                     }
@@ -397,33 +409,56 @@ internal fun AgentAttachmentPickerButton(
                         )
                     },
                 ) {
-                    val sectionPrefix = stringResource(R.string.tool_profile_section_title)
-                    val profileOptions = listOf(
-                        Triple(AgentToolProfile.ALL, stringResource(R.string.tool_profile_all_label), Icons.Rounded.AutoAwesome),
-                        Triple(AgentToolProfile.FOCUS_DEV, stringResource(R.string.tool_profile_focus_dev_label), Icons.Rounded.Terminal),
-                        Triple(AgentToolProfile.PURE_CHAT, stringResource(R.string.tool_profile_pure_chat_label), Icons.Rounded.ChatBubbleOutline),
-                    )
-                    profileOptions.forEach { (profile, label, icon) ->
-                        GlassPopupItem(
-                            text = "$sectionPrefix · $label",
-                            icon = icon,
-                            selected = toolProfile == profile,
-                            onClick = {
-                                showPopup = false
-                                onToolProfileSelected(profile)
-                            },
-                        )
+                    if (isFlatShell) {
+                        // 真毛玻璃：backdrop 采样模糊背景，头部保留工作模式分段与编排开关。
+                        val palette = rememberFlatChatPalette()
+                        Column(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            ToolProfileSegmentedSection(
+                                selected = toolProfile,
+                                palette = palette,
+                                onSelect = { profile ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToolProfileSelected(profile)
+                                },
+                            )
+                            OrchestratorModeSection(
+                                mode = orchestratorMode,
+                                enabled = toolProfile != AgentToolProfile.PURE_CHAT,
+                                palette = palette,
+                                onSelect = { next ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOrchestratorModeChange(next)
+                                },
+                            )
+                        }
                     }
-                    if (toolProfile != AgentToolProfile.PURE_CHAT) {
-                        GlassPopupItem(
-                            text = "$sectionPrefix · ${stringResource(R.string.orchestrator_mode_label)}",
-                            icon = Icons.Rounded.AccountTree,
-                            selected = orchestratorEnabled,
-                            onClick = {
-                                showPopup = false
-                                onOrchestratorEnabledChange(!orchestratorEnabled)
-                            },
-                        )
+                    if (!isFlatShell) {
+                        val palette = rememberFlatChatPalette()
+                        Column(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            ToolProfileSegmentedSection(
+                                selected = toolProfile,
+                                palette = palette,
+                                onSelect = { profile ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToolProfileSelected(profile)
+                                },
+                            )
+                            OrchestratorModeSection(
+                                mode = orchestratorMode,
+                                enabled = toolProfile != AgentToolProfile.PURE_CHAT,
+                                palette = palette,
+                                onSelect = { next ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOrchestratorModeChange(next)
+                                },
+                            )
+                        }
                     }
                     options.forEachIndexed { index, option ->
                         GlassPopupItem(
@@ -488,6 +523,63 @@ internal fun AgentAttachmentPickerButton(
     }
 }
 
+/**
+ * 三档进度条：与思考强度同款 Miuix Slider，拖动按档位吸附、跨档即时生效，
+ * 下方刻度标签高亮当前档且可点选。enabled=false 时忽略拖动与点选（纯聊下编排）。
+ */
+@Composable
+private fun ThreeStopModeSlider(
+    labels: List<String>,
+    selectedIndex: Int,
+    enabled: Boolean,
+    palette: FlatChatPalette,
+    onSelectIndex: (Int) -> Unit,
+) {
+    var sliderValue by remember(selectedIndex) { mutableFloatStateOf(selectedIndex.toFloat()) }
+    val contentAlpha = if (enabled) 1f else 0.45f
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Slider(
+            value = sliderValue,
+            onValueChange = { raw ->
+                if (enabled) {
+                    val snapped = raw.roundToInt().coerceIn(0, labels.lastIndex)
+                    if (snapped.toFloat() != sliderValue) {
+                        sliderValue = snapped.toFloat()
+                        if (snapped != selectedIndex) onSelectIndex(snapped)
+                    }
+                }
+            },
+            valueRange = 0f..labels.lastIndex.toFloat(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = contentAlpha },
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            labels.forEachIndexed { index, label ->
+                val isSelected = index == sliderValue.roundToInt()
+                Text(
+                    text = label,
+                    style = MiuixTheme.textStyles.footnote1.copy(
+                        fontSize = 13.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    ),
+                    color = (if (isSelected) MiuixTheme.colorScheme.primary else palette.textSecondary)
+                        .copy(alpha = contentAlpha),
+                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = enabled, role = Role.RadioButton) {
+                            if (index != selectedIndex) onSelectIndex(index)
+                        }
+                        .padding(vertical = 2.dp),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ToolProfileSegmentedSection(
     selected: AgentToolProfile,
@@ -504,9 +596,6 @@ private fun ToolProfileSegmentedSection(
         AgentToolProfile.FOCUS_DEV to stringResource(R.string.tool_profile_focus_dev_short),
         AgentToolProfile.PURE_CHAT to stringResource(R.string.tool_profile_pure_chat_short),
     )
-    val trackShape = RoundedCornerShape(14.dp)
-    val pillShape = RoundedCornerShape(11.dp)
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -535,122 +624,79 @@ private fun ToolProfileSegmentedSection(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(trackShape)
-                .background(palette.surfaceMuted, trackShape)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            segments.forEach { (profile, label) ->
-                val isSelected = selected == profile
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(pillShape)
-                        .then(
-                            if (isSelected) {
-                                Modifier
-                                    .background(palette.surfaceElevated, pillShape)
-                                    .border(0.5.dp, palette.borderSubtle, pillShape)
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .clickable(role = Role.RadioButton) { onSelect(profile) }
-                        .padding(vertical = 7.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = MiuixTheme.textStyles.footnote1.copy(
-                            fontSize = 13.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        ),
-                        color = if (isSelected) palette.textPrimary else palette.textSecondary,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
+        ThreeStopModeSlider(
+            labels = segments.map { it.second },
+            selectedIndex = segments.indexOfFirst { it.first == selected }.coerceAtLeast(0),
+            enabled = true,
+            palette = palette,
+            onSelectIndex = { index -> onSelect(segments[index].first) },
+        )
     }
 }
 
 @Composable
-private fun OrchestratorToggleRow(
-    checked: Boolean,
+private fun OrchestratorModeSection(
+    mode: OrchestratorMode,
     enabled: Boolean,
     palette: FlatChatPalette,
-    onToggle: (Boolean) -> Unit,
+    onSelect: (OrchestratorMode) -> Unit,
 ) {
-    val active = checked && enabled
+    val active = mode != OrchestratorMode.OFF && enabled
     val primary = MiuixTheme.colorScheme.primary
-    val rowShape = RoundedCornerShape(12.dp)
-    val trackColor = if (active) primary else palette.surfaceMuted
     val contentAlpha = if (enabled) 1f else 0.45f
-    Row(
+    val desc = when {
+        !enabled -> stringResource(R.string.orchestrator_mode_disabled_pure_chat)
+        mode == OrchestratorMode.AUTO -> stringResource(R.string.orchestrator_mode_auto_desc)
+        else -> stringResource(R.string.orchestrator_mode_desc)
+    }
+    val segments = listOf(
+        OrchestratorMode.OFF to stringResource(R.string.orchestrator_mode_off),
+        OrchestratorMode.AUTO to stringResource(R.string.orchestrator_mode_auto),
+        OrchestratorMode.ON to stringResource(R.string.orchestrator_mode_on),
+    )
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp)
-            .clip(rowShape)
-            .background(
-                color = if (active) primary.copy(alpha = 0.08f) else palette.surfaceMuted.copy(alpha = 0.55f),
-                shape = rowShape,
-            )
-            .border(
-                width = 0.5.dp,
-                color = if (active) primary.copy(alpha = 0.28f) else palette.borderSubtle,
-                shape = rowShape,
-            )
-            .clickable(enabled = enabled, role = Role.Switch) { onToggle(!checked) }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(
-            imageVector = Icons.Rounded.AccountTree,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = (if (active) primary else palette.textSecondary).copy(alpha = contentAlpha),
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.orchestrator_mode_label),
-                style = MiuixTheme.textStyles.footnote1.copy(
-                    fontSize = 13.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                ),
-                color = palette.textPrimary.copy(alpha = contentAlpha),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = stringResource(
-                    if (enabled) R.string.orchestrator_mode_desc else R.string.orchestrator_mode_disabled_pure_chat,
-                ),
-                style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
-                color = palette.textSecondary.copy(alpha = if (enabled) 0.85f else 0.55f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .size(width = 34.dp, height = 20.dp)
-                .clip(CircleShape)
-                .background(trackColor.copy(alpha = if (enabled) 1f else 0.5f), CircleShape)
-                .padding(2.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .align(if (active) Alignment.CenterEnd else Alignment.CenterStart)
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .background(palette.surfaceElevated, CircleShape)
-                    .border(0.5.dp, palette.borderSubtle, CircleShape),
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.AccountTree,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = (if (active) primary else palette.textSecondary).copy(alpha = contentAlpha),
+                )
+                Text(
+                    text = stringResource(R.string.orchestrator_mode_label),
+                    style = MiuixTheme.textStyles.footnote1.copy(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = palette.textPrimary.copy(alpha = contentAlpha),
+                    maxLines = 1,
+                )
+            }
+            Text(
+                text = desc,
+                style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
+                color = palette.textSecondary.copy(alpha = if (enabled) 0.78f else 0.55f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
+        ThreeStopModeSlider(
+            labels = segments.map { it.second },
+            selectedIndex = segments.indexOfFirst { it.first == mode }.coerceAtLeast(0),
+            enabled = enabled,
+            palette = palette,
+            onSelectIndex = { index -> onSelect(segments[index].first) },
+        )
     }
 }
 
@@ -677,6 +723,7 @@ internal fun PendingFileReferenceStrip(
         items(
             items = references,
             key = { it.id },
+            contentType = { "pending-file-reference" },
         ) { pending ->
             val reference = pending.reference
             Row(

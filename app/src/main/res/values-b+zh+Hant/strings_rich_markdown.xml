@@ -86,9 +86,7 @@
 
     <!-- 三期 3C：外層全局介面 ChatGPT 極簡化 -->
     <string name="flat_pane_brand_title">Eta</string>
-    <string name="flat_pane_new_chat">新增對話</string>
     <string name="flat_pane_search_hint">搜尋對話</string>
-    <string name="flat_pane_search_open">搜尋歷史對話</string>
     <string name="flat_settings_search_hint">搜尋設定</string>
     <string name="flat_settings_search_empty">找不到相符的設定項目</string>
     <string name="flat_settings_about_menu">關於與說明</string>
@@ -102,4 +100,7 @@
     <string name="flat_reasoning_short_high">高</string>
     <string name="flat_reasoning_short_xhigh">超高</string>
     <string name="flat_reasoning_short_max">最高</string>
+    <string name="rich_widget_title">互動小組件</string>
+    <string name="rich_widget_view">查看小組件</string>
+    <string name="rich_widget_view_source">查看源碼</string>
 </resources>

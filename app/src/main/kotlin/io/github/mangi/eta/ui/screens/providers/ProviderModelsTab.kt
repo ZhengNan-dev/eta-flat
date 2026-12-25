@@ -383,6 +383,8 @@ internal fun ProviderModelsTab(
                     ) {
                         ModelListItem(
                             model = model,
+                            thinkingSupported = RuntimeConfigRepository
+                                .reasoningCapabilities(provider, model) != null,
                             protocolBadge = model.effectiveApiProtocolOverride
                                 ?.takeIf { allowProtocolOverride && it != providerProtocol }
                                 ?.shortLabel,
@@ -633,6 +635,7 @@ private fun ModelDeleteBar(
 @Composable
 private fun ModelListItem(
     model: Model,
+    thinkingSupported: Boolean,
     protocolBadge: String?,
     enabled: Boolean,
     isSelected: Boolean,
@@ -683,7 +686,7 @@ private fun ModelListItem(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.padding(top = 6.dp),
             ) {
-                capabilityTags(model, protocolBadge).forEach { tag ->
+                capabilityTags(model, thinkingSupported, protocolBadge).forEach { tag ->
                     TagChip(text = tag)
                 }
                 if (isSelected) {
@@ -712,7 +715,7 @@ private fun ModelListItem(
 }
 
 @Composable
-private fun capabilityTags(model: Model, protocolBadge: String?): List<String> = buildList {
+private fun capabilityTags(model: Model, thinkingSupported: Boolean, protocolBadge: String?): List<String> = buildList {
     protocolBadge?.let(::add)
     add(
         model.effectiveContextWindow?.let { contextWindow ->
@@ -722,5 +725,5 @@ private fun capabilityTags(model: Model, protocolBadge: String?): List<String> =
             )
         } ?: stringResource(R.string.page_context_unknown_b6ae7b)
     )
-    if (model.supportsReasoning) add(stringResource(R.string.page_support_thinking_5b9e4c))
+    if (thinkingSupported) add(stringResource(R.string.page_support_thinking_5b9e4c))
 }
