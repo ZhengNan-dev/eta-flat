@@ -134,6 +134,7 @@ internal object AgentRuntimeWire {
     private const val KEY_MAX_OUTPUT_TOKENS = "max_output_tokens"
     private const val KEY_SUPPORTS_IMAGE_INPUT = "supports_image_input"
     private const val KEY_SUPPORTS_TEMPERATURE = "supports_temperature"
+    private const val KEY_SUPPORTS_VIDEO_INPUT = "supports_video_input"
     private const val KEY_REASONING_REPLAY_FIELD = "reasoning_replay_field"
     private const val KEY_AUTO_COMPACTION_ENABLED = "auto_compaction_enabled"
     private const val KEY_SYSTEM_PROMPT = "system_prompt"
@@ -375,6 +376,7 @@ internal object AgentRuntimeWire {
         request.config.maxOutputTokens?.let { putInt(KEY_MAX_OUTPUT_TOKENS, it) }
         putBoolean(KEY_SUPPORTS_IMAGE_INPUT, request.config.supportsImageInput)
         request.config.supportsTemperature?.let { putBoolean(KEY_SUPPORTS_TEMPERATURE, it) }
+        request.config.supportsVideoInput?.let { putBoolean(KEY_SUPPORTS_VIDEO_INPUT, it) }
         request.config.reasoningReplayField?.let { putString(KEY_REASONING_REPLAY_FIELD, it) }
         putBoolean(KEY_AUTO_COMPACTION_ENABLED, request.config.autoCompactionEnabled)
         AgentWireText.put(this, KEY_SYSTEM_PROMPT, request.config.systemPrompt, payloadDirectory)
@@ -571,6 +573,11 @@ internal object AgentRuntimeWire {
                 contextWindow = bundle.optionalInt(KEY_CONTEXT_WINDOW),
                 maxOutputTokens = bundle.optionalInt(KEY_MAX_OUTPUT_TOKENS),
                 supportsImageInput = bundle.getBoolean(KEY_SUPPORTS_IMAGE_INPUT, true),
+                supportsVideoInput = if (bundle.containsKey(KEY_SUPPORTS_VIDEO_INPUT)) {
+                    bundle.getBoolean(KEY_SUPPORTS_VIDEO_INPUT)
+                } else {
+                    null
+                },
                 supportsTemperature = if (bundle.containsKey(KEY_SUPPORTS_TEMPERATURE)) {
                     bundle.getBoolean(KEY_SUPPORTS_TEMPERATURE)
                 } else {

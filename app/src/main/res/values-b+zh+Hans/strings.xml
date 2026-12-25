@@ -2067,4 +2067,12 @@
   <string name="app_inspect_risk_dialog_summary">解锁深度运行时透视前，请确认以下风险提示：</string>
   <string name="app_inspect_risk_dialog_bullets">1. 可读取目标进程私有 Java 对象图与活跃内存实例，可能涉及内部运行态数据。\n2. 提取到的文本与字段会发送给你当前配置的大模型服务商。\n3. 放宽敏感字段过滤或 FLAG_SECURE 窗口拦截后，隐私与安全责任需由你自行把控。</string>
   <string name="app_inspect_risk_dialog_confirm">已知晓风险并开启</string>
+    <string name="provider_video_section">视频</string>
+    <string name="provider_video_testing">正在测试视频支持…</string>
+    <string name="provider_video_supported">支持直接看视频 · 点按重测</string>
+    <string name="provider_video_unsupported">不支持看视频 · 发送时自动抽帧，点按重测</string>
+    <string name="provider_video_untested">测试视频支持</string>
+    <string name="provider_video_summary">发一个极小测试视频，确认这个模型能不能直接看视频</string>
+    <string name="provider_video_footnote">不支持的模型发送视频时自动抽帧成图片。测试后记得保存生效。</string>
+    <string name="provider_video_probe_failed">无法判定视频支持（网络或鉴权问题）</string>
 </resources>

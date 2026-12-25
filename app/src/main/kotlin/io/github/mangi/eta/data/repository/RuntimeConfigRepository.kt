@@ -395,6 +395,7 @@ internal object RuntimeConfigRepository {
             contextWindow = model.effectiveContextWindow,
             maxOutputTokens = model.effectiveMaxOutputTokens,
             supportsImageInput = !model.isKnownTextOnly,
+            supportsVideoInput = model.videoSupportOverride,
             supportsTemperature = model.supportsTemperature,
             reasoningReplayField = model.normalizedReasoningField,
             autoCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),

@@ -418,6 +418,7 @@ internal object AgentModelClient {
         val contextWindow: Int? = null,
         val maxOutputTokens: Int? = null,
         val supportsImageInput: Boolean = true,
+        val supportsVideoInput: Boolean? = null,
         val supportsTemperature: Boolean? = null,
         val reasoningReplayField: String? = null,
         val systemPrompt: String,

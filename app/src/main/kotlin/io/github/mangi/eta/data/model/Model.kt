@@ -22,6 +22,8 @@ data class Model(
     val reasoning: Boolean? = null,
     val reasoningCapabilities: ModelReasoningCapabilities? = null,
     val reasoningOverride: Boolean? = null,
+    /** 视频支持测试结果：true 可直接看视频，false 发送时自动抽帧，null 未测试按直接上传。 */
+    val videoSupportOverride: Boolean? = null,
     val reasoningCapabilitiesOverride: ModelReasoningCapabilities? = null,
     val structuredOutput: Boolean? = null,
     val supportsTemperature: Boolean? = null,

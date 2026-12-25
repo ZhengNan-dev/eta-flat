@@ -223,9 +223,9 @@ internal fun EtaWidgetCard(
                     .height(contentHeightDp.dp.coerceIn(96.dp, 720.dp)),
                 factory = { context ->
                     WebView(context).apply {
-                        // 软件层绘制：避免 WebView 硬件层进入毛玻璃 backdrop 采样树
-                        // 时的 Vulkan 崩溃（与 Mermaid 不内嵌 WebView 同一顾虑）。
-                        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                        // 硬件层绘制：软件层下大面积 SVG/Canvas 每帧全量重绘，
+                        // 拖动巨卡。卡面本身不透明，不进毛玻璃采样。
+                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
                         setBackgroundColor(AndroidColor.TRANSPARENT)
                         isVerticalScrollBarEnabled = false
                         isHorizontalScrollBarEnabled = false
@@ -251,7 +251,11 @@ internal fun EtaWidgetCard(
                                 post {
                                     val density = context.resources.displayMetrics.density
                                     if (density > 0f && px > 0) {
-                                        contentHeightDp = px / density
+                                        val next = px / density
+                                        // 高度只在真变化时更新，避免拖动中每帧重排整卡。
+                                        if (kotlin.math.abs(next - contentHeightDp) > 1f) {
+                                            contentHeightDp = next
+                                        }
                                     }
                                 }
                             },
@@ -322,10 +326,16 @@ internal fun EtaWidgetCard(
                         // 落在普通区域则正常滚动。交互判定由宿主脚本上报。
                         setOnTouchListener { view, event ->
                             when (event.actionMasked) {
-                                MotionEvent.ACTION_DOWN ->
-                                    view.parent?.requestDisallowInterceptTouchEvent(
-                                        bridge.touchInteractive,
+                                MotionEvent.ACTION_DOWN -> {
+                                    // 同步按预上报的交互区域判定，不等异步 JS 桥，
+                                    // 拖圆点/滑杆时聊天列表不再抢滚动。
+                                    val density = view.resources.displayMetrics.density
+                                    val hit = bridge.isInteractiveAt(
+                                        event.x / density,
+                                        event.y / density,
                                     )
+                                    view.parent?.requestDisallowInterceptTouchEvent(hit)
+                                }
                                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
                                     view.parent?.requestDisallowInterceptTouchEvent(false)
                             }
@@ -365,17 +375,24 @@ private class WidgetBridge(
     private val onSendPrompt: (String) -> Unit,
 ) {
     @Volatile
-    var touchInteractive: Boolean = false
-        private set
+    private var interactiveRects: List<FloatArray> = emptyList()
+
+    fun isInteractiveAt(cssX: Float, cssY: Float): Boolean =
+        interactiveRects.any { r -> cssX >= r[0] && cssY >= r[1] && cssX <= r[2] && cssY <= r[3] }
+
+    @JavascriptInterface
+    fun reportInteractiveRects(json: String) {
+        interactiveRects = runCatching {
+            json.split(';').mapNotNull { part ->
+                val v = part.split(',').mapNotNull { it.toFloatOrNull() }
+                if (v.size == 4) floatArrayOf(v[0], v[1], v[2], v[3]) else null
+            }
+        }.getOrDefault(emptyList())
+    }
 
     @JavascriptInterface
     fun reportHeight(px: Int) {
         onHeight(px)
-    }
-
-    @JavascriptInterface
-    fun setTouchInteractive(interactive: Boolean) {
-        touchInteractive = interactive
     }
 
     @JavascriptInterface
@@ -438,7 +455,9 @@ a{color:var(--eta-accent);text-decoration:none}
 .btn-primary{background:var(--eta-accent);border-color:var(--eta-accent);color:var(--eta-on-accent)}
 .chip{display:inline-block;background:var(--eta-accent-soft);color:var(--eta-accent);
   border-radius:999px;padding:3px 10px;font-size:12px;font-weight:500}
-input[type=range]{accent-color:var(--eta-accent);flex:1;min-width:120px;height:28px}
+input[type=range]{accent-color:var(--eta-accent);flex:1;min-width:120px;height:28px;touch-action:none}
+button,input,select,textarea,[data-drag]{touch-action:none}
+svg,canvas{touch-action:none}
 input[type=text],input[type=number],select,textarea{background:var(--eta-surface);
   border:0.5px solid var(--eta-border);border-radius:var(--eta-radius-sm);
   color:var(--eta-text);padding:8px 10px;font-size:14px}
@@ -457,20 +476,39 @@ $fragmentHtml
   window.alert=window.confirm=window.prompt=function(){};
   window.open=function(){return null};
   window.eta={sendPrompt:function(t){try{EtaWidgetBridge.sendPrompt(String(t||""))}catch(e){}}};
+  var lastH=0,pending=false;
   function report(){
+    if(pending)return;pending=true;
+    requestAnimationFrame(function(){
+      pending=false;
+      try{
+        var h=Math.max(document.body.scrollHeight,document.documentElement.scrollHeight);
+        if(Math.abs(h-lastH)>1){lastH=h;
+          EtaWidgetBridge.reportHeight(Math.ceil(h*window.devicePixelRatio));}
+        reportRects();
+      }catch(e){}
+    });
+  }
+  function reportRects(){
     try{
-      var h=Math.max(document.body.scrollHeight,document.documentElement.scrollHeight);
-      EtaWidgetBridge.reportHeight(Math.ceil(h*window.devicePixelRatio));
+      var els=document.querySelectorAll("input,button,select,textarea,a,[data-drag],.controls,svg,canvas");
+      var out=[];
+      for(var i=0;i<els.length&&out.length<64;i++){
+        var r=els[i].getBoundingClientRect();
+        if(r.width>0&&r.height>0){
+          out.push([r.left+window.scrollX-6,r.top+window.scrollY-6,
+            r.right+window.scrollX+6,r.bottom+window.scrollY+6]
+            .map(function(v){return Math.round(v)}).join(","));
+        }
+      }
+      EtaWidgetBridge.reportInteractiveRects(out.join(";"));
     }catch(e){}
   }
   if(window.ResizeObserver){new ResizeObserver(report).observe(document.body)}
+  if(window.MutationObserver){new MutationObserver(report)
+    .observe(document.body,{childList:true,subtree:true,attributes:true})}
   window.addEventListener("load",report);
-  setTimeout(report,50);setTimeout(report,300);
-  document.addEventListener("touchstart",function(e){
-    var t=e.target;
-    var hit=t&&t.closest&&t.closest("input,button,select,textarea,a,[data-drag],.controls");
-    try{EtaWidgetBridge.setTouchInteractive(!!hit)}catch(err){}
-  },{capture:true,passive:true});
+  setTimeout(report,50);setTimeout(report,300);setTimeout(report,1000);
   window.addEventListener("error",function(e){
     var d=document.createElement("div");d.className="eta-error";
     d.textContent="Widget error: "+(e.message||"script error");
