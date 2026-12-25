@@ -12,7 +12,6 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -103,11 +102,15 @@ internal fun AgentContextUsageButton(
     var buttonBottomPx by remember { mutableFloatStateOf(0f) }
     var measuredPopupHeightPx by remember { mutableFloatStateOf(0f) }
     val popupAnchor = rememberGlassPopupAnchor()
+    val density = LocalDensity.current
+    val estimatedPopupHeightPx = with(density) { 560.dp.toPx() }
     val popupLayout = rememberInputBarPopupLayout(
         inputContainerTopPx = inputContainerTopPx,
         anchorTopPx = buttonTopPx,
         anchorBottomPx = buttonBottomPx,
-        measuredHeightPx = measuredPopupHeightPx,
+        // 首次打开尚无实测高度：给整卡预估高，gap 才能按整卡反推停在输入框上方；
+        // 传 0 时 gap 只按锚点底边算，变形弹窗面板会落到不可见位置打不开。
+        measuredHeightPx = if (measuredPopupHeightPx > 0f) measuredPopupHeightPx else estimatedPopupHeightPx,
         // Token 统计卡含额度区后高于玻璃弹窗默认上限；放高到输入框上方可用空间，
         // 让全部内容一次显示完整，不再截断底部按钮。
         defaultMaxHeightDp = 760.dp,
@@ -163,14 +166,6 @@ internal fun AgentContextUsageButton(
             anchorContent = indicatorContent,
             gap = popupLayout.gap,
             maxHeight = popupLayout.maxHeight,
-            bottomOffset = with(LocalDensity.current) {
-                val windowHeightPx = LocalWindowInfo.current.containerSize.height.toFloat()
-                if (inputContainerTopPx > 0f && windowHeightPx > inputContainerTopPx) {
-                    ((windowHeightPx - inputContainerTopPx) / density).dp + 8.dp
-                } else {
-                    96.dp
-                }
-            },
             onMeasured = { measuredPopupHeightPx = it.height },
         )
     }
