@@ -140,8 +140,21 @@ internal class PluginMarketRepository(context: Context) {
                 index.categories.forEach { categories.putIfAbsent(it.id, it) }
                 index.entries.forEach { entry ->
                     val existing = byName[entry.name]
-                    if (existing == null || entry.stars > existing.stars) {
+                    if (existing == null) {
                         byName[entry.name] = entry
+                    } else {
+                        // 同名保留星数高者；其图标缺失/不可解码（如 svg 内嵌图）时，
+                        // 借用另一来源的可加载图标，避免明明有图标却回退统一图标。
+                        val winner = if (entry.stars > existing.stars) entry else existing
+                        val loser = if (winner === entry) existing else entry
+                        byName[entry.name] =
+                            if (!isLoadablePluginMarketIcon(winner.icon) &&
+                                isLoadablePluginMarketIcon(loser.icon)
+                            ) {
+                                winner.copy(icon = loser.icon)
+                            } else {
+                                winner
+                            }
                     }
                 }
             }.onFailure { err ->

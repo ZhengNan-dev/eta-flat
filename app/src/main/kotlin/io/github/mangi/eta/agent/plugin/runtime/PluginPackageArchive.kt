@@ -19,7 +19,13 @@ import java.util.zip.ZipOutputStream
 internal object PluginPackageArchive {
     const val MAX_ARCHIVE_BYTES = 32L * 1024L * 1024L
     const val MAX_UNPACKED_BYTES = 128L * 1024L * 1024L
-    const val MAX_ENTRY_COUNT = 200
+
+    /**
+     * 条目数上限：真实插件包（带资源/依赖文件）常超过旧上限 200，放宽到 2000；
+     * 防爆主要靠压缩包体积、解压总大小、单文件大小三道字节上限，条目数只兜底
+     * 海量小文件刷爆文件系统，2000 仍在安全范围内。
+     */
+    const val MAX_ENTRY_COUNT = 2000
     private const val MAX_SINGLE_FILE_BYTES = 16L * 1024L * 1024L
 
     fun unpackToDirectory(input: InputStream, targetDir: File) {
@@ -52,7 +58,10 @@ internal object PluginPackageArchive {
                 val entry = zis.nextEntry ?: break
                 totalEntries++
                 if (totalEntries > MAX_ENTRY_COUNT) {
-                    throw IllegalArgumentException("插件压缩包条目数超过上限 $MAX_ENTRY_COUNT")
+                    throw IllegalArgumentException(
+                        "插件压缩包条目数超过上限：已读到 $totalEntries 条，上限 $MAX_ENTRY_COUNT 条，未安装。" +
+                        "请精简插件包（删除无关文件/依赖）后重试。",
+                    )
                 }
                 val rawName = entry.name.replace('\\', '/').trim('/')
                 if (rawName.isEmpty()) {
@@ -83,10 +92,16 @@ internal object PluginPackageArchive {
                             entryBytes += read
                             totalBytes += read
                             if (entryBytes > MAX_SINGLE_FILE_BYTES) {
-                                throw IllegalArgumentException("插件包单文件超过 16 MiB 上限: $rawName")
+                                throw IllegalArgumentException(
+                                    "插件包单文件超过上限：$rawName 已达 ${entryBytes / (1024 * 1024)} MiB，" +
+                                    "上限 ${MAX_SINGLE_FILE_BYTES / (1024 * 1024)} MiB，未安装。",
+                                )
                             }
                             if (totalBytes > MAX_UNPACKED_BYTES) {
-                                throw IllegalArgumentException("插件包解压总大小超过 128 MiB 上限")
+                                throw IllegalArgumentException(
+                                    "插件包解压总大小超过上限：已解压 ${totalBytes / (1024 * 1024)} MiB，" +
+                                    "上限 ${MAX_UNPACKED_BYTES / (1024 * 1024)} MiB，未安装。",
+                                )
                             }
                             out.write(buffer, 0, read)
                         }
@@ -136,7 +151,10 @@ internal object PluginPackageArchive {
 
                 totalEntries++
                 if (totalEntries > MAX_ENTRY_COUNT) {
-                    throw IllegalArgumentException("插件压缩包条目数超过上限 $MAX_ENTRY_COUNT")
+                    throw IllegalArgumentException(
+                        "插件压缩包条目数超过上限：已读到 $totalEntries 条，上限 $MAX_ENTRY_COUNT 条，未安装。" +
+                        "请精简插件包（删除无关文件/依赖）后重试。",
+                    )
                 }
                 val rawName = name.replace('\\', '/').trim('/')
                 val isDirectory = type == '5' || rawName.endsWith("/")
@@ -162,11 +180,17 @@ internal object PluginPackageArchive {
                     }
                     type == '0' || type == '\u0000' -> {
                         if (size > MAX_SINGLE_FILE_BYTES) {
-                            throw IllegalArgumentException("插件包单文件超过 16 MiB 上限: $rawName")
+                            throw IllegalArgumentException(
+                                "插件包单文件超过上限：$rawName 为 ${size / (1024 * 1024)} MiB，" +
+                                "上限 ${MAX_SINGLE_FILE_BYTES / (1024 * 1024)} MiB，未安装。",
+                            )
                         }
                         totalBytes += size
                         if (totalBytes > MAX_UNPACKED_BYTES) {
-                            throw IllegalArgumentException("插件包解压总大小超过 128 MiB 上限")
+                            throw IllegalArgumentException(
+                                "插件包解压总大小超过上限：已累计 ${totalBytes / (1024 * 1024)} MiB，" +
+                                "上限 ${MAX_UNPACKED_BYTES / (1024 * 1024)} MiB，未安装。",
+                            )
                         }
                         dest.parentFile?.mkdirs()
                         dest.outputStream().use { out ->
@@ -325,7 +349,10 @@ internal object PluginPackageArchive {
                 } else if (canonical.isFile) {
                     val rel = canonical.path.removePrefix(rootPrefix).replace(File.separatorChar, '/')
                     if (out.size >= MAX_ENTRY_COUNT) {
-                        throw IllegalArgumentException("插件文件数量超过上限 $MAX_ENTRY_COUNT")
+                        throw IllegalArgumentException(
+                            "插件文件数量超过上限：已统计到第 ${out.size + 1} 个文件，" +
+                            "上限 $MAX_ENTRY_COUNT 个，未打包。请精简插件目录后重试。",
+                        )
                     }
                     out += rel to canonical
                 }
@@ -346,7 +373,10 @@ internal object PluginPackageArchive {
             if (b != -1) {
                 readSoFar++
                 if (readSoFar > maxBytes) {
-                    throw IllegalArgumentException("插件压缩包超过 32 MiB 体积上限")
+                    throw IllegalArgumentException(
+                        "插件压缩包超过体积上限：已读到 ${readSoFar / (1024 * 1024)} MiB，" +
+                        "上限 ${MAX_ARCHIVE_BYTES / (1024 * 1024)} MiB，未安装。",
+                    )
                 }
             }
             return b
@@ -357,7 +387,10 @@ internal object PluginPackageArchive {
             if (n > 0) {
                 readSoFar += n
                 if (readSoFar > maxBytes) {
-                    throw IllegalArgumentException("插件压缩包超过 32 MiB 体积上限")
+                    throw IllegalArgumentException(
+                        "插件压缩包超过体积上限：已读到 ${readSoFar / (1024 * 1024)} MiB，" +
+                        "上限 ${MAX_ARCHIVE_BYTES / (1024 * 1024)} MiB，未安装。",
+                    )
                 }
             }
             return n

@@ -29,6 +29,44 @@ class PluginPackageArchiveTest {
         assertEquals("ok", File(outDir, "resources/a.txt").readText())
     }
 
+    @Test
+    fun unpacksPackageWithMoreThanOldEntryLimit() {
+        // 旧上限 200 会误杀带资源的真实插件包；250 条目应正常解包。
+        val entries = buildMap {
+            put("manifest.json", """{"schema_version":1,"id":"com.eta.big","name":"Big"}""".toByteArray())
+            repeat(250) { index -> put("resources/file-$index.txt", "x".toByteArray()) }
+        }
+        val outDir = tempFolder.newFolder("big-out")
+        PluginPackageArchive.unpackToDirectory(
+            ByteArrayInputStream(PluginPackageArchive.packBytes(entries)),
+            outDir,
+        )
+        assertTrue(File(outDir, "manifest.json").isFile)
+        assertEquals(250, File(outDir, "resources").listFiles()?.size)
+    }
+
+    @Test
+    fun rejectsPackageOverEntryLimitWithCountAndLimitInMessage() {
+        val entries = buildMap {
+            put("manifest.json", "{}".toByteArray())
+            repeat(PluginPackageArchive.MAX_ENTRY_COUNT) { index ->
+                put("resources/file-$index.txt", "x".toByteArray())
+            }
+        }
+        val outDir = tempFolder.newFolder("over-out")
+        val error = runCatching {
+            PluginPackageArchive.unpackToDirectory(
+                ByteArrayInputStream(PluginPackageArchive.packBytes(entries)),
+                outDir,
+            )
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        val message = error?.message.orEmpty()
+        // 文案须含实际读到的条目数（上限+1）与上限本身。
+        assertTrue(message.contains("${PluginPackageArchive.MAX_ENTRY_COUNT + 1}"))
+        assertTrue(message.contains("${PluginPackageArchive.MAX_ENTRY_COUNT}"))
+    }
+
     @Test(expected = SecurityException::class)
     fun rejectsZipSlipTraversalEntry() {
         val baos = java.io.ByteArrayOutputStream()

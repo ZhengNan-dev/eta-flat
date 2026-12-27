@@ -38,6 +38,12 @@ internal data class PluginMarketEntry(
     val homepage: String = "",
     val repositoryUrl: String = "",
     val stars: Long = 0L,
+    /**
+     * 图标（实测 dsh 索引 `icon` 字段）：https 直链（DSHFind 头像）或
+     * `data:image/...;base64,...` 内嵌图（DSH Market Pro 的 webp/svg），可能为空。
+     * 相对路径已在解析时按索引地址补全为绝对地址。
+     */
+    val icon: String = "",
     /** 索引里显式给出的下载地址（downloadUrl/url/tarball/dist.tarball 等），可能为空。 */
     val downloadUrl: String = "",
     /** 版本来源类型：npm / git / 空（未知）。 */
@@ -53,6 +59,22 @@ internal data class PluginMarketEntry(
     val key: String get() = "$marketSourceId:$name"
 }
 
+/**
+ * 现有图片管线（`rememberChatImageBitmap`：网络加载器 + BitmapFactory）能解码的图标形态。
+ * `data:image/svg+xml` 项目内没有 SVG 解码器，返回 false 由 UI 回退统一插件图标，
+ * 不为图标引入重依赖；https 的 svg 直链同样解不了，按扩展名一并排除。
+ */
+internal fun isLoadablePluginMarketIcon(icon: String): Boolean {
+    val lower = icon.trim().lowercase()
+    if (lower.startsWith("data:image/")) {
+        return listOf("png", "jpeg", "jpg", "webp", "gif", "bmp").any { format ->
+            lower.startsWith("data:image/$format;") || lower.startsWith("data:image/$format,")
+        }
+    }
+    if (!lower.startsWith("https://") && !lower.startsWith("http://")) return false
+    return !lower.substringBefore('?').endsWith(".svg")
+}
+
 internal data class PluginMarketIndex(
     val title: String = "",
     val categories: List<PluginMarketCategory> = emptyList(),
@@ -66,7 +88,7 @@ internal data class PluginMarketIndex(
  * ```
  * { format:1, title:{zh,en}, metadata:{categories:{key:{title:{zh,en}}}},
  *   plugins:[{ name, title:{zh,en}|string, description:{zh,en}|string, author,
- *              homepage, repository:{url,directory},
+ *              icon:https直链|data:image内嵌图, homepage, repository:{url,directory},
  *              metadata:{category,keywords,labels,sortKeys:{stars}},
  *              versions:[{version, publishTimestamp,
  *                         source:{type:"npm"}|{type:"git",url,commit,path},
@@ -201,6 +223,7 @@ internal object PluginMarketIndexParser {
         val homepage = firstString(obj, "homepage", "homePage", "website", "page")
         val stars = metadata?.optJSONObject("sortKeys")?.optLong("stars", 0L)
             ?: obj.optLong("stars", obj.optLong("stargazers", obj.optLong("downloads", 0L)))
+        val icon = parseIcon(obj, metadata, source)
 
         // 版本：优先 versions[] 中发布时间最新的一条，其次条目自身的 version 字段。
         val versionObj = pickLatestVersion(obj.optJSONArray("versions"))
@@ -238,6 +261,7 @@ internal object PluginMarketIndexParser {
             homepage = homepage,
             repositoryUrl = repositoryUrl,
             stars = stars,
+            icon = icon,
             downloadUrl = downloadUrl,
             sourceType = sourceType,
             sourceUrl = sourceUrl,
@@ -246,6 +270,85 @@ internal object PluginMarketIndexParser {
             marketSourceId = source.id,
             marketSourceName = source.name,
         )
+    }
+
+    /**
+     * 图标宽容解析：条目 / metadata 的 icon、iconUrl、logo、image、avatar、thumbnail 等
+     * 常见命名（字符串或 {url|src|href} 对象），再兜底 author 对象的头像。
+     * 只保留 http(s) 直链与 data:image 内嵌图；相对路径按索引地址补全；
+     * emoji / 图标名之类非图片值直接丢弃，UI 回退统一插件图标。
+     */
+    private fun parseIcon(obj: JSONObject, metadata: JSONObject?, source: PluginMarketSource): String {
+        val author = obj.optJSONObject("author")
+        val candidates = listOf(
+            iconValue(obj),
+            iconValue(metadata),
+            imageFieldValue(obj, "logo", "logoUrl", "image", "imageUrl", "avatar", "avatarUrl", "thumbnail", "cover"),
+            imageFieldValue(metadata, "logo", "logoUrl", "image", "imageUrl", "avatar", "avatarUrl", "thumbnail", "cover"),
+            imageFieldValue(author, "avatar", "avatarUrl", "icon", "image"),
+        )
+        return candidates.firstNotNullOfOrNull { candidate ->
+            normalizeIcon(candidate, source.url).takeIf { it.isNotEmpty() }
+        }.orEmpty()
+    }
+
+    private fun iconValue(container: JSONObject?): String {
+        if (container == null) return ""
+        return rawImageValue(container.opt("icon"))
+            .ifBlank { imageFieldValue(container, "iconUrl", "icon_url") }
+    }
+
+    /** 图片字段值：字符串原样、{url|src|href} 对象取地址、数组取第一个可用项。 */
+    private fun imageFieldValue(container: JSONObject?, vararg keys: String): String {
+        if (container == null) return ""
+        for (key in keys) {
+            val value = rawImageValue(container.opt(key))
+            if (value.isNotEmpty()) return value
+        }
+        return ""
+    }
+
+    private fun rawImageValue(raw: Any?): String = when (raw) {
+        is String -> raw.trim()
+        is JSONObject -> firstString(raw, "url", "src", "href")
+        is JSONArray -> {
+            var found = ""
+            for (i in 0 until raw.length()) {
+                found = rawImageValue(raw.opt(i))
+                if (found.isNotEmpty()) break
+            }
+            found
+        }
+        else -> ""
+    }
+
+    private fun normalizeIcon(raw: String, sourceUrl: String): String {
+        val value = raw.trim()
+        // 内嵌图过长会让条目列表常驻大字符串、解码也卡顿；超限宁可回退统一图标。
+        if (value.isEmpty() || value.length > MAX_ICON_CHARS) return ""
+        val lower = value.lowercase()
+        return when {
+            lower.startsWith("data:image/") -> value
+            lower.startsWith("https://") || lower.startsWith("http://") -> value
+            value.startsWith("//") -> "https:$value"
+            looksLikeRelativeImagePath(value) -> runCatching {
+                val resolved = java.net.URI(sourceUrl).resolve(value).toString()
+                resolved.takeIf {
+                    it.startsWith("https://", ignoreCase = true) ||
+                        it.startsWith("http://", ignoreCase = true)
+                }.orEmpty()
+            }.getOrDefault("")
+            else -> ""
+        }
+    }
+
+    private fun looksLikeRelativeImagePath(value: String): Boolean {
+        if (value.any { it.isWhitespace() }) return false
+        val path = value.substringBefore('?').lowercase()
+        val hasImageExtension = listOf(".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".ico")
+            .any { path.endsWith(it) }
+        return hasImageExtension &&
+            (value.startsWith("/") || value.startsWith("./") || value.startsWith("../") || value.contains('/'))
     }
 
     private fun pickLatestVersion(versions: JSONArray?): JSONObject? {
@@ -349,6 +452,9 @@ internal object PluginMarketIndexParser {
         }
         return null
     }
+
+    /** 图标字符串上限（约 144 KiB 内嵌图），40dp 展示绰绰有余。 */
+    private const val MAX_ICON_CHARS = 192 * 1024
 
     private val NPM_NAME_REGEX = Regex("^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$")
 

@@ -111,6 +111,43 @@ class PluginMarketIndexParserTest {
     }
 
     @Test
+    fun parsesEntryIconsInAllObservedForms() {
+        // 实测：DSHFind icon=https 头像直链，DSH Market Pro icon=data 内嵌图（webp/svg）。
+        val raw = """
+        {"plugins": [
+          {"name": "https-icon", "version": "1.0.0",
+           "icon": "https://avatars.githubusercontent.com/alice?s=96"},
+          {"name": "data-icon", "version": "1.0.0",
+           "icon": "data:image/webp;base64,UklGRg=="},
+          {"name": "svg-icon", "version": "1.0.0",
+           "icon": "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="},
+          {"name": "relative-icon", "version": "1.0.0", "icon": "/icons/rel.png"},
+          {"name": "object-icon", "version": "1.0.0",
+           "metadata": {"logo": {"url": "https://example.com/logo.png"}}},
+          {"name": "named-icon", "version": "1.0.0", "icon": "cloud"},
+          {"name": "no-icon", "version": "1.0.0"}
+        ]}
+        """.trimIndent()
+
+        val entries = PluginMarketIndexParser.parse(raw, source).entries
+            .associateBy { it.name }
+
+        assertEquals("https://avatars.githubusercontent.com/alice?s=96", entries.getValue("https-icon").icon)
+        assertTrue(isLoadablePluginMarketIcon(entries.getValue("https-icon").icon))
+        assertEquals("data:image/webp;base64,UklGRg==", entries.getValue("data-icon").icon)
+        assertTrue(isLoadablePluginMarketIcon(entries.getValue("data-icon").icon))
+        // svg 内嵌图保留在模型里，但现有管线解不了，UI 应回退统一图标。
+        assertEquals("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=", entries.getValue("svg-icon").icon)
+        assertTrue(!isLoadablePluginMarketIcon(entries.getValue("svg-icon").icon))
+        // 相对路径按索引地址补全。
+        assertEquals("https://example.com/icons/rel.png", entries.getValue("relative-icon").icon)
+        assertEquals("https://example.com/logo.png", entries.getValue("object-icon").icon)
+        // 图标名/emoji 类非图片值与无图标都归一为空，走统一回退图标。
+        assertEquals("", entries.getValue("named-icon").icon)
+        assertEquals("", entries.getValue("no-icon").icon)
+    }
+
+    @Test
     fun parsesRootArrayIndex() {
         val index = PluginMarketIndexParser.parse(
             """[{"name": "dsh-x", "version": "0.0.1"}]""",

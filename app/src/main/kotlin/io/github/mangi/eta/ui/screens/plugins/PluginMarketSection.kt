@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.plugins
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,13 +49,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.agent.plugin.market.PluginMarketEntry
+import io.github.mangi.eta.agent.plugin.market.isLoadablePluginMarketIcon
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.StatusWarning
+import io.github.mangi.eta.ui.components.chat.rememberChatImageBitmap
 import io.github.mangi.eta.ui.components.chat.shell.FlatCircleIconButton
 import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
@@ -449,6 +453,50 @@ private fun CategoryChip(
     }
 }
 
+/**
+ * 市场条目图标：有可加载图标（https 直链 / 栅格 data 内嵌图）时走项目现有图片管线
+ * [rememberChatImageBitmap]（网络磁盘缓存 + 内存 LRU + 采样解码，不引入新依赖）；
+ * 加载中、加载失败、无图标或 svg 内嵌图（无解码器）一律回退统一插件图标。
+ */
+@Composable
+private fun MarketEntryIcon(entry: PluginMarketEntry) {
+    val palette = rememberFlatChatPalette()
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(palette.surfaceMuted, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isLoadablePluginMarketIcon(entry.icon)) {
+            val bitmap = rememberChatImageBitmap(source = entry.icon, maxDimensionPx = 256)
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                MarketEntryFallbackIcon()
+            }
+        } else {
+            MarketEntryFallbackIcon()
+        }
+    }
+}
+
+@Composable
+private fun MarketEntryFallbackIcon() {
+    val palette = rememberFlatChatPalette()
+    Icon(
+        imageVector = Icons.Rounded.Extension,
+        contentDescription = null,
+        tint = palette.textPrimary,
+        modifier = Modifier.size(19.dp),
+    )
+}
+
 @Composable
 private fun MarketEntryCard(
     entry: PluginMarketEntry,
@@ -471,20 +519,7 @@ private fun MarketEntryCard(
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(palette.surfaceMuted, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Extension,
-                contentDescription = null,
-                tint = palette.textPrimary,
-                modifier = Modifier.size(19.dp),
-            )
-        }
+        MarketEntryIcon(entry = entry)
         Spacer(modifier = Modifier.width(12.dp))
         Column(
             modifier = Modifier.weight(1f),
