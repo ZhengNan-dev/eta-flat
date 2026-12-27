@@ -383,7 +383,13 @@ internal object RemoteModelFetcher {
         }
         val supportedParameters = stringList("supported_parameters", "supportedParameters").orEmpty()
         val reasoningMetadata = this["reasoning"]?.jsonObjectOrNull() ?: capabilityReasoningMetadata
-        val topLevelReasoningLevels = topLevelReasoningEffortLevels()
+        // 原始档位名先留住：`ultra` 不是通用强度档，映射成 ReasoningEffort 时会被丢掉，
+        // 但它要记成模型能力 nativeUltra。
+        val topLevelEffortNames = topLevelReasoningEffortNames()
+        val topLevelReasoningLevels = topLevelEffortNames
+            ?.mapNotNull(ReasoningEffort::fromWireValue)?.distinct()
+        val topLevelNativeUltra = topLevelEffortNames.orEmpty()
+            .any { it.trim().equals("ultra", ignoreCase = true) }
         val explicitReasoning = boolean("reasoning", "thinking", "supports_reasoning")
             ?: capabilityReasoningSupported
         val resolvedReasoning = explicitReasoning
@@ -395,7 +401,7 @@ internal object RemoteModelFetcher {
                 "thinking_budget",
             )
             ?: reasoningMetadata?.let { true }
-            ?: topLevelReasoningLevels?.isNotEmpty()?.takeIf { it }
+            ?: true.takeIf { !topLevelReasoningLevels.isNullOrEmpty() || topLevelNativeUltra }
         return Model(
             id = UUID.randomUUID().toString(),
             modelId = modelId,
@@ -437,6 +443,7 @@ internal object RemoteModelFetcher {
                     metadata = reasoningMetadata,
                     supportedParameters = supportedParameters,
                     topLevelLevels = topLevelReasoningLevels,
+                    topLevelNativeUltra = topLevelNativeUltra,
                 )
             },
             structuredOutput = boolean("structured_output", "structuredOutput")
@@ -494,16 +501,19 @@ internal object RemoteModelFetcher {
         metadata: JsonObject?,
         supportedParameters: List<String>,
         topLevelLevels: List<ReasoningEffort>? = null,
+        topLevelNativeUltra: Boolean = false,
     ): ModelReasoningCapabilities? {
         val supportsBudget = supportedParameters.any {
             it == "thinking_budget" || it == "reasoning_budget"
         }
         val supportsToggle = "enable_thinking" in supportedParameters
-        val hasTopLevelLevels = !topLevelLevels.isNullOrEmpty()
+        val hasTopLevelLevels = !topLevelLevels.isNullOrEmpty() || topLevelNativeUltra
         if (metadata == null && !supportsBudget && !supportsToggle && !hasTopLevelLevels) return null
-        val metadataEfforts = metadata
+        // 原始字符串先留住查 `ultra`，再映射成通用强度档。
+        val metadataEffortNames = metadata
             ?.stringList("supported_efforts", "supportedEfforts", "effort", "efforts", "levels")
             .orEmpty()
+        val metadataEfforts = metadataEffortNames
             .mapNotNull(ReasoningEffort::fromWireValue)
             .filter { it != ReasoningEffort.DEFAULT }
         val supportedEfforts = metadataEfforts
@@ -546,6 +556,9 @@ internal object RemoteModelFetcher {
                 "max_reasoning_tokens",
             ),
             supportsMaxTokens = metadata?.boolean("supports_max_tokens", "supportsMaxTokens"),
+            // 服务端把 `ultra` 列为可选强度时只记成模型能力，Ultra 模式下按 OpenAI 写法发出。
+            nativeUltra = topLevelNativeUltra ||
+                metadataEffortNames.any { it.trim().equals("ultra", ignoreCase = true) },
         )
     }
 
@@ -553,23 +566,22 @@ internal object RemoteModelFetcher {
      * 解析常见聚合网关在 `/v1/models` 顶层返回的思考档位列表：
      * - `reasoning_levels` / `efforts`：`["low", "medium", "high"]`
      * - `supported_reasoning_levels`：`[{"effort": "low"}, ...]`
+     *
+     * 返回原始档位名（不映射）：调用方既要映射成强度档，也要从原始字符串里查 `ultra`。
      */
-    private fun JsonObject.topLevelReasoningEffortLevels(): List<ReasoningEffort>? {
+    private fun JsonObject.topLevelReasoningEffortNames(): List<String>? {
         val plain = stringList("reasoning_levels", "reasoningLevels", "efforts")
-        if (plain != null) {
-            return plain.mapNotNull(ReasoningEffort::fromWireValue).distinct()
-        }
+        if (plain != null) return plain
         val structured = (this["supported_reasoning_levels"] ?: this["supportedReasoningLevels"])
             ?.jsonArrayOrNull()
             ?: return null
         return structured.mapNotNull { item ->
-            val raw = when (item) {
+            when (item) {
                 is JsonPrimitive -> item.contentOrNull
                 is JsonObject -> item.string("effort", "level", "id")
                 else -> null
             }
-            ReasoningEffort.fromWireValue(raw)
-        }.distinct()
+        }
     }
 
     private fun JsonObject.string(vararg names: String): String? =

@@ -448,7 +448,7 @@ internal object AgentModelClient {
         val subagentTools: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
         val toolProfile: String = AgentToolProfile.ALL.wireValue,
         val skillGitHubTools: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SKILL_GITHUB_TOOLS),
-        val orchestratorEnabled: Boolean = false,
+        val ultraMode: Boolean = false,
         val authMode: String = ProviderAuthModes.API_KEY,
     ) {
         val usesHostedWebSearch: Boolean

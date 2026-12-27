@@ -1,6 +1,5 @@
 package io.github.mangi.eta.ui.components.chat
 
-import io.github.mangi.eta.agent.orchestrator.OrchestratorMode
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -93,6 +92,7 @@ import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -225,9 +225,8 @@ internal fun AgentAttachmentPickerButton(
     inputContainerTopPx: Float,
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
-    orchestratorEnabled: Boolean = false,
-    orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
-    onOrchestratorModeChange: (OrchestratorMode) -> Unit = {},
+    ultraEnabled: Boolean = false,
+    onUltraChange: (Boolean) -> Unit = {},
     onAttachImage: (String) -> Unit,
     onAttachFiles: (List<String>) -> Unit,
     onAttachFolder: (String) -> Unit,
@@ -437,13 +436,13 @@ internal fun AgentAttachmentPickerButton(
                                 onToolProfileSelected(profile)
                             },
                         )
-                        OrchestratorModeSection(
-                            mode = orchestratorMode,
+                        UltraModeSection(
+                            ultraEnabled = ultraEnabled,
                             enabled = toolProfile != AgentToolProfile.PURE_CHAT,
                             palette = palette,
-                            onSelect = { next ->
+                            onUltraChange = { next ->
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onOrchestratorModeChange(next)
+                                onUltraChange(next)
                             },
                         )
                     }
@@ -470,7 +469,7 @@ internal fun AgentAttachmentPickerButton(
                     },
                 ) {
                     if (isFlatShell) {
-                        // 真毛玻璃：backdrop 采样模糊背景，头部保留工作模式分段与编排开关。
+                        // 真毛玻璃：backdrop 采样模糊背景，头部保留工作模式分段与 Ultra 开关。
                         val palette = rememberFlatChatPalette()
                         Column(
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
@@ -484,13 +483,13 @@ internal fun AgentAttachmentPickerButton(
                                     onToolProfileSelected(profile)
                                 },
                             )
-                            OrchestratorModeSection(
-                                mode = orchestratorMode,
+                            UltraModeSection(
+                                ultraEnabled = ultraEnabled,
                                 enabled = toolProfile != AgentToolProfile.PURE_CHAT,
                                 palette = palette,
-                                onSelect = { next ->
+                                onUltraChange = { next ->
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onOrchestratorModeChange(next)
+                                    onUltraChange(next)
                                 },
                             )
                         }
@@ -509,13 +508,13 @@ internal fun AgentAttachmentPickerButton(
                                     onToolProfileSelected(profile)
                                 },
                             )
-                            OrchestratorModeSection(
-                                mode = orchestratorMode,
+                            UltraModeSection(
+                                ultraEnabled = ultraEnabled,
                                 enabled = toolProfile != AgentToolProfile.PURE_CHAT,
                                 palette = palette,
-                                onSelect = { next ->
+                                onUltraChange = { next ->
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onOrchestratorModeChange(next)
+                                    onUltraChange(next)
                                 },
                             )
                         }
@@ -610,7 +609,7 @@ internal fun AgentAttachmentPickerButton(
 
 /**
  * 三档进度条：与思考强度同款 Miuix Slider，拖动按档位吸附、跨档即时生效，
- * 下方刻度标签高亮当前档且可点选。enabled=false 时忽略拖动与点选（纯聊下编排）。
+ * 下方刻度标签高亮当前档且可点选。enabled=false 时忽略拖动与点选。
  */
 @Composable
 private fun ThreeStopModeSlider(
@@ -720,67 +719,53 @@ private fun ToolProfileSegmentedSection(
 }
 
 @Composable
-private fun OrchestratorModeSection(
-    mode: OrchestratorMode,
+private fun UltraModeSection(
+    ultraEnabled: Boolean,
     enabled: Boolean,
     palette: FlatChatPalette,
-    onSelect: (OrchestratorMode) -> Unit,
+    onUltraChange: (Boolean) -> Unit,
 ) {
-    val active = mode != OrchestratorMode.OFF && enabled
+    val active = ultraEnabled && enabled
     val primary = MiuixTheme.colorScheme.primary
     val contentAlpha = if (enabled) 1f else 0.45f
-    val desc = when {
-        !enabled -> stringResource(R.string.orchestrator_mode_disabled_pure_chat)
-        mode == OrchestratorMode.AUTO -> stringResource(R.string.orchestrator_mode_auto_desc)
-        else -> stringResource(R.string.orchestrator_mode_desc)
-    }
-    val segments = listOf(
-        OrchestratorMode.OFF to stringResource(R.string.orchestrator_mode_off),
-        OrchestratorMode.AUTO to stringResource(R.string.orchestrator_mode_auto),
-        OrchestratorMode.ON to stringResource(R.string.orchestrator_mode_on),
-    )
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Icon(
+            imageVector = Icons.Rounded.AccountTree,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = (if (active) primary else palette.textSecondary).copy(alpha = contentAlpha),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.AccountTree,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = (if (active) primary else palette.textSecondary).copy(alpha = contentAlpha),
-                )
-                Text(
-                    text = stringResource(R.string.orchestrator_mode_label),
-                    style = MiuixTheme.textStyles.footnote1.copy(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = palette.textPrimary.copy(alpha = contentAlpha),
-                    maxLines = 1,
-                )
-            }
             Text(
-                text = desc,
+                text = stringResource(R.string.ultra_mode_label),
+                style = MiuixTheme.textStyles.footnote1.copy(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = palette.textPrimary.copy(alpha = contentAlpha),
+                maxLines = 1,
+            )
+            Text(
+                text = stringResource(R.string.ultra_mode_desc),
                 style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
                 color = palette.textSecondary.copy(alpha = if (enabled) 0.78f else 0.55f),
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        ThreeStopModeSlider(
-            labels = segments.map { it.second },
-            selectedIndex = segments.indexOfFirst { it.first == mode }.coerceAtLeast(0),
+        Switch(
+            checked = ultraEnabled,
             enabled = enabled,
-            palette = palette,
-            onSelectIndex = { index -> onSelect(segments[index].first) },
+            onCheckedChange = onUltraChange,
         )
     }
 }

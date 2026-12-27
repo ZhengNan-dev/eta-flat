@@ -100,8 +100,6 @@ import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.AgentToolProfile
-import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
-import io.github.mangi.eta.agent.orchestrator.OrchestratorMode
 import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
@@ -229,9 +227,8 @@ internal fun AgentChatBody(
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
-    orchestratorEnabled: Boolean = false,
-    orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
-    onOrchestratorModeChange: (OrchestratorMode) -> Unit = {},
+    ultraEnabled: Boolean = false,
+    onUltraChange: (Boolean) -> Unit = {},
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -449,9 +446,8 @@ internal fun AgentChatBody(
                 onReasoningEffortChange = onReasoningEffortChange,
                 toolProfile = toolProfile,
                 onToolProfileSelected = onToolProfileSelected,
-                orchestratorEnabled = orchestratorEnabled,
-                orchestratorMode = orchestratorMode,
-                onOrchestratorModeChange = onOrchestratorModeChange,
+                ultraEnabled = ultraEnabled,
+                onUltraChange = onUltraChange,
                 onCompactContext = onCompactContext,
                 canCompactContext = canCompactContext,
                 onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
@@ -555,9 +551,8 @@ private fun AgentChatScaffold(
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
-    orchestratorEnabled: Boolean = false,
-    orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
-    onOrchestratorModeChange: (OrchestratorMode) -> Unit = {},
+    ultraEnabled: Boolean = false,
+    onUltraChange: (Boolean) -> Unit = {},
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -694,9 +689,8 @@ private fun AgentChatScaffold(
                 onReasoningEffortChange = onReasoningEffortChange,
                 toolProfile = toolProfile,
                 onToolProfileSelected = onToolProfileSelected,
-                orchestratorEnabled = orchestratorEnabled,
-                orchestratorMode = orchestratorMode,
-                onOrchestratorModeChange = onOrchestratorModeChange,
+                ultraEnabled = ultraEnabled,
+                onUltraChange = onUltraChange,
                 onCompactContext = onCompactContext,
                 canCompactContext = canCompactContext,
                 onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
@@ -1790,7 +1784,7 @@ private fun List<AgentChatMessageUi>.sessionStatsKey(): Long {
             }
             is ToolActivityMessageUi -> {
                 if ((message.toolName == AgentSubagentToolCatalog.TOOL_NAME ||
-                        message.toolName == AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME) &&
+                        message.toolName == "handoff_to_executor") &&
                     !message.command.isNullOrBlank()
                 ) {
                     mix(3)
@@ -1868,9 +1862,8 @@ private fun AgentChatBottomBar(
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
-    orchestratorEnabled: Boolean = false,
-    orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
-    onOrchestratorModeChange: (OrchestratorMode) -> Unit = {},
+    ultraEnabled: Boolean = false,
+    onUltraChange: (Boolean) -> Unit = {},
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -2008,9 +2001,8 @@ private fun AgentChatBottomBar(
                 onReasoningEffortChange = onReasoningEffortChange,
                 toolProfile = toolProfile,
                 onToolProfileSelected = onToolProfileSelected,
-                orchestratorEnabled = orchestratorEnabled,
-                orchestratorMode = orchestratorMode,
-                onOrchestratorModeChange = onOrchestratorModeChange,
+                ultraEnabled = ultraEnabled,
+                onUltraChange = onUltraChange,
                 onCompactContext = onCompactContext,
                 canCompactContext = canCompactContext,
                 onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,

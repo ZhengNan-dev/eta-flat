@@ -34,7 +34,6 @@ import io.github.mangi.eta.ui.components.chat.ProactiveLeadActionBlock
 import io.github.mangi.eta.ui.components.chat.ProactiveOriginMarker
 import io.github.mangi.eta.ui.components.chat.QuietDeskNoteList
 import io.github.mangi.eta.ui.components.pane.ConversationSidePaneScaffold
-import io.github.mangi.eta.ui.components.pane.rememberConversationPaneState
 import io.github.mangi.eta.ui.model.AgentMemoryAction
 import io.github.mangi.eta.ui.model.AgentMemoryUiState
 import io.github.mangi.eta.ui.model.ConversationModeUi
@@ -482,11 +481,12 @@ class MindStudioAndProactiveUiTest {
         try {
             mountWithDeterministicRecomposer(activity, recomposeScope, recomposer) {
                 AgentAppTheme(appearance = AppearanceSettings(themeMode = AppearanceThemeMode.LIGHT)) {
-                    val paneController = rememberConversationPaneState(initialOpen = true)
                     ConversationSidePaneScaffold(
                         state = paneState,
-                        paneState = paneController,
+                        visible = true,
                         backHandlerEnabled = true,
+                        onOpen = {},
+                        onDismiss = {},
                         onSearchChange = { query -> paneState = paneState.copy(searchQuery = query) },
                         onNewConversation = {},
                         onConversationSelected = {},
@@ -496,7 +496,10 @@ class MindStudioAndProactiveUiTest {
                         onConversationDelete = {},
                         onOpenSettings = {},
                         onOpenModelProviders = {},
+                        onOpenTools = {},
+                        onOpenSkills = {},
                         onOpenScheduledTasks = {},
+                        onOpenCharacters = {},
                         onOpenPermissions = {},
                     ) {
                         Box(Modifier.fillMaxSize())

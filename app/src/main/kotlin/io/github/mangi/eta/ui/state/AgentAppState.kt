@@ -20,7 +20,6 @@ import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.AgentFileReferencePolicy
 import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
 import io.github.mangi.eta.agent.model.AgentToolProfile
-import io.github.mangi.eta.agent.orchestrator.OrchestratorMode
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.ConversationTitleGenerator
 import io.github.mangi.eta.agent.roleplay.CharacterCardCodec
@@ -207,14 +206,12 @@ internal class AgentAppState(
     private var conversationProjectIds: Map<String, String> = initialConversations.projectIds
     private var conversationToolProfiles: LinkedHashMap<String, AgentToolProfile> = loadConversationToolProfiles()
     private var draftToolProfile: AgentToolProfile? = null
-    private var conversationOrchestratorModes: LinkedHashMap<String, OrchestratorMode> = loadConversationOrchestratorModes()
-    private var draftOrchestratorMode: OrchestratorMode? = null
+    private var conversationUltraEnabled: LinkedHashMap<String, Boolean> = loadConversationUltraEnabled()
+    private var draftUltraEnabled: Boolean? = null
 
     var currentToolProfile by mutableStateOf(AgentToolProfile.ALL)
         private set
-    var currentOrchestratorEnabled by mutableStateOf(false)
-        private set
-    var currentOrchestratorMode by mutableStateOf(OrchestratorMode.OFF)
+    var currentUltraEnabled by mutableStateOf(false)
         private set
 
     var projects by mutableStateOf<List<Project>>(initialConversations.projects)
@@ -695,8 +692,8 @@ internal class AgentAppState(
             draftProjectId = null
             draftToolProfile = null
             conversationToolProfiles = loadConversationToolProfiles()
-            draftOrchestratorMode = null
-            conversationOrchestratorModes = loadConversationOrchestratorModes()
+            draftUltraEnabled = null
+            conversationUltraEnabled = loadConversationUltraEnabled()
             refreshCurrentToolProfile()
             conversationPersistence = AgentConversationPersistence(snapshot)
             attachmentController.invalidatePendingOwner()
@@ -1307,25 +1304,24 @@ internal class AgentAppState(
         currentToolProfile = profile
     }
 
-    fun updateOrchestratorMode(mode: OrchestratorMode) {
+    fun updateUltraEnabled(enabled: Boolean) {
         val convId = selectedConversationId
         if (convId == null) {
-            draftOrchestratorMode = mode
+            draftUltraEnabled = enabled
         } else {
-            conversationOrchestratorModes.remove(convId)
-            conversationOrchestratorModes[convId] = mode
-            persistConversationOrchestratorModes()
+            conversationUltraEnabled.remove(convId)
+            conversationUltraEnabled[convId] = enabled
+            persistConversationUltraEnabled()
         }
-        currentOrchestratorMode = mode
-        // 边框流光表示编排已武装：自动/开都亮，关才熄。
-        currentOrchestratorEnabled = mode != OrchestratorMode.OFF
+        // 边框流光表示 Ultra 已武装（纯聊下熄灭由输入栏处理）。
+        currentUltraEnabled = enabled
     }
 
-    private fun effectiveOrchestratorMode(conversationId: String?): OrchestratorMode {
+    private fun effectiveUltraEnabled(conversationId: String?): Boolean {
         if (conversationId == null) {
-            return draftOrchestratorMode ?: OrchestratorMode.OFF
+            return draftUltraEnabled ?: false
         }
-        return conversationOrchestratorModes[conversationId] ?: OrchestratorMode.OFF
+        return conversationUltraEnabled[conversationId] ?: false
     }
 
     private fun effectiveToolProfile(conversationId: String?): AgentToolProfile {
@@ -1347,34 +1343,37 @@ internal class AgentAppState(
 
     private fun refreshCurrentToolProfile() {
         currentToolProfile = effectiveToolProfile(selectedConversationId)
-        currentOrchestratorMode = effectiveOrchestratorMode(selectedConversationId)
-        currentOrchestratorEnabled = currentOrchestratorMode != OrchestratorMode.OFF
+        currentUltraEnabled = effectiveUltraEnabled(selectedConversationId)
     }
 
-    private fun loadConversationOrchestratorModes(): LinkedHashMap<String, OrchestratorMode> {
-        val raw = Prefs.getLocalString(Prefs.Keys.AGENT_CONVERSATION_ORCHESTRATOR_JSON)
-        val result = LinkedHashMap<String, OrchestratorMode>()
+    private fun loadConversationUltraEnabled(): LinkedHashMap<String, Boolean> {
+        val raw = Prefs.getLocalString(Prefs.Keys.AGENT_CONVERSATION_ULTRA_JSON)
+        val result = LinkedHashMap<String, Boolean>()
         val obj = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return result
         obj.keys().forEach { key ->
-            // 旧版存布尔、新版存 off/auto/on，两种都认。
-            result[key] = OrchestratorMode.fromStored(obj.opt(key))
+            // 迁移旧双阶段编排档位："on"→开，"auto"/"off"→关，旧布尔原样。
+            result[key] = when (val stored = obj.opt(key)) {
+                is Boolean -> stored
+                is String -> stored.trim().lowercase() == "on"
+                else -> false
+            }
         }
         return result
     }
 
-    private fun persistConversationOrchestratorModes() {
+    private fun persistConversationUltraEnabled() {
         val prefs = Prefs.localAgentPreferences() ?: return
-        while (conversationOrchestratorModes.size > MAX_SAVED_TOOL_PROFILES) {
-            val firstKey = conversationOrchestratorModes.entries.firstOrNull()?.key ?: break
-            conversationOrchestratorModes.remove(firstKey)
+        while (conversationUltraEnabled.size > MAX_SAVED_TOOL_PROFILES) {
+            val firstKey = conversationUltraEnabled.entries.firstOrNull()?.key ?: break
+            conversationUltraEnabled.remove(firstKey)
         }
         val obj = org.json.JSONObject()
-        conversationOrchestratorModes.forEach { (id, mode) ->
-            obj.put(id, mode.wireValue)
+        conversationUltraEnabled.forEach { (id, enabled) ->
+            obj.put(id, enabled)
         }
         runCatching {
             prefs.edit()
-                .putString(Prefs.Keys.AGENT_CONVERSATION_ORCHESTRATOR_JSON, obj.toString())
+                .putString(Prefs.Keys.AGENT_CONVERSATION_ULTRA_JSON, obj.toString())
                 .apply()
         }
     }
@@ -1482,7 +1481,7 @@ internal class AgentAppState(
         val state = conversationsById[conversationId] ?: return
         draftProjectId = null
         draftToolProfile = null
-        draftOrchestratorMode = null
+        draftUltraEnabled = null
         val selectionVersion = ++conversationSelectionVersion
         cancelHistoryPageLoad()
         conversationSelectionJob?.cancel()
@@ -1780,7 +1779,7 @@ internal class AgentAppState(
         selectedConversationId = null
         draftProjectId = validProjectId
         draftToolProfile = null
-        draftOrchestratorMode = null
+        draftUltraEnabled = null
         homeState = decorateWithProactiveState(
             conversationId = null,
             state = emptyChatState(defaultReasoningEffort()),
@@ -2078,8 +2077,8 @@ internal class AgentAppState(
         if (deleteSet.any { conversationToolProfiles.remove(it) != null }) {
             persistConversationToolProfiles()
         }
-        if (deleteSet.any { conversationOrchestratorModes.remove(it) != null }) {
-            persistConversationOrchestratorModes()
+        if (deleteSet.any { conversationUltraEnabled.remove(it) != null }) {
+            persistConversationUltraEnabled()
         }
         if (wasSelectedDeleted) {
             conversationSelectionVersion += 1
@@ -2132,8 +2131,8 @@ internal class AgentAppState(
         if (conversationToolProfiles.remove(conversationId) != null) {
             persistConversationToolProfiles()
         }
-        if (conversationOrchestratorModes.remove(conversationId) != null) {
-            persistConversationOrchestratorModes()
+        if (conversationUltraEnabled.remove(conversationId) != null) {
+            persistConversationUltraEnabled()
         }
         if (wasSelected) {
             conversationSelectionVersion += 1
@@ -2509,11 +2508,11 @@ internal class AgentAppState(
                 persistConversationToolProfiles()
             }
             draftToolProfile = null
-            draftOrchestratorMode?.let { mode ->
-                conversationOrchestratorModes[newId] = mode
-                persistConversationOrchestratorModes()
+            draftUltraEnabled?.let { enabled ->
+                conversationUltraEnabled[newId] = enabled
+                persistConversationUltraEnabled()
             }
-            draftOrchestratorMode = null
+            draftUltraEnabled = null
             refreshCurrentToolProfile()
         }
         composerController.reset()
@@ -2957,9 +2956,21 @@ internal class AgentAppState(
         if (conversationId in pendingConversationDeletes || !runStore.register(runId, conversationId)) return
         // 发送即绑定：会话记住本轮实际使用的模型，回落到默认模型时也随之更新。
         val runModelId = state.effectiveModelId
-        val runReasoningEffort = providers.enabledModel(runModelId)?.let { (provider, model) ->
-            RuntimeConfigRepository.reasoningCapabilities(provider, model)?.normalize(reasoningEffort)
-        } ?: ReasoningEffort.OFF
+        // Ultra 只顶本轮 run 值，不回写会话档位；运行时门再挡角色/定时/纯聊。
+        val ultraRun = effectiveUltraEnabled(conversationId) &&
+            operation == AgentRuntimeWire.OP_CHAT
+        val runCapabilities = providers.enabledModel(runModelId)?.let { (provider, model) ->
+            RuntimeConfigRepository.reasoningCapabilities(provider, model)
+        }
+        val runReasoningEffort = if (ultraRun) {
+            // 顶到 peak：可选档中高于 Default 的最高档；无真实档或无能力信息取 Default。
+            runCapabilities?.selectableEfforts
+                ?.filter { it.rank > ReasoningEffort.DEFAULT.rank }
+                ?.maxByOrNull(ReasoningEffort::rank)
+                ?: ReasoningEffort.DEFAULT
+        } else {
+            runCapabilities?.normalize(reasoningEffort) ?: ReasoningEffort.OFF
+        }
 
         updateConversation(
             conversationId,
@@ -3036,10 +3047,10 @@ internal class AgentAppState(
                 appInspectTools = inspectCfg.enabled,
                 appInspectAdvanced = inspectCfg.enabled &&
                     inspectCfg.effectiveTier == io.github.mangi.eta.agent.inspect.AppInspectTier.ADVANCED,
-                subagentTools = agentBooleanForUi(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+                subagentTools = agentBooleanForUi(Prefs.Keys.AGENT_SUBAGENT_ENABLED) || ultraRun,
                 toolProfile = effectiveToolProfile(conversationId).wireValue,
                 skillGitHubTools = agentBooleanForUi(Prefs.Keys.AGENT_SKILL_GITHUB_TOOLS),
-                orchestratorEnabled = effectiveOrchestratorMode(conversationId).resolvesEnabled(prompt),
+                ultraMode = ultraRun,
                 thinkingEnabled = runReasoningEffort.enablesReasoning,
                 reasoningEffort = runReasoningEffort,
             )

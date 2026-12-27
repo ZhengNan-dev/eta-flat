@@ -495,7 +495,7 @@ internal fun SubagentSettingsScreen(
                 }
             }
             Text(
-                text = stringResource(R.string.subagent_settings_orchestrator_hint),
+                text = stringResource(R.string.subagent_settings_ultra_hint),
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),

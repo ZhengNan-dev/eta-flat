@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -61,8 +62,9 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.mangi.eta.ui.components.EtaMonospace
-import io.github.mangi.eta.ui.components.pane.rememberGlassShadowOutsets
-import io.github.mangi.eta.ui.components.rememberDrawPhasePulse
+import io.github.mangi.eta.ui.components.cachedGlassMaterial
+import io.github.mangi.eta.ui.components.cachedGlassStroke
+import io.github.mangi.eta.ui.components.chat.rememberDrawPhasePulse
 import io.github.mangi.eta.ui.model.ComposerBreadcrumb
 import io.github.mangi.eta.ui.model.ComposerCallbacks
 import io.github.mangi.eta.ui.model.ComposerItemIcon
@@ -101,7 +103,6 @@ import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -173,9 +174,19 @@ internal fun ComposerPopupOverlay(
     val isDark = colors.surface.luminance() < 0.5f
     val panelShape = remember { GlassShape(ComposerPanelCornerRadius) }
     val shadow = GlassShadows.Regular
-    val shadowOutsets = rememberGlassShadowOutsets(shadow)
-    val panelMaterial = GlassPopupDefaults.material()
-    val panelStroke = GlassPopupDefaults.stroke()
+    val shadowOutsets = remember(shadow) {
+        val reach = (shadow.radius / GlassDefaults.SourceDensity).dp
+        val offsetX = (shadow.offsetX / GlassDefaults.SourceDensity).dp
+        val offsetY = (shadow.offsetY / GlassDefaults.SourceDensity).dp
+        LayerOutsets(
+            left = (reach - offsetX).coerceAtLeast(0.dp),
+            top = (reach - offsetY).coerceAtLeast(0.dp),
+            right = (reach + offsetX).coerceAtLeast(0.dp),
+            bottom = (reach + offsetY).coerceAtLeast(0.dp),
+        )
+    }
+    val panelMaterial = cachedGlassMaterial(isDark)
+    val panelStroke = cachedGlassStroke(isDark)
 
     Box(
         modifier = modifier
@@ -643,7 +654,7 @@ private fun ComposerSuggestionRow(
         when {
             item.selected -> {
                 Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok, weight = SymbolWeights.Max),
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
                     contentDescription = null,
                     modifier = Modifier
                         .padding(start = 8.dp)

@@ -203,7 +203,7 @@ class RuntimeConfigRepositoryTest {
             appInspectAdvanced = true,
             autoCompactionEnabled = true,
             subagentTools = true,
-            orchestratorEnabled = true,
+            ultraMode = true,
             skillGitHubTools = true,
             toolProfile = "all",
             thinkingEnabled = true,
@@ -226,7 +226,7 @@ class RuntimeConfigRepositoryTest {
         assertFalse(disabled.appInspectAdvanced)
         assertFalse(disabled.autoCompactionEnabled)
         assertFalse(disabled.subagentTools)
-        assertFalse(disabled.orchestratorEnabled)
+        assertFalse(disabled.ultraMode)
         assertFalse(disabled.skillGitHubTools)
         assertEquals("pure_chat", disabled.toolProfile)
 

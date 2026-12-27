@@ -531,14 +531,18 @@ private fun WorkNodeBadge(icon: ImageVector, tone: WorkNodeTone, isDark: Boolean
 
 /** 呼吸动画只返回 State，由调用方在 graphicsLayer 中读取，帧间不触发重组。 */
 @Composable
-internal fun rememberDrawPhasePulse(active: Boolean): State<Float>? {
+internal fun rememberDrawPhasePulse(
+    active: Boolean,
+    minAlpha: Float = 0.55f,
+    periodMs: Int = 820,
+): State<Float>? {
     if (!active) return null
     val transition = rememberInfiniteTransition(label = "work_node_pulse")
     return transition.animateFloat(
-        initialValue = 0.55f,
+        initialValue = minAlpha,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(820, easing = FastOutSlowInEasing),
+            animation = tween(periodMs, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "work_node_pulse_alpha",

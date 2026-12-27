@@ -60,7 +60,7 @@ internal object Prefs {
         const val AGENT_APP_INSPECT_BLOCKED_PACKAGES_JSON = "agent_app_inspect_blocked_packages_json"
         const val AGENT_APP_INSPECT_ALLOWED_PACKAGES_JSON = "agent_app_inspect_allowed_packages_json"
         const val AGENT_CONVERSATION_TOOL_PROFILES_JSON = "agent_conversation_tool_profiles_json"
-        const val AGENT_CONVERSATION_ORCHESTRATOR_JSON = "agent_conversation_orchestrator_json"
+        const val AGENT_CONVERSATION_ULTRA_JSON = "agent_conversation_orchestrator_json"
         const val AGENT_MIND_ENABLED = "agent_mind_enabled"
         const val AGENT_MIND_MULTI_SOURCE_ENABLED = "agent_mind_multi_source_enabled"
         const val AGENT_MIND_PROACTIVE_NOTIFICATIONS_ENABLED = "agent_mind_proactive_notifications_enabled"
@@ -125,7 +125,7 @@ internal object Prefs {
             AGENT_APP_INSPECT_BLOCKED_PACKAGES_JSON to "[]",
             AGENT_APP_INSPECT_ALLOWED_PACKAGES_JSON to "[]",
             AGENT_CONVERSATION_TOOL_PROFILES_JSON to "{}",
-            AGENT_CONVERSATION_ORCHESTRATOR_JSON to "{}",
+            AGENT_CONVERSATION_ULTRA_JSON to "{}",
         )
     }
 

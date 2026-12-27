@@ -7,7 +7,7 @@ import io.github.mangi.eta.agent.terminal.files.FileActivityPayload
 import io.github.mangi.eta.core.AppStrings
 
 /**
- * 追踪 Subagent 或双阶段编排 Executor 内部执行步骤、文本输出与 token 消耗，
+ * 追踪 Subagent（及历史双阶段编排 Executor）内部执行步骤、文本输出与 token 消耗，
  * 并生成可跨进程传输和持久化的 [SubagentActivitySnapshot]。
  */
 internal class SubagentStepTracker(
@@ -237,7 +237,7 @@ internal class SubagentStepTracker(
     }
 
     /**
-     * 汇总最近的工具执行轨迹，供双阶段编排暂停/撞上限回交时作为规划层断点续接依据。
+     * 汇总最近的工具执行轨迹，供断点续接时作为依据。
      */
     fun buildProgressDigest(maxToolEntries: Int = 12): String = synchronized(lock) {
         val toolSteps = steps

@@ -63,7 +63,9 @@ internal object AgentRuntimePolicy {
             thinkingEnabled = thinkingEnabled,
             reasoningEffort = effectiveEffort,
             autoCompactionEnabled = config.autoCompactionEnabled && permissions.autoCompaction,
-            subagentTools = config.subagentTools && permissions.subagentTools,
+            // Ultra 轮次自带子代理委派授权：入口开了 Ultra 时不再受本地子代理开关限制，
+            // 但 config.subagentTools 本身（入口是否开放）仍是前提。
+            subagentTools = config.subagentTools && (permissions.subagentTools || config.ultraMode),
         )
         if (thinkingEnabled) return constrained
         return constrained.copy(

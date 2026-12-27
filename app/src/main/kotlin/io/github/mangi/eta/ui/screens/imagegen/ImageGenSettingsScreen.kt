@@ -16,6 +16,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -508,9 +510,7 @@ internal fun ImageGenSettingsScreen(
                                     trailingIcon = {
                                         IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
                                             Icon(
-                                                painter = rememberSymbolPainter(
-                                                    if (apiKeyVisible) MiuixIcons.Symbol.Hide else MiuixIcons.Symbol.Show,
-                                                ),
+                                                imageVector = if (apiKeyVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                                                 contentDescription = stringResource(R.string.imagegen_toggle_api_key_visibility),
                                             )
                                         }

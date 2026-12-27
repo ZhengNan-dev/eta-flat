@@ -81,6 +81,12 @@ data class ModelReasoningCapabilities(
     val supportsBudget: Boolean = false,
     val maxBudgetTokens: Int? = null,
     val supportsMaxTokens: Boolean? = null,
+    /**
+     * 模型在 OpenAI 写法里另有一档原生 `ultra`（GPT 的多代理型号）。这一档不进 [ReasoningEffort]：
+     * 它不是各家通用的强度，只在 Ultra 模式下按 OpenAI 写法替换最高档发出，见 NativeUltraEffort。
+     * 旧存档没有这个字段，靠默认值 false 兼容。
+     */
+    val nativeUltra: Boolean = false,
 ) {
     val selectableEfforts: List<ReasoningEffort>
         get() = buildList {

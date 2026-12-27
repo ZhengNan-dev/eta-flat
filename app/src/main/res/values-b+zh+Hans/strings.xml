@@ -837,13 +837,8 @@
   <string name="attachment_folder">文件夹</string>
   <string name="attachment_enter_path">输入路径</string>
   <string name="tool_profile_section_title">工作模式</string>
-  <string name="orchestrator_mode_label">双阶段编排</string>
-  <string name="orchestrator_mode_desc">先只读规划，再交接执行</string>
-  <string name="orchestrator_mode_off">关</string>
-  <string name="orchestrator_mode_auto">自动</string>
-  <string name="orchestrator_mode_on">开</string>
-  <string name="orchestrator_mode_auto_desc">简单事直达，复杂事才编排</string>
-  <string name="orchestrator_mode_disabled_pure_chat">纯对话下自动跳过</string>
+  <string name="ultra_mode_label">Ultra</string>
+  <string name="ultra_mode_desc">最高思考档 + 子代理委派 · token 消耗更高</string>
   <string name="orchestrator_executor_badge">编排执行</string>
   <string name="tool_handoff_to_executor">编排执行</string>
   <string name="tool_report_to_planner">交回规划层</string>
@@ -1305,7 +1300,7 @@
   <string name="subagent_settings_group_general">通用与模型</string>
   <string name="subagent_settings_enable">启用 Subagent</string>
   <string name="subagent_settings_model">Subagent 模型</string>
-  <string name="subagent_settings_orchestrator_hint">此副模型与思考等级也会作为「双阶段编排」模式的执行层模型；留空沿用主模型时会自动平滑降档思考以加快执行。</string>
+  <string name="subagent_settings_ultra_hint">开启 Ultra 后，本轮委派的子代理也会使用此副模型与思考等级。</string>
   <string name="subagent_settings_follow_primary">跟随主模型</string>
   <string name="subagent_settings_follow_primary_named">跟随主模型 (%1$s)</string>
   <string name="subagent_settings_follow_primary_current">当前：%1$s</string>

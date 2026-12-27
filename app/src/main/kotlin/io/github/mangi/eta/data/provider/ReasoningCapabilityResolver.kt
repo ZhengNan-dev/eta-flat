@@ -57,6 +57,15 @@ internal object ReasoningCapabilityResolver {
         model: Model,
         inferExactCatalogModel: Boolean = false,
         defaultUnknownToThinking: Boolean = false,
+    ): ModelReasoningCapabilities? =
+        resolveInternal(sourceType, model, inferExactCatalogModel, defaultUnknownToThinking)
+            ?.withNativeUltra(sourceType, model.modelId)
+
+    private fun resolveInternal(
+        sourceType: String,
+        model: Model,
+        inferExactCatalogModel: Boolean,
+        defaultUnknownToThinking: Boolean,
     ): ModelReasoningCapabilities? {
         if (model.effectiveReasoning == false) return null
         val stored = model.effectiveReasoningCapabilities
@@ -235,6 +244,39 @@ internal object ReasoningCapabilityResolver {
         if (markerIndex != null) model = model.substring(markerIndex)
         return model.replace(VERSION_SEPARATOR, ".")
     }
+
+    /**
+     * 带原生 `ultra` 档的 GPT 型号：Sol 与 Astra 的 GPT-6 系列（含 6.x 小版本与日期快照）和 GPT-5.6 Sol。
+     * Luna、Terra 等型号没有这一档。服务端不接受时请求层会降到最高档重发，见 NativeUltraEffort。
+     *
+     * 网关模型 id 常带渠道前缀，先剥前缀再匹配；[coreModelId] 会把日期快照的分隔符
+     * （`2026-01-01`）也统一成点，所以原始剥前缀结果与 core id 两个候选都试。
+     */
+    fun supportsNativeUltra(modelId: String): Boolean {
+        val stripped = modelId.trim().lowercase().substringAfterLast('/').substringAfterLast(':')
+        return NATIVE_ULTRA_MODEL.matches(stripped) ||
+            NATIVE_ULTRA_MODEL.matches(coreModelId(modelId))
+    }
+
+    /**
+     * resolve 出口统一补标：stored 提前 return、gpt-6/gpt-5.6 推断、官方目录三条路都覆盖。
+     * 只认 OPENAI/CUSTOM 来源——同一型号挂在百炼等来源下不标，发送层也不会写 `ultra`。
+     */
+    private fun ModelReasoningCapabilities.withNativeUltra(
+        sourceType: String,
+        modelId: String,
+    ): ModelReasoningCapabilities =
+        if (!nativeUltra &&
+            (sourceType == ProviderSourceTypes.OPENAI || sourceType == ProviderSourceTypes.CUSTOM) &&
+            supportsNativeUltra(modelId)
+        ) {
+            copy(nativeUltra = true)
+        } else {
+            this
+        }
+
+    private val NATIVE_ULTRA_MODEL =
+        Regex("""^gpt-(?:6(?:\.\d+)?-(?:sol|astra)|5\.6-sol)(?:-\d{4}-\d{2}-\d{2})?$""")
 
     private val VERSION_SEPARATOR = Regex("""(?<=\d)-(?=\d)""")
     private val FAMILY_MARKERS = listOf(

@@ -17,7 +17,6 @@ import io.github.mangi.eta.BuildConfig
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
-import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.agent.terminal.files.FileActivityPayload
@@ -160,7 +159,7 @@ internal object AgentRuntimeWire {
     private const val KEY_SUBAGENT_TOOLS = "subagent_tools"
     private const val KEY_TOOL_PROFILE = "tool_profile"
     private const val KEY_SKILL_GITHUB_TOOLS = "skill_github_tools"
-    private const val KEY_ORCHESTRATOR_ENABLED = "orchestrator_enabled"
+    private const val KEY_ULTRA_MODE = "ultra_mode"
     private const val KEY_THINKING_ENABLED = "thinking_enabled"
     private const val KEY_REASONING_EFFORT = "reasoning_effort"
     private const val KEY_REASONING_CAPABILITIES_JSON = "reasoning_capabilities_json"
@@ -415,7 +414,7 @@ internal object AgentRuntimeWire {
         putBoolean(KEY_SUBAGENT_TOOLS, request.config.subagentTools)
         putString(KEY_TOOL_PROFILE, request.config.toolProfile)
         putBoolean(KEY_SKILL_GITHUB_TOOLS, request.config.skillGitHubTools)
-        putBoolean(KEY_ORCHESTRATOR_ENABLED, request.config.orchestratorEnabled)
+        putBoolean(KEY_ULTRA_MODE, request.config.ultraMode)
         putBoolean(KEY_THINKING_ENABLED, request.config.effectiveReasoningEffort.enablesReasoning)
         putString(KEY_REASONING_EFFORT, request.config.effectiveReasoningEffort.wireValue)
         request.config.reasoningCapabilities?.let {
@@ -648,7 +647,7 @@ internal object AgentRuntimeWire {
                     KEY_SKILL_GITHUB_TOOLS,
                     Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SKILL_GITHUB_TOOLS),
                 ),
-                orchestratorEnabled = bundle.getBoolean(KEY_ORCHESTRATOR_ENABLED, false),
+                ultraMode = bundle.getBoolean(KEY_ULTRA_MODE, false),
                 thinkingEnabled = bundle.getBoolean(KEY_THINKING_ENABLED),
                 reasoningEffort = if (bundle.containsKey(KEY_REASONING_EFFORT)) {
                     ReasoningEffort.fromWireValue(bundle.getString(KEY_REASONING_EFFORT))
@@ -983,7 +982,7 @@ internal object AgentRuntimeWire {
                         AgentWidgetToolCatalog.TOOL_NAME ->
                             WidgetActivityPayload.sanitizeForWire(raw)
                         AgentSubagentToolCatalog.TOOL_NAME,
-                        AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME,
+                        "handoff_to_executor",
                         ->
                             SubagentActivitySnapshot.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS) ?: raw
                         in AgentFileToolCatalog.names ->
@@ -1008,7 +1007,7 @@ internal object AgentRuntimeWire {
                         AgentWidgetToolCatalog.TOOL_NAME ->
                             WidgetActivityPayload.sanitizeForWire(raw)
                         AgentSubagentToolCatalog.TOOL_NAME,
-                        AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME,
+                        "handoff_to_executor",
                         ->
                             SubagentActivitySnapshot.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS)
                                 ?: raw.boundedText(MAX_DRAIN_CONTENT_CHARS)

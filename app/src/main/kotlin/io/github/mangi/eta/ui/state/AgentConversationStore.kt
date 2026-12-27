@@ -9,7 +9,6 @@ import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
-import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
@@ -429,7 +428,7 @@ internal object AgentConversationStore {
 
                     TYPE_TOOL -> {
                         if (row.toolName == AgentSubagentToolCatalog.TOOL_NAME ||
-                            row.toolName == AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME
+                            row.toolName == "handoff_to_executor"
                         ) {
                             if (row.inputTokens != null || row.outputTokens != null || row.cachedTokens != null) {
                                 fold.acceptSubagent(
@@ -691,7 +690,7 @@ internal object AgentConversationStore {
             is ToolActivityMessageUi -> {
                 val subUsage = if (
                     (toolName == AgentSubagentToolCatalog.TOOL_NAME ||
-                        toolName == AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME) &&
+                        toolName == "handoff_to_executor") &&
                     !command.isNullOrBlank()
                 ) {
                     SubagentActivitySnapshot.decode(command)?.usage?.takeIf {

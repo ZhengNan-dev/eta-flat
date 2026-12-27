@@ -1,6 +1,5 @@
 package io.github.mangi.eta.ui.components.chat
 
-import io.github.mangi.eta.agent.orchestrator.OrchestratorMode
 import android.graphics.RuntimeShader
 
 import io.github.mangi.eta.ui.components.cachedGlassStyle
@@ -197,21 +196,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 // 低饱和紫色系：避免荧光紫的廉价感，靠明度层次而不是饱和度出质感。
-// 编排「开」档用紫色，「自动」档用同明度层次的蓝色，一眼分清当前档位。
-private val OrchestratorBorderSoft = Color(0xFFC4A8F2)
-private val OrchestratorBorderMid = Color(0xFF9A7BDB)
-private val OrchestratorBorderHighlight = Color(0xFFEDE6FF)
-private val OrchestratorBorderDeep = Color(0xFF6E56CF)
-private val OrchestratorAutoBorderSoft = Color(0xFFA3C0F2)
-private val OrchestratorAutoBorderMid = Color(0xFF6E97E0)
-private val OrchestratorAutoBorderHighlight = Color(0xFFE6EFFF)
-private val OrchestratorAutoBorderDeep = Color(0xFF4A72C4)
+// Ultra 开启时用紫色流光标示。
+private val UltraBorderSoft = Color(0xFFC4A8F2)
+private val UltraBorderMid = Color(0xFF9A7BDB)
+private val UltraBorderHighlight = Color(0xFFEDE6FF)
+private val UltraBorderDeep = Color(0xFF6E56CF)
 
 // 流光 7.2 秒绕一圈，相位量化到每圈 216 步即 30fps：60/120Hz 屏幕
 // 都整除，不跳帧；慢速流动下与全帧率观感一致，但静止聊天时不再
 // 逼着整屏毛玻璃以屏幕刷新率重合成。
-private const val OrchestratorFlowStepsPerLap = 216
-private const val OrchestratorFlowLapMillis = 7200f
+private const val UltraFlowStepsPerLap = 216
+private const val UltraFlowLapMillis = 7200f
 
 /**
  * 边框流光着色器：按边框弧长逐像素解析计算颜色/透明度，
@@ -228,7 +223,7 @@ private const val OrchestratorFlowLapMillis = 7200f
  * 与玻璃边缘错开几 dp；扁平容器是普通圆角则传 smoothing = 0。
  * 流光中心线是轮廓向内偏 uInset 的等距线（sdf = -uInset）。
  */
-private val OrchestratorFlowShaderSource = MaterialAgsl.SilhouetteSdf + """
+private val UltraFlowShaderSource = MaterialAgsl.SilhouetteSdf + """
 uniform float uInset;
 uniform float uPhase;
 uniform float uProgress;
@@ -363,7 +358,7 @@ half4 main(float2 fragCoord) {
     float breathing = 0.96 + 0.04 * sin(uPhase * 12.5663706);
 
     float4 result = float4(0.0);
-    // 极淡的发丝底边勾勒整圈轮廓，随编排开关淡入淡出。
+    // 极淡的发丝底边勾勒整圈轮廓，随 Ultra 开关淡入淡出。
     result = over(
         result, uSoft,
         0.50 * bandCoverage(dist, 0.4 * uDensity) * uProgress
@@ -377,7 +372,7 @@ half4 main(float2 fragCoord) {
 """
 
 /** 边框路径与周长测量缓存（着色器不可用时的回退绘制用）。 */
-private class OrchestratorFlowGeometry {
+private class UltraFlowGeometry {
     var width: Float = -1f
     var height: Float = -1f
     var radius: Float = -1f
@@ -392,7 +387,7 @@ private class OrchestratorFlowGeometry {
  * [MaterialAgsl.SilhouetteSdf] 的 Kotlin 复刻（回退路径采样轮廓用；
  * 着色器路径直接 include 官方片段）。负值在轮廓内。
  */
-private fun orchestratorSilhouetteSdf(
+private fun ultraSilhouetteSdf(
     x: Float,
     y: Float,
     width: Float,
@@ -432,7 +427,7 @@ private fun orchestratorSilhouetteSdf(
  * 加四角各 24 个采样点，采样点沿瓦片内角射线二分求 sdf = -inset，
  * 与着色器中心线同一条曲线，四角不另算一套圆弧。只在尺寸变化时重建。
  */
-private fun buildOrchestratorFlowPath(
+private fun buildUltraFlowPath(
     path: Path,
     width: Float,
     height: Float,
@@ -472,7 +467,7 @@ private fun buildOrchestratorFlowPath(
             var hi = tile * 1.6f + inset
             repeat(32) {
                 val mid = (lo + hi) * 0.5f
-                val sdf = orchestratorSilhouetteSdf(
+                val sdf = ultraSilhouetteSdf(
                     x = halfWidth + corner[0] + mid * dirX,
                     y = halfHeight + corner[1] + mid * dirY,
                     width = width,
@@ -495,7 +490,7 @@ private fun buildOrchestratorFlowPath(
  * 沿边框周长截取一段以 head 为前端的弧线整段绘制（回退路径用，
  * 每条弧一次绘制、仍连续不分段）。head 允许超出 [0, totalLength]。
  */
-private fun DrawScope.drawOrchestratorBorderSegment(
+private fun DrawScope.drawUltraBorderSegment(
     measure: PathMeasure,
     segmentPath: Path,
     head: Float,
@@ -520,7 +515,7 @@ private fun DrawScope.drawOrchestratorBorderSegment(
 }
 
 /**
- * 双阶段编排开启时只在输入框边框上加紫色流光的独立覆盖层：
+ * Ultra 开启时只在输入框边框上加紫色流光的独立覆盖层：
  * 两条等长等亮的柔和光弧相差半个周长对着分布、沿边框缓慢绕圈；
  * 细发丝线宽、低饱和紫、两端渐隐，不改输入框底色和毛玻璃模糊。
  *
@@ -530,9 +525,8 @@ private fun DrawScope.drawOrchestratorBorderSegment(
  * 绘制只覆盖边框一圈的窄带。
  */
 @Composable
-private fun OrchestratorBorderFlowOverlay(
+private fun UltraBorderFlowOverlay(
     progress: () -> Float,
-    mode: OrchestratorMode,
     cornerRadiusDp: Float,
     // 与容器圆角同款：玻璃容器 GlassShape 连续曲率传 1，扁平普通圆角传 0。
     smoothing: Float,
@@ -548,13 +542,13 @@ private fun OrchestratorBorderFlowOverlay(
             withFrameNanos { now ->
                 if (startNanos == 0L) startNanos = now
                 val elapsedMillis = (now - startNanos) / 1_000_000f
-                val step = (elapsedMillis / OrchestratorFlowLapMillis *
-                    OrchestratorFlowStepsPerLap).toInt()
+                val step = (elapsedMillis / UltraFlowLapMillis *
+                    UltraFlowStepsPerLap).toInt()
                 if (step != lastStep) {
                     lastStep = step
                     phaseState.floatValue =
-                        (step % OrchestratorFlowStepsPerLap).toFloat() /
-                            OrchestratorFlowStepsPerLap
+                        (step % UltraFlowStepsPerLap).toFloat() /
+                            UltraFlowStepsPerLap
                 }
             }
         }
@@ -564,21 +558,18 @@ private fun OrchestratorBorderFlowOverlay(
             null
         } else {
             try {
-                RuntimeShader(OrchestratorFlowShaderSource)
+                RuntimeShader(UltraFlowShaderSource)
             } catch (_: RuntimeException) {
                 null
             }
         }
     }
     val shaderBrush = remember(shader) { shader?.let { ShaderBrush(it) } }
-    // 自动档蓝色、开档紫色；只换色板，流光机制/帧率/模糊不变。
-    val autoMode = mode == OrchestratorMode.AUTO
-    val borderSoft = if (autoMode) OrchestratorAutoBorderSoft else OrchestratorBorderSoft
-    val borderMid = if (autoMode) OrchestratorAutoBorderMid else OrchestratorBorderMid
-    val borderHighlight =
-        if (autoMode) OrchestratorAutoBorderHighlight else OrchestratorBorderHighlight
-    val borderDeep = if (autoMode) OrchestratorAutoBorderDeep else OrchestratorBorderDeep
-    val geometry = remember { OrchestratorFlowGeometry() }
+    val borderSoft = UltraBorderSoft
+    val borderMid = UltraBorderMid
+    val borderHighlight = UltraBorderHighlight
+    val borderDeep = UltraBorderDeep
+    val geometry = remember { UltraFlowGeometry() }
     val segmentPath = remember { Path() }
     val density = LocalDensity.current
     val baseStroke = remember(density) {
@@ -677,7 +668,7 @@ private fun OrchestratorBorderFlowOverlay(
                         geometry.radius = radius
                         geometry.inset = inset
                         geometry.smoothing = smoothing
-                        buildOrchestratorFlowPath(
+                        buildUltraFlowPath(
                             path = geometry.path,
                             width = size.width,
                             height = size.height,
@@ -699,7 +690,7 @@ private fun OrchestratorBorderFlowOverlay(
                         val arcLength = perimeter * 0.36f
                         for (arcIndex in 0..1) {
                             val arcHead = phase * perimeter + arcIndex * perimeter * 0.5f
-                            drawOrchestratorBorderSegment(
+                            drawUltraBorderSegment(
                                 measure = geometry.measure,
                                 segmentPath = segmentPath,
                                 head = arcHead,
@@ -709,7 +700,7 @@ private fun OrchestratorBorderFlowOverlay(
                                 stroke = bloomStroke,
                                 alpha = 0.18f * flowProgress,
                             )
-                            drawOrchestratorBorderSegment(
+                            drawUltraBorderSegment(
                                 measure = geometry.measure,
                                 segmentPath = segmentPath,
                                 head = arcHead,
@@ -719,7 +710,7 @@ private fun OrchestratorBorderFlowOverlay(
                                 stroke = flowStroke,
                                 alpha = 0.90f * flowProgress,
                             )
-                            drawOrchestratorBorderSegment(
+                            drawUltraBorderSegment(
                                 measure = geometry.measure,
                                 segmentPath = segmentPath,
                                 head = arcHead,
@@ -768,9 +759,8 @@ internal fun AgentChatInputBar(
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
-    orchestratorEnabled: Boolean = false,
-    orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
-    onOrchestratorModeChange: (OrchestratorMode) -> Unit = {},
+    ultraEnabled: Boolean = false,
+    onUltraChange: (Boolean) -> Unit = {},
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -1069,11 +1059,11 @@ internal fun AgentChatInputBar(
             label = "input_container_border_width",
         )
         val inputShape = remember { GlassShape(24.dp) }
-        // 双阶段编排边框流光的淡入淡出进度（只动边框，不动底色与模糊）。
-        val orchestratorBorderProgressState = animateFloatAsState(
-            targetValue = if (orchestratorEnabled) 1f else 0f,
+        // Ultra 边框流光的淡入淡出进度（只动边框，不动底色与模糊）；纯聊下熄灭。
+        val ultraBorderProgressState = animateFloatAsState(
+            targetValue = if (ultraEnabled && toolProfile != AgentToolProfile.PURE_CHAT) 1f else 0f,
             animationSpec = tween(durationMillis = 500),
-            label = "orchestrator_border_progress",
+            label = "ultra_border_progress",
         )
         var inputContainerTopPx by remember { mutableFloatStateOf(0f) }
 
@@ -1388,9 +1378,8 @@ internal fun AgentChatInputBar(
                                         inputContainerTopPx = inputContainerTopPx,
                                         toolProfile = toolProfile,
                                         onToolProfileSelected = onToolProfileSelected,
-                                        orchestratorEnabled = orchestratorEnabled,
-                                        orchestratorMode = orchestratorMode,
-                                        onOrchestratorModeChange = onOrchestratorModeChange,
+                                        ultraEnabled = ultraEnabled,
+                                        onUltraChange = onUltraChange,
                                         onAttachImage = onAttachImage,
                                         onAttachFiles = onAttachFiles,
                                         onAttachFolder = onAttachFolder,
@@ -1682,9 +1671,8 @@ internal fun AgentChatInputBar(
                                 inputContainerTopPx = inputContainerTopPx,
                                 toolProfile = toolProfile,
                                 onToolProfileSelected = onToolProfileSelected,
-                                orchestratorEnabled = orchestratorEnabled,
-                                orchestratorMode = orchestratorMode,
-                onOrchestratorModeChange = onOrchestratorModeChange,
+                                ultraEnabled = ultraEnabled,
+                                onUltraChange = onUltraChange,
                                 onAttachImage = onAttachImage,
                                 onAttachFiles = onAttachFiles,
                                 onAttachFolder = onAttachFolder,
@@ -1861,11 +1849,10 @@ internal fun AgentChatInputBar(
                     }
                 }
             }
-            // 编排边框流光独立覆盖层：画在容器裁剪之外，光晕可超出边框；
+            // Ultra 边框流光独立覆盖层：画在容器裁剪之外，光晕可超出边框；
             // 自带图层隔离重绘，相位更新不逼毛玻璃重合成。
-            OrchestratorBorderFlowOverlay(
-                progress = { orchestratorBorderProgressState.value },
-                mode = orchestratorMode,
+            UltraBorderFlowOverlay(
+                progress = { ultraBorderProgressState.value },
                 cornerRadiusDp = when {
                     useLiquidGlassInput -> 26f
                     flatPalette != null -> flatCornerRadius.value

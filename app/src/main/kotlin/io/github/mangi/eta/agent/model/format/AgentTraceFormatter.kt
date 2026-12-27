@@ -6,8 +6,6 @@ import io.github.mangi.eta.agent.imagegen.GeneratedImageActivityPayload
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.inspect.AppInspectToolCatalog
 import io.github.mangi.eta.agent.mcp.McpCatalogTools
-import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
-import io.github.mangi.eta.agent.orchestrator.OrchestratorPlanSpec
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
@@ -129,8 +127,8 @@ internal class AgentTraceFormatter {
             AgentWidgetToolCatalog.TOOL_NAME -> AppStrings.get(R.string.trace_arg_generate_widget, "生成交互卡片")
             AgentTaskListToolCatalog.TOOL_NAME -> summarizeTaskListArguments(toolCall.argumentsJson)
             AgentUserQuestionToolCatalog.TOOL_NAME -> summarizeUserQuestionArguments(toolCall.argumentsJson)
-            AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME -> summarizeOrchestratorHandoffArguments(toolCall.argumentsJson)
-            AgentOrchestratorToolCatalog.REPORT_TOOL_NAME -> AppStrings.get(R.string.tool_report_to_planner, "交回规划层")
+            "handoff_to_executor" -> summarizeHistoricalHandoffArguments(toolCall.argumentsJson)
+            "report_to_planner" -> AppStrings.get(R.string.tool_report_to_planner, "交回规划层")
             AgentSubagentToolCatalog.TOOL_NAME -> summarizeSubagentArguments(toolCall.argumentsJson)
             AgentSubagentToolCatalog.PROFILE_TOOL_NAME -> summarizeSubagentProfileArguments(toolCall.argumentsJson)
             AgentConversationToolCatalog.READ_HISTORY ->
@@ -192,12 +190,25 @@ internal class AgentTraceFormatter {
     fun displayCommand(toolCall: AgentModelClient.ToolCall): String? =
         if (toolCall.name == AgentSubagentToolCatalog.TOOL_NAME) {
             SubagentActivitySnapshot.initialFromArguments(toolCall.argumentsJson)?.encodeForWire()
-        } else if (toolCall.name == AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME) {
-            val spec = OrchestratorPlanSpec.fromArgumentsJson(toolCall.argumentsJson)
+        } else if (toolCall.name == "handoff_to_executor") {
+            // 历史双阶段编排交接记录：只读 goal/plan/steps 还原展示，不再有执行层。
+            val handoffArgs = runCatching { JSONObject(toolCall.argumentsJson) }.getOrNull()
+            val handoffGoal = handoffArgs?.optString("goal")?.trim()?.take(120)
+                ?.takeIf { it.isNotEmpty() }
+            val handoffPlan = handoffArgs?.optString("plan")?.trim()
+                ?.takeIf { it.isNotEmpty() }
             SubagentActivitySnapshot(
                 subagentType = "executor",
-                description = spec?.goal ?: AppStrings.get(R.string.tool_handoff_to_executor, "编排执行"),
-                prompt = spec?.toInspectorPromptSummary().orEmpty(),
+                description = if (handoffGoal != null && handoffPlan != null) {
+                    handoffGoal
+                } else {
+                    AppStrings.get(R.string.tool_handoff_to_executor, "编排执行")
+                },
+                prompt = if (handoffGoal != null && handoffPlan != null && handoffArgs != null) {
+                    historicalHandoffPromptSummary(handoffArgs, handoffGoal, handoffPlan)
+                } else {
+                    ""
+                },
                 status = SubagentActivitySnapshot.STATUS_RUNNING,
                 currentAction = "正在交接执行…",
             ).encodeForWire()
@@ -498,9 +509,9 @@ internal class AgentTraceFormatter {
                     AppStrings.get(R.string.trace_res_image_gen_done, "图片生成完成")
                 }
             }
-            AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME -> json?.let(::summarizeOrchestratorHandoffResult) ?: done
+            "handoff_to_executor" -> json?.let(::summarizeHistoricalHandoffResult) ?: done
             AgentWidgetToolCatalog.TOOL_NAME -> AppStrings.get(R.string.trace_res_widget_generated, "交互卡片生成完成")
-            AgentOrchestratorToolCatalog.REPORT_TOOL_NAME -> AppStrings.get(R.string.trace_res_report_sent, "已交回规划层")
+            "report_to_planner" -> AppStrings.get(R.string.trace_res_report_sent, "已交回规划层")
             AgentSubagentToolCatalog.TOOL_NAME -> json?.let(::summarizeSubagentResult) ?: done
             AgentTaskListToolCatalog.TOOL_NAME -> json?.let(::summarizeTaskListResult) ?: done
             AgentUserQuestionToolCatalog.TOOL_NAME -> json?.let(::summarizeUserQuestionResult) ?: done
@@ -672,13 +683,53 @@ internal class AgentTraceFormatter {
         }
     }
 
-    private fun summarizeOrchestratorHandoffArguments(argumentsJson: String): String {
+    private fun summarizeHistoricalHandoffArguments(argumentsJson: String): String {
         val base = AppStrings.get(R.string.tool_handoff_to_executor, "编排执行")
-        val spec = OrchestratorPlanSpec.fromArgumentsJson(argumentsJson) ?: return base
-        return "$base · ${sanitizeSummaryValue(spec.goal, MAX_QUERY_SUMMARY_CHARS)}"
+        val args = runCatching { JSONObject(argumentsJson) }.getOrNull() ?: return base
+        if (args.optString("plan").isBlank()) return base
+        val goal = args.optString("goal").trim().take(120)
+            .takeIf { it.isNotEmpty() } ?: return base
+        return "$base · ${sanitizeSummaryValue(goal, MAX_QUERY_SUMMARY_CHARS)}"
     }
 
-    private fun summarizeOrchestratorHandoffResult(json: JSONObject): String {
+    /** 还原历史交接参数的检查器摘要（目标/步骤/方案/验收/回交条件）。 */
+    private fun historicalHandoffPromptSummary(
+        args: JSONObject,
+        goal: String,
+        plan: String,
+    ): String = buildString {
+        fun cleanList(key: String, limit: Int): List<String> {
+            val array = args.optJSONArray(key) ?: return emptyList()
+            return (0 until array.length())
+                .mapNotNull { array.optString(it)?.trim()?.takeIf(String::isNotEmpty) }
+                .take(limit)
+        }
+        val verification = args.optString("verification").trim().takeIf { it.isNotEmpty() }
+        val steps = cleanList("steps", 12).ifEmpty {
+            listOf(goal, verification?.let { "验收：$it" } ?: "核对执行结果并汇报")
+        }
+        appendLine("目标：$goal")
+        appendLine()
+        appendLine("步骤：")
+        steps.forEachIndexed { index, step ->
+            appendLine("${index + 1}. $step")
+        }
+        appendLine()
+        appendLine("方案：")
+        appendLine(plan)
+        verification?.let {
+            appendLine()
+            appendLine("验收：$it")
+        }
+        val replanConditions = cleanList("replan_conditions", 8)
+        if (replanConditions.isNotEmpty()) {
+            appendLine()
+            appendLine("回交条件：")
+            replanConditions.forEach { appendLine("- $it") }
+        }
+    }.trim()
+
+    private fun summarizeHistoricalHandoffResult(json: JSONObject): String {
         val status = json.optString("status").trim().lowercase()
         val toolCalls = json.optInt("tool_calls", 0)
         return when (status) {

@@ -16,7 +16,6 @@ import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.model.AgentToolProfile
-import io.github.mangi.eta.agent.orchestrator.OrchestratorMode
 import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
@@ -39,8 +38,7 @@ internal fun AgentHomeScreen(
     conversationKey: String?,
     onAction: (AgentHomeAction) -> Unit,
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
-    orchestratorEnabled: Boolean = false,
-    orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
+    ultraEnabled: Boolean = false,
     isLoadingConversation: Boolean = false,
     conversationLoadFailed: Boolean = false,
     historyLoadState: ConversationHistoryLoadState = ConversationHistoryLoadState.Idle,
@@ -110,9 +108,8 @@ internal fun AgentHomeScreen(
                     onReasoningEffortChange = { onAction(AgentHomeAction.ReasoningEffortChanged(it)) },
                     toolProfile = toolProfile,
                     onToolProfileSelected = { onAction(AgentHomeAction.ToolProfileSelected(it.wireValue)) },
-                    orchestratorEnabled = orchestratorEnabled,
-                    orchestratorMode = orchestratorMode,
-                    onOrchestratorModeChange = { onAction(AgentHomeAction.OrchestratorModeChanged(it)) },
+                    ultraEnabled = ultraEnabled,
+                    onUltraChange = { onAction(AgentHomeAction.UltraChanged(it)) },
                     onCompactContext = { onAction(AgentHomeAction.CompactContext) },
                     canCompactContext = state.canCompactContext,
                     onModelSelected = { onAction(AgentHomeAction.ModelSelected(it)) },

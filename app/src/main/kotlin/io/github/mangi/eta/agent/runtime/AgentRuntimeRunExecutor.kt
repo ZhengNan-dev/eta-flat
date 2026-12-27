@@ -19,9 +19,7 @@ import io.github.mangi.eta.agent.model.AgentMessage
 import io.github.mangi.eta.agent.model.AgentMindVaultTarget
 import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
-import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
-import io.github.mangi.eta.agent.orchestrator.OrchestratorExecutorRunner
-import io.github.mangi.eta.agent.orchestrator.OrchestratorPlannerPolicy
+import io.github.mangi.eta.agent.model.provider.NativeUltraEffort
 import io.github.mangi.eta.agent.model.catalog.AgentMindToolCatalog
 import io.github.mangi.eta.agent.tool.chat.ConversationHistoryTool
 import io.github.mangi.eta.data.db.EtaDatabase
@@ -44,7 +42,6 @@ import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolCatalog
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolExecutor
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentExecutor
-import io.github.mangi.eta.agent.subagent.SubagentSessionStore
 import io.github.mangi.eta.agent.mcp.McpRunSnapshot
 import io.github.mangi.eta.agent.mcp.McpToolExecutor
 import io.github.mangi.eta.agent.mcp.RoutingToolExecutor
@@ -413,7 +410,8 @@ internal class AgentRuntimeRunExecutor(
                 }
             } else null
             val subagentAllowed = {
-                !isMindPulseRun && request.config.subagentTools && currentPermissions().subagentTools
+                !isMindPulseRun && request.config.subagentTools &&
+                    (currentPermissions().subagentTools || request.config.ultraMode)
             }
             val subagentExecutor = SubagentExecutor(
                 conversationKey = browserKey,
@@ -462,7 +460,7 @@ internal class AgentRuntimeRunExecutor(
                 runController = runController,
             )
             val activeProfile = AgentToolProfile.fromWireValue(request.config.toolProfile)
-            val orchestratorActive = request.config.orchestratorEnabled &&
+            val ultraActive = request.config.ultraMode &&
                 request.operation == AgentRuntimeWire.OP_CHAT &&
                 roleplayContext == null &&
                 scheduledRunContext == null &&
@@ -497,27 +495,7 @@ internal class AgentRuntimeRunExecutor(
                 includeScheduledSelfRunTools = !isMindPulseRun && scheduledRunContext != null,
                 includeImageGenTool = imageGenEnabled,
                 includeWidgetTool = widgetGenerationEnabled,
-            ).also { tools ->
-                if (orchestratorActive) {
-                    tools.put(AgentOrchestratorToolCatalog.handoffSchema())
-                }
-            }
-            val executorRunTools = if (orchestratorActive) {
-                buildRunTools(
-                    mcpTools = combinedMcpAndPluginTools,
-                    subagentAllowed = false,
-                    includeHistoryTool = historyTool != null,
-                    includeCharacterMemoryTools = false,
-                    includeScheduledManageTool = supportsHistoryTool(request.operation),
-                    includeScheduledSelfRunTools = false,
-                    includeImageGenTool = imageGenEnabled,
-                    includeWidgetTool = widgetGenerationEnabled,
-                ).also { tools ->
-                    tools.put(AgentOrchestratorToolCatalog.reportSchema())
-                }
-            } else {
-                null
-            }
+            )
             val scheduledToolFilter: ((JSONArray) -> JSONArray)? =
                 when {
                     pulseGate != null -> pulseGate::filterTools
@@ -534,13 +512,6 @@ internal class AgentRuntimeRunExecutor(
                     }
                     else -> null
                 }
-            val effectiveToolFilter: ((JSONArray) -> JSONArray)? = when {
-                orchestratorActive && scheduledToolFilter != null -> { source ->
-                    OrchestratorPlannerPolicy.filterPlannerTools(scheduledToolFilter(source))
-                }
-                orchestratorActive -> OrchestratorPlannerPolicy::filterPlannerTools
-                else -> scheduledToolFilter
-            }
             val baseRunToolExecutor = AgentModelClient.ToolExecutor { call ->
                 if (call.name == AgentWidgetToolCatalog.TOOL_NAME) {
                     if (!widgetGenerationEnabled || !Prefs.isToolEnabled(call.name)) {
@@ -627,68 +598,13 @@ internal class AgentRuntimeRunExecutor(
             } else {
                 baseRunToolExecutor
             }
-            val orchestratorRunner = if (orchestratorActive) {
-                OrchestratorExecutorRunner(
-                    conversationKey = browserKey,
-                    parentController = runController,
-                    executorConfigProvider = {
-                        val rawExecutorConfig = runBlocking {
-                            RuntimeConfigRepository.executorRuntimeConfig(request.config)
-                        }
-                        AgentRuntimePolicy.constrain(rawExecutorConfig, currentPermissions())
-                    },
-                    capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
-                    baseToolExecutor = runToolExecutor,
-                    skillContext = skillContext,
-                    memoryContext = memoryContext,
-                    executorAdditionalTools = executorRunTools ?: JSONArray(),
-                    executionContext = executor.terminalExecutionContext,
-                    baseExtraSystemContext = baseExtraSystemContext,
-                    deviceProfile = AgentDeviceProfile.current(),
-                    onParentEvent = { orchestratorEvent ->
-                        timing.accept(orchestratorEvent)
-                        acceptEvent(
-                            session,
-                            orchestratorEvent,
-                            archivedEvents,
-                            entrySurfaceGuard,
-                            checkpointRecorder,
-                        )
-                    },
-                )
-            } else {
-                null
-            }
-            val effectiveToolExecutor = if (orchestratorRunner != null) {
-                AgentModelClient.ToolExecutor { call ->
-                    if (call.name == AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME) {
-                        orchestratorRunner.execute(call.round, call)
-                    } else {
-                        when (
-                            val decision = OrchestratorPlannerPolicy.validatePlannerToolCall(call) { resumeId ->
-                                SubagentSessionStore.get(browserKey, resumeId)?.profile?.name == "explore"
-                            }
-                        ) {
-                            is OrchestratorPlannerPolicy.PlannerToolDecision.Allow ->
-                                runToolExecutor.execute(decision.effectiveCall)
-                            is OrchestratorPlannerPolicy.PlannerToolDecision.Reject ->
-                                AgentModelClient.ToolResult(
-                                    JSONObject()
-                                        .put("ok", false)
-                                        .put("code", decision.code)
-                                        .put("message", decision.message)
-                                        .toString(),
-                                )
-                        }
-                    }
-                }
-            } else {
-                runToolExecutor
-            }
             val effectiveExtraSystemContext = listOfNotNull(
                 baseExtraSystemContext.takeIf { it.isNotBlank() },
-                if (orchestratorActive) {
-                    OrchestratorPlannerPolicy.buildPlannerSystemGuidance()
+                // 原生 reasoning ultra 已生效时不再拼委派指引，避免重复占 token。
+                if (ultraActive && subagentAllowed() &&
+                    !NativeUltraEffort.active(request.config)
+                ) {
+                    AgentUltraGuidance.TEXT
                 } else {
                     null
                 },
@@ -729,10 +645,10 @@ internal class AgentRuntimeRunExecutor(
                 assistantScreenContext = request.assistantScreenContext,
                 extraSystemContext = effectiveExtraSystemContext,
                 deviceProfile = AgentDeviceProfile.current(),
-                toolFilter = effectiveToolFilter,
+                toolFilter = scheduledToolFilter,
                 maxRounds = if (isMindPulseRun) MindDeepResearchRunner.MAX_RESEARCH_ROUNDS else null,
                 repeatToolBreakerEnabled = isMindPulseRun,
-                toolExecutor = effectiveToolExecutor,
+                toolExecutor = runToolExecutor,
                 images = request.images,
                 history = request.history,
                 runController = runController,

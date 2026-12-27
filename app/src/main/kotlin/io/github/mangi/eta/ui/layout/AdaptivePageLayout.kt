@@ -30,6 +30,7 @@ import kotlin.math.roundToInt
 
 private val WideScreenMinWidth = 600.dp
 internal val MaxPageContentWidth = 800.dp
+internal val MaxChatContentWidth = MaxPageContentWidth
 private const val FLOATING_BOTTOM_CORNER_LIFT_RATIO = 0.42f
 private val FloatingBottomMinTotalPadding = 12.dp
 private val FloatingBottomMaxCornerTotalPadding = 26.dp
