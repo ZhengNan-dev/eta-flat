@@ -29,11 +29,13 @@
     <string name="imagegen_resolution_1k">1K Standard</string>
     <string name="imagegen_resolution_2k">2K HD</string>
     <string name="imagegen_resolution_4k">4K Ultra HD</string>
+    <string name="imagegen_resolution_8k">8K Ultra</string>
 
     <!-- Model presets -->
     <string name="imagegen_preset_custom_model">Custom model ID</string>
     <string name="imagegen_preset_label_kolors">Kolors</string>
-    <string name="imagegen_preset_note_gemini_nano_banana_2_1">Recommended · 1K/2K/4K &amp; multi-image consistency</string>
+    <string name="imagegen_preset_note_gemini_nano_banana_3">Latest flagship · 1K–8K &amp; multi-image editing</string>
+    <string name="imagegen_preset_note_gemini_nano_banana_2_1">1K/2K/4K &amp; multi-image consistency</string>
     <string name="imagegen_preset_note_gemini_3_1_flash_lite">Ultra-fast &amp; low-cost · 1K only</string>
     <string name="imagegen_preset_note_gemini_3_1_flash">1K–4K &amp; multiple reference images</string>
     <string name="imagegen_preset_note_gemini_3_pro">Pro typography &amp; complex instruction reasoning</string>
@@ -142,9 +144,10 @@
     <string name="imagegen_gallery_empty_title">No generated images yet</string>
     <string name="imagegen_gallery_empty_summary">Enable AI image generation and ask Eta to draw in chat to automatically save images here.</string>
     <plurals name="imagegen_gallery_header_summary">
-        <item quantity="one">%1$d image · %2$s used (tap to view, save, or share)</item>
-        <item quantity="other">%1$d images · %2$s used (tap to view, save, or share)</item>
+        <item quantity="one">%1$d image · %2$s</item>
+        <item quantity="other">%1$d images · %2$s</item>
     </plurals>
+    <string name="imagegen_disabled_footer">When enabled, Eta can generate and edit images right in chat.</string>
     <string name="imagegen_generated_image_desc">AI-generated image</string>
     <string name="imagegen_gallery_delete_image_desc">Delete image</string>
     <string name="imagegen_gallery_no_prompt">No prompt recorded</string>

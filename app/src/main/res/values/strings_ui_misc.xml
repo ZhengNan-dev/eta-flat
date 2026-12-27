@@ -168,10 +168,8 @@
     <item quantity="one">Synced %d remote model</item>
     <item quantity="other">Synced %d remote models</item>
   </plurals>
-  <string name="provider_i18n_vertex_gemini4_only">Vertex AI chat only supports Gemini 4 series models.</string>
   <string name="provider_i18n_gemini_thinking_levels">Configure reasoning levels</string>
   <string name="provider_i18n_gemini_thinking_summary">When off, only Default is used without sending a level parameter; does not disable the model’s own thinking.</string>
-  <string name="provider_i18n_vertex_effort_help">Levels are provided per Gemini 4 model; Default is always available.</string>
   <string name="provider_i18n_gemini_effort_help">Pick levels manually; support is verified by the server. Default is always available.</string>
   <string name="provider_i18n_vertex_test_ok">Connected (verified model: %1$s)</string>
   <string name="provider_i18n_vertex_config_invalid">Invalid Vertex AI connection configuration.</string>
@@ -239,6 +237,14 @@
   <string name="subagent_i18n_explore_summary">Read-only exploration and multi-source search</string>
   <string name="subagent_i18n_coder_summary">Engineering tasks, file editing, and terminal execution</string>
   <string name="subagent_i18n_plan_summary">Read-only architecture analysis and step-by-step planning</string>
+  <string name="subagent_i18n_reviewer_summary">Read-only code review and change-risk audit</string>
+  <string name="subagent_i18n_tester_summary">Test writing, execution, and result verification</string>
+  <string name="subagent_i18n_researcher_summary">Read-only web research and multi-source verification</string>
+  <string name="subagent_i18n_writer_summary">Documentation and copy writing and polishing</string>
+  <string name="subagent_i18n_debugger_summary">Bug localization, reproduction, and minimal fixes</string>
+  <string name="subagent_i18n_ui_designer_summary">Interface design and UI implementation</string>
+  <string name="subagent_i18n_perf_summary">Performance analysis, optimization, and before/after measurement</string>
+  <string name="subagent_i18n_security_summary">Read-only security review and risk audit</string>
   <string name="subagent_i18n_ephemeral_summary">Temporary specialized Subagent</string>
   <string name="subagent_i18n_reasoning_auto">Auto</string>
   <string name="subagent_i18n_action_thinking">Thinking…</string>

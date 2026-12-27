@@ -162,10 +162,8 @@
   <plurals name="provider_i18n_synced_remote_models">
     <item quantity="other">已同步 %d 個遠端模型</item>
   </plurals>
-  <string name="provider_i18n_vertex_gemini4_only">Vertex AI 對話僅支援 Gemini 4 系列模型。</string>
   <string name="provider_i18n_gemini_thinking_levels">設定思考檔位</string>
   <string name="provider_i18n_gemini_thinking_summary">關閉時僅使用 Default，不傳送檔位參數；不會關閉模型自身的思考。</string>
-  <string name="provider_i18n_vertex_effort_help">檔位依 Gemini 4 模型提供，Default 始終可用。</string>
   <string name="provider_i18n_gemini_effort_help">可手動選擇檔位，是否支援由伺服器驗證。Default 始終可用。</string>
   <string name="provider_i18n_vertex_test_ok">連線成功（已驗證模型：%1$s）</string>
   <string name="provider_i18n_vertex_config_invalid">Vertex AI 連線設定無效。</string>
@@ -228,6 +226,14 @@
   <string name="subagent_i18n_explore_summary">唯讀探索與多源資訊檢索</string>
   <string name="subagent_i18n_coder_summary">工程執行、檔案編輯與終端機任務</string>
   <string name="subagent_i18n_plan_summary">唯讀架構分析與分步方案設計</string>
+  <string name="subagent_i18n_reviewer_summary">唯讀程式碼審查與改動風險核查</string>
+  <string name="subagent_i18n_tester_summary">測試撰寫、執行與結果核查</string>
+  <string name="subagent_i18n_researcher_summary">唯讀聯網調研與多源核實</string>
+  <string name="subagent_i18n_writer_summary">文件與文案撰寫、潤色</string>
+  <string name="subagent_i18n_debugger_summary">故障定位、復現與最小修復</string>
+  <string name="subagent_i18n_ui_designer_summary">介面設計與 UI 程式碼實作</string>
+  <string name="subagent_i18n_perf_summary">效能分析、最佳化與前後對比</string>
+  <string name="subagent_i18n_security_summary">唯讀安全審查與風險核查</string>
   <string name="subagent_i18n_ephemeral_summary">臨時專職 Subagent</string>
   <string name="subagent_i18n_reasoning_auto">自動</string>
   <string name="subagent_i18n_action_thinking">正在思考…</string>
