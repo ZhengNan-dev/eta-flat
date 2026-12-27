@@ -3,6 +3,7 @@ package io.github.mangi.eta.data.repository
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.data.model.ApiProtocol
 import io.github.mangi.eta.data.model.AssistantOverlaySettings
+import io.github.mangi.eta.data.model.CardGenerationSettings
 import io.github.mangi.eta.data.model.ConversationTitleSettings
 import io.github.mangi.eta.data.model.CustomHeader
 import io.github.mangi.eta.data.model.Model
@@ -212,7 +213,7 @@ class RuntimeConfigRepositoryTest {
                 canDisable = true,
             ),
         )
-        val disabled = RuntimeConfigRepository.applyCardGenerationSettings(base)
+        val disabled = RuntimeConfigRepository.applyCardGenerationSettings(base, CardGenerationSettings())
         assertEquals(ReasoningEffort.OFF, disabled.reasoningEffort)
         assertFalse(disabled.thinkingEnabled)
         assertFalse(disabled.hostedWebSearchEnabled)
@@ -235,7 +236,7 @@ class RuntimeConfigRepositoryTest {
                 mandatory = true,
             ),
         )
-        val mandatoryLowest = RuntimeConfigRepository.applyCardGenerationSettings(mandatory)
+        val mandatoryLowest = RuntimeConfigRepository.applyCardGenerationSettings(mandatory, CardGenerationSettings())
         assertEquals(ReasoningEffort.MEDIUM, mandatoryLowest.reasoningEffort)
         assertTrue(mandatoryLowest.thinkingEnabled)
 
@@ -244,9 +245,29 @@ class RuntimeConfigRepositoryTest {
             reasoningEffort = ReasoningEffort.OFF,
             reasoningCapabilities = null,
         )
-        val plain = RuntimeConfigRepository.applyCardGenerationSettings(nonReasoning)
+        val plain = RuntimeConfigRepository.applyCardGenerationSettings(nonReasoning, CardGenerationSettings())
         assertEquals(ReasoningEffort.OFF, plain.reasoningEffort)
         assertFalse(plain.thinkingEnabled)
+
+        // 显式选档时按所选档位生成；超出模型支持范围时归一化到不高于所选的最高可用档。
+        val explicitHigh = RuntimeConfigRepository.applyCardGenerationSettings(
+            base,
+            CardGenerationSettings(reasoningEffort = ReasoningEffort.HIGH.wireValue),
+        )
+        assertEquals(ReasoningEffort.HIGH, explicitHigh.reasoningEffort)
+        assertTrue(explicitHigh.thinkingEnabled)
+
+        val explicitOffOnMandatory = RuntimeConfigRepository.applyCardGenerationSettings(
+            mandatory,
+            CardGenerationSettings(reasoningEffort = ReasoningEffort.OFF.wireValue),
+        )
+        assertEquals(ReasoningEffort.DEFAULT, explicitOffOnMandatory.reasoningEffort)
+
+        val explicitBeyondSupported = RuntimeConfigRepository.applyCardGenerationSettings(
+            base,
+            CardGenerationSettings(reasoningEffort = ReasoningEffort.MAX.wireValue),
+        )
+        assertEquals(ReasoningEffort.HIGH, explicitBeyondSupported.reasoningEffort)
     }
 
     @Test

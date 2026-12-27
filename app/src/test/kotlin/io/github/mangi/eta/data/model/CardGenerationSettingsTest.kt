@@ -18,11 +18,17 @@ class CardGenerationSettingsTest {
     fun defaultsToDisabledAndRoundTripsSelectedModelId() {
         val default = CardGenerationSettings()
         assertNull(default.modelId)
+        assertNull(default.reasoningEffort)
+        assertNull(default.resolvedReasoningEffort)
 
         val decodedDefault = json.decodeFromString<CardGenerationSettings>("{}")
         assertEquals(default, decodedDefault)
 
-        val selected = CardGenerationSettings(modelId = "local-model-id-123")
+        val selected = CardGenerationSettings(
+            modelId = "local-model-id-123",
+            reasoningEffort = ReasoningEffort.HIGH.wireValue,
+        )
+        assertEquals(ReasoningEffort.HIGH, selected.resolvedReasoningEffort)
         val encoded = json.encodeToString(selected)
         assertEquals(selected, json.decodeFromString<CardGenerationSettings>(encoded))
 

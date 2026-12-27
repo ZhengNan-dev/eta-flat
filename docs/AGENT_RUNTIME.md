@@ -133,17 +133,17 @@ Chat Completions、Responses、Anthropic Messages 与 Gemini Interactions 在 Pr
 
 服务端网页搜索为独立开关，默认关闭。OpenAI-compatible Responses 开启后请求增加 `web_search` 托管工具；搜索开始和结束作为独立运行事件投影到 UI，不进入 Eta 本地工具执行器。实际启用托管搜索时，模型目录不再公开本地 `web_search` 函数；`fetch_url` 与 `browser_use` 仍按本地 `browserTools` 开关提供。托管搜索不受本地 `browserTools` 开关控制。Anthropic 和 Chat Completions 不启用该开关，也不会收到 Responses 工具字段。最终回答中的 `url_citation` 会去重并转换为可点击 Markdown 引用；偏移无效时降级为回答末尾的来源列表。当前不接入 file search、code interpreter、Provider 托管 MCP 或其他托管工具。
 
-Gemini 提供 Google AI Studio（默认）与 Google Cloud Vertex AI 两种接入平台，均使用 `x-goog-api-key`。AI Studio 走原生 Interactions API，固定 `stream:true`、`store:false`，由 Eta 提供完整输入。各 `step.start/delta/stop` 按 index 累积，只有 `interaction.completed` 明确进入 `requires_action` 后，完整的函数调用才交给本地执行器。
+Gemini 提供 Google AI Studio 原生 `Interactions`（默认）、标准 `/v1beta` `GenerateContent`（同时适用于 AI Studio 与 `@ai-sdk/google` 兼容网关）以及 `Google Cloud Vertex AI` 三种协议，均使用 `x-goog-api-key`。AI Studio `Interactions` 固定 `stream:true`、`store:false`，由 Eta 提供完整输入；各 `step.start/delta/stop` 按 index 累积，只有 `interaction.completed` 明确进入 `requires_action` 后，完整的函数调用才交给本地执行器。标准 `GenerateContent` 请求 `models/{model}:streamGenerateContent?alt=sse`，仅旧代 Gemini 1.x/2.x（如 Gemini 2.5）或显式预算模型使用 `thinkingBudget`，其余新模型与未来新命名模型默认使用离散 `thinkingLevel`（无思考模型不附带 `thinkingConfig`），并在同轮工具循环内原样保留 `thoughtSignature` 与无签名调用回放。
 
-Vertex AI 对话使用标准项目端点的 `streamGenerateContent?alt=sse`，支持 Gemini 4 系列。官方地址使用 Project ID 或项目编号，`global`、`us`、`eu` 和单区域使用对应的官方主机。自定义 HTTPS 代理保持配置的域名。聊天和 `:countTokens` 连接测试都直接请求配置的路由，拒绝 HTTP 重定向。连接测试使用当前启用的选中模型或新建连接对应地域的预设。Google Search 托管工具开关仅用于 AI Studio，Vertex AI 对话使用 Eta 的本地网页搜索，与本地函数共用工具目录。
+Vertex AI 对话使用标准项目端点的 `streamGenerateContent?alt=sse`，客户端仅校验模型 ID 路径格式而不按代际白名单拦截新模型。官方地址使用 Project ID 或项目编号，`global`、`us`、`eu` 和单区域使用对应的官方主机。自定义 HTTPS 代理保持配置的域名。聊天和 `:countTokens` 连接测试都直接请求配置的路由，拒绝 HTTP 重定向。连接测试使用当前启用的选中模型或新建连接对应地域的预设。Google Search 托管工具开关仅用于 AI Studio，Vertex AI 对话使用 Eta 的本地网页搜索，与本地函数共用工具目录。
 
-Vertex AI 仅在收到完整 `STOP` 终态后提交回答或执行完整工具批次。`MAX_TOKENS` 和 `CONTINUATION` 会报告回复未完成，已流出的正文仍可在运行界面看到。工具结果沿用原始函数 ID，截图按函数调用放入 `functionResponse.parts`，仅用于接收该批结果的模型请求。Eta 为每个调用保留独立的本地标识，截图数据不进入持久会话。Vertex AI 显式思考档位按 Gemini 4 模型能力校验。
+Vertex AI 仅在收到完整 `STOP` 终态后提交回答或执行完整工具批次。`MAX_TOKENS` 和 `CONTINUATION` 会报告回复未完成，已流出的正文仍可在运行界面看到。工具结果沿用原始函数 ID，截图按函数调用放入 `functionResponse.parts`，仅用于接收该批结果的模型请求。Eta 为每个调用保留独立的本地标识，截图数据不进入持久会话。Vertex AI 显式思考档位按协议支持的档位集合校验（`Minimal`~`XHigh`），已知模型提供默认档位，未知新模型默认使用 `Default` 并支持手动勾选档位由服务端校验。
 
 两种接入的累计 usage 按字段覆盖先前值，并在终态统一发布。上下文用量显示服务端 `total_tokens` 或 `totalTokenCount`，自动压缩使用输入 token，缓存 token 已包含在输入中。自定义请求头和正文不能覆盖认证、输入、工具目录、流式字段或会话保存策略。HTTP 400 可展示受控的错误类型和参数字段位置。
 
 Gemini 工具参数在 Provider 边界做组合分支兼容投影：`oneOf`、`anyOf`、`allOf` 分支中的 `required` 引用外层已声明属性时，为缺少局部定义的分支补齐该属性声明，保留原有必填、组合和附加属性约束。转换不修改公共工具目录，不跨嵌套对象或数组传递属性；引用与资源标识保留原位置，限制附加属性的分支不会从外层继承声明，避免改变 Schema 语义。
 
-Gemini 的完整原生 steps、思考和搜索签名只在当前 run 内回放，不进入稳定会话或运行归档。签名工具链尚未完成时保持请求前缀并延后自动压缩，强制压缩明确失败。跨 run、跨 Provider 或压缩后，旧消息与工具记录作为明确标注的文本历史投影，不把缺少签名的旧工具交换重新构造成原生调用。AI Studio 的工具截图沿用完整工具批次后的单轮观察消息。思考配置按用户覆盖、远端元数据、本地已知默认值的顺序解析。AI Studio 的未知模型默认只使用 Default；模型编辑页允许手动勾选 Interactions 协议的 Minimal、Low、Medium、High、XHigh，服务端校验具体模型是否支持，请求失败会明确报告而不自动降级。关闭“配置思考档位”只恢复 Default，不发送关闭模型思考的参数；恢复自动会移除用户覆盖。工具混用能力仍独立确认，不由手动思考配置推断。原生模型目录支持分页并限制累计大小，已有兼容连接不会自动改为 Gemini。Gemini 4 Neon（`gemini-4-neon`）与 Gemini 4 Hydrogen（`gemini-4-hydrogen`）支持 Default、Low、Medium、High、XHigh，服务端默认 High，不能关闭思考；Gemini 4 Carbon（`gemini-4-carbon`）支持 Default、Low、Medium、High，服务端默认 Medium，不能关闭思考；上述模型均已加入内置预设，旧安装仅补入新增项，已有同 ID 模型不会被替换。请求通过 `generation_config.thinking_level` 指定档位，并使用 `thinking_summaries: "auto"` 请求摘要；`thought.summary` 与流式 `thought_summary` 用于展示，签名不作为文字展示，服务端也可能只返回签名而没有摘要。参数合同见 [Google 思考文档](https://ai.google.dev/gemini-api/docs/thinking)。
+Gemini 的完整原生 steps、思考和搜索签名只在当前 run 内回放，不进入稳定会话或运行归档。签名工具链尚未完成时保持请求前缀并延后自动压缩，强制压缩明确失败。跨 run、跨 Provider 或压缩后，旧消息与工具记录作为明确标注的文本历史投影，不把缺少签名的旧工具交换重新构造成原生调用。AI Studio 的工具截图沿用完整工具批次后的单轮观察消息。思考配置按用户覆盖、远端元数据、本地已知默认值的顺序解析。AI Studio 的未知模型默认只使用 Default；模型编辑页允许手动勾选 Interactions 协议的 Minimal、Low、Medium、High、XHigh，服务端校验具体模型是否支持，请求失败会明确报告而不自动降级。关闭“配置思考档位”只恢复 Default，不发送关闭模型思考的参数；恢复自动会移除用户覆盖。工具混用能力仍独立确认，不由手动思考配置推断。原生模型目录支持分页并限制累计大小，已有兼容连接不会自动改为 Gemini。Gemini Helium（`gemini-helium`）支持 Default、Minimal、Low、Medium、High、XHigh，服务端默认 High，不能关闭思考；Gemini 4 Neon（`gemini-4-neon`）与 Gemini 4 Hydrogen（`gemini-4-hydrogen`）支持 Default、Low、Medium、High、XHigh，服务端默认 High，不能关闭思考；Gemini 4 Carbon（`gemini-4-carbon`）支持 Default、Low、Medium、High，服务端默认 Medium，不能关闭思考；上述模型均已加入内置预设，旧安装仅补入新增项，已有同 ID 模型不会被替换。请求通过 `generation_config.thinking_level` 指定档位，并使用 `thinking_summaries: "auto"` 请求摘要；`thought.summary` 与流式 `thought_summary` 用于展示，签名不作为文字展示，服务端也可能只返回签名而没有摘要。参数合同见 [Google 思考文档](https://ai.google.dev/gemini-api/docs/thinking)。
 
 Gemini Google Search 在用户开启且模型已确认支持时生效。搜索与函数混用使用 `validated`，能力目前属于预览。搜索调用与结果的完整签名回放留在模型层；引用来源提取为结构化列表随回答展示在底部来源抽屉，不向正文插入角标。`store=false` 仅控制 Interactions 保存，不承诺关闭 Google Search 自身的数据处理与留存，详见 [官方说明](https://ai.google.dev/gemini-api/terms#grounding-with-google-search)。
 
@@ -172,6 +172,18 @@ MCP 地址由用户直接配置，HTTP、HTTPS、局域网与本机地址使用�
 `memory_write` 支持行区间替换、独立章节追加与清空；单次模型生成内容最多 3500 字符，设置页的用户手动编辑不受此单次工具限制。关闭记忆不会删除文件，后续 run 不再注入或暴露工具；已开始的 run 在每次执行记忆工具前也会重新检查开关。
 
 记忆内容只作为可编辑背景，不具有指令优先级。记忆工具原始参数与结果可供当前 Agent Loop 使用，但对应工具调用在持久 transcript 中整体脱敏；运行事件只保存操作类型、行数、字节数和错误码，不保存正文或查询词。
+
+### 主动智能与三卷记忆体系
+
+在静态 `MEMORY.md` 之上，Eta 以三卷纯文本 Markdown 与受控探索笔记目录组成透明的「主动智能与记忆」仓库（`MindVaultRepository`），用户可在界面随时审阅、编辑、恢复历史版本或单条删除：
+
+- **三卷职责与容量边界**：`MEMORY.md`（1 MiB，委托 `AgentMemoryRepository` 存储）只承载跨周期稳定的身份画像与长期偏好，继续维持 `# 核心记忆` 在会话首轮固定注入，避免日间频繁变动击穿 `ConversationMemoryPins` 前缀缓存；`filesDir/mind/FOCUS.md`（128 KiB）按 `## 正在跟进 / ## 近期动态 / ## 待办想法` 记录随时间演化的动态事项与待办线索；`filesDir/mind/RAPPORT.md`（64 KiB）按 `## 打扰时机 / ## 回复风格 / ## 偏好记录` 保存主动提醒与沟通偏好；后台探索产物独立存放在 `filesDir/mind/briefs/<slug>.md`（单篇 64 KiB、上限 64 篇，`slug` 严格限定 `[a-z0-9][a-z0-9_-]{0,63}` 并核验非符号链接与 `canonicalPath`，可一键导出至用户工作区 `briefs/`）。三卷写入均采用 `AtomicFile` + SHA-256 `revision` 乐观并发检查，并在 `filesDir/mind/.history/<volume>/` 保留最近 10 版环形快照供对比与一键恢复。
+- **四级信任染色与级联遗忘**：所有输入按来源标记 `T0_USER_DIRECT`（界面直接编辑）、`T1_USER_UTTERANCE`（用户对话或语音本人表达）、`T2_OS_STRUCTURED`（日历等系统结构化记录）与 `T3_UNTRUSTED_EXTERNAL`（通知、短信、外部网页与屏幕文本）。仓库在代码边界阻止 `T3` 写入 `MEMORY.md`，并限定仅 `T0/T1` 可修改 `RAPPORT.md`。主对话公开 `mind_read`、`mind_update`、`mind_write_brief`、`mind_forget` 四个工具（绑定角色卡的虚构会话仅允许只读，硬拦截后三项写操作）。用户执行单条删除、删除探索笔记或调用 `mind_forget` 时，统一触发 `cascadeForget`：同步移除卷宗匹配条目与自由段落、清理关联探索笔记、将相关未读主动提醒置为 `DISMISSED` 并撤回系统通知，同时在 `mind_suppression_tombstones` 写入 30 天 TTL 的无明文 SHA-256 抑制墓碑（自动剥离列表前缀与过期日期标签归一化计算），杜绝残留通知或历史记录重扫导致已删线索回流。
+- **四阶后台主动管线**：
+  1. *Stage 0 多源增量拾遗*：按 `mind_ingest_watermarks` 游标读取非角色扮演且已结束的主对话、`eta_voice` 归档，以及（开启结合本机通知与日程时）7 天通知库（剔除验证码、常驻进度、媒体与 `mindExcludedPackages` 并折叠同包突发）、近期日历变动和可用的 ColorOS 系统记忆只读增量，全部经过 30 天抑制墓碑过滤。后台自动整理在系统省电模式、电量低于 20% 且未充电或滚动 24 小时后台 Token 预算耗尽时直接让路；导入备份时自动将全部恢复会话的水位线快进锚定至库尾，避免重扫旧历史。
+  2. *Stage 1 无工具定向与新陈代谢*：发起单次 `allowsTools = false` 的轻量裁决请求（`T3` 数据经标签转义包裹于不可信数据块内）：对现实新信号已证明解决的未读提醒自动置为 `AUTO_RESOLVED` 并撤回系统通知；结构化更新 `FOCUS.md`；仅在锁屏空闲无活跃会话或手动触发、且经 Kotlin 代码级校验满足非 `T3` 来源、词汇落地或双源独立印证条件时演进 `MEMORY.md`；最后挑选 `0..2` 个确需多步核实的事项进入后台探索，无实质价值则推进水位线静默结束。
+  3. *Stage 2 & 3 受限沙箱探索、`ProactiveActionGate` 与分级触达*：探索通过 `eta_mind_pulse` 静默运行（关闭供应商托管搜索、跳过前台服务通知），由纯 Kotlin 确定性门禁 `ProactiveActionGate` 执行三环拦截与污点防外泄——*Ring 0（自主放行）* 仅开放时间上下文、网页搜索与正文读取、独立只读离屏浏览器 Profile `eta_proactive`（禁止输入、填表、按键、弹窗确认及污染态点击跳转，运行结束销毁并清空独立 Profile Cookie 与存储）、排除 `read_credentials`（短信验证码与 Wi-Fi 密码）的本机只读查询及探索笔记沙箱写入；*Ring 1（非阻塞提案挂起）* 将单次日历新增/更新、新建便签、设闹钟与 `open_uri` 编码为 `PendingActionProposal` 挂入提醒并返回 `QUEUED_FOR_USER_APPROVAL`，待用户点击确认后在主屏确定性执行；*Ring 2（硬屏蔽）* 彻底拒绝终端/守护进程、系统写控制、删除动作、手机 GUI 操控、Skill 安装与外部 MCP。一旦本轮接触本机私密源或批次含 `T3` 通知上下文（`tainted = true`），网页抓取与浏览器导航仅允许精确访问本轮 `web_search` 返回的候选 URL 或用户 `T1` 显式提供的 URL（拦截任意附加查询参数外带、非标准 IP 与重定向/DNS 内网解析，返回 `EXFILTRATION_BLOCKED_BY_GATE`），且搜索词限制在 80 字以内并剥离手机号、卡号、邮箱与高熵令牌。
+  4. *先开口归档与负反馈退阶*：探索完成后经本机最新状态复核，以 `AgentExternalArchivePayload(agentInitiated = true, userText = "")` 保存首轮真实探索轨迹与开场结论（无有效回复与轨迹的空跑不落盘），并按 `SILENT / QUIET_DESK / NOTIFICATION` 写入 `mind_proactive_dispatches`。`NOTIFICATION` 级采用 `VISIBILITY_PRIVATE` 锁屏脱敏、夜间静默降级与负反馈回收；同一主题方向连续 2 次被忽略或点击「不用盯这事了」时，自动将该方向退阶写入 `RAPPORT.md` 的 `## 偏好记录`。
 
 ## 本地工具能力合同
 
@@ -319,7 +331,7 @@ Debian 安装基础工具时会刷新 `eta-apt` 入口，旧环境初始化中�
 
 ## 后台执行生命周期
 
-开启设置中的“运行期间保持屏幕常亮”（默认开启）且有任意未暂停的 Agent run 正在执行时，`AgentRuntimeService` 持有 `PowerManager.SCREEN_BRIGHT_WAKE_LOCK`（普通权限 `WAKE_LOCK`），切至其他应用时仍然有效。主界面可见时按运行状态设置窗口的 `FLAG_KEEP_SCREEN_ON`，在 `onStop()` 中清除。GUI 浮层通过 `View.keepScreenOn` 同步运行状态。全部运行暂停、停止、完成、失败、关闭开关或 Runtime 服务销毁时立即释放；不修改系统亮度和息屏时间，不唤醒已主动锁屏的设备。用户主动锁屏不取消后台任务，但 GUI 操作通常仍需亮屏、解锁。
+开启设置中的“运行期间保持屏幕常亮”（默认开启）且有任意未暂停的前台交互或显式任务 Agent run 正在执行时，`AgentRuntimeService` 持有 `PowerManager.SCREEN_BRIGHT_WAKE_LOCK`（普通权限 `WAKE_LOCK`），切至其他应用时仍然有效；静默后台运行（`eta_mind_pulse` 心智脉冲与静默投递的定时任务）排除在常亮统计之外，不持有亮屏唤醒锁，在满足免前台服务条件时零通知栏、零胶囊静默执行，并在一次性隔离运行结束时主动回收所属离屏 WebView 会话。主界面可见时按运行状态设置窗口的 `FLAG_KEEP_SCREEN_ON`，在 `onStop()` 中清除。GUI 浮层通过 `View.keepScreenOn` 同步运行状态。全部运行暂停、停止、完成、失败、关闭开关或 Runtime 服务销毁时立即释放；不修改系统亮度和息屏时间，不唤醒已主动锁屏的设备。用户主动锁屏不取消后台任务，但 GUI 操作通常仍需亮屏、解锁。
 
 `AgentExecutionService` 使用 `specialUse` 前台类型，为当前 Agent 运行、普通终端和 PRoot 后台进程持有任务引用。用户退出页面只断开 UI；最后一个任务结束时服务释放，通知中的停止操作回收它实际持有的任务。普通后台任务保持宿主 tracer 与输出读取，不能像 Root daemon 那样脱离 App 生命周期。Root daemon 保持原有独立生命周期，普通任务清理不会批量停止 Root daemon。Root 用户的原有 Runtime 绑定链路在新增前台服务启动受限时仍可继续，不因新增服务阻断厂商助手入口。
 
@@ -419,6 +431,9 @@ App 恢复时以 `checkpoint + outbox + active session` 统一对账，不再用
 - `McpRunContextTest`
 - `AgentMemoryStoreTest`
 - `AgentMemoryContextBuilderTest`
+- `MindMarkdownStructuredCodecTest`
+- `MindVaultRepositoryTest`
+- `AgentExternalArchivePayloadTest`
 - `EtaDatabaseMigrationTest`
 
 最终验证仍运行项目统一命令：

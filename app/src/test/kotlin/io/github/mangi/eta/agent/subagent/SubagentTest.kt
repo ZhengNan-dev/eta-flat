@@ -81,6 +81,49 @@ class SubagentTest {
         assertTrue("write_file" in coderTools)
         assertTrue("edit_file" in coderTools)
         assertTrue("terminal" in coderTools)
+
+        // 新增八个内置预设：名称齐全、只读型不给写/终端、执行型给写/终端。
+        assertEquals(
+            listOf(
+                "explore", "coder", "plan", "reviewer", "tester", "researcher",
+                "writer", "debugger", "ui-designer", "perf", "security",
+            ),
+            SubagentProfile.BUILTIN_PROFILES.map { it.name },
+        )
+        listOf(
+            SubagentProfile.REVIEWER,
+            SubagentProfile.RESEARCHER,
+            SubagentProfile.SECURITY,
+        ).forEach { profile ->
+            val tools = profile.filterTools(fullCatalog).toolNames()
+            assertFalse("${profile.name} 不应有 write_file", "write_file" in tools)
+            assertFalse("${profile.name} 不应有 edit_file", "edit_file" in tools)
+            assertFalse("${profile.name} 不应有 terminal", "terminal" in tools)
+            assertTrue(profile.builtin)
+            assertTrue(profile.summaryRes != null)
+        }
+        listOf(
+            SubagentProfile.TESTER,
+            SubagentProfile.WRITER,
+            SubagentProfile.DEBUGGER,
+            SubagentProfile.UI_DESIGNER,
+            SubagentProfile.PERF,
+        ).forEach { profile ->
+            val tools = profile.filterTools(fullCatalog).toolNames()
+            assertTrue("${profile.name} 应有 write_file", "write_file" in tools)
+            assertTrue("${profile.name} 应有 edit_file", "edit_file" in tools)
+            assertTrue("${profile.name} 应有 terminal", "terminal" in tools)
+            assertTrue(profile.builtin)
+            assertTrue(profile.summaryRes != null)
+        }
+        // 新预设经 resolve 按名命中内置定义，而不是生成临时专职。
+        assertEquals(
+            SubagentProfile.TYPE_UI_DESIGNER,
+            SubagentProfile.resolve(name = "ui-designer", catalog = SubagentProfile.BUILTIN_PROFILES).name,
+        )
+        assertTrue(
+            SubagentProfile.resolve(name = "security", catalog = SubagentProfile.BUILTIN_PROFILES).builtin,
+        )
     }
 
     @Test
