@@ -401,13 +401,11 @@ internal fun AgentMemoryScreen(
                                 R.string.mind_menu_raw_markdown
                             },
                         ),
-                        icon = (
-                            if (state.isRawMarkdownMode) {
-                                MiuixIcons.Glass.ListView
-                            } else {
-                                MiuixIcons.Glass.Edit
-                            },
-                        ),
+                        icon = if (state.isRawMarkdownMode) {
+                            MiuixIcons.Glass.ListView
+                        } else {
+                            MiuixIcons.Glass.Edit
+                        },
                         onClick = {
                             showMoreMenu = false
                             state.callbacks.onToggleRawMarkdownMode()

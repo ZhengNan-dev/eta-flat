@@ -773,9 +773,7 @@ private fun BriefSheetHeaderActions(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Icon(
-                        imageVector = (
-                            if (exported) MiuixIcons.Glass.Ok else MiuixIcons.Glass.Download,
-                        ),
+                        imageVector = if (exported) MiuixIcons.Glass.Ok else MiuixIcons.Glass.Download,
                         contentDescription = null,
                         modifier = Modifier.size(13.dp),
                         tint = if (exported) colors.primary else colors.onSurfaceSecondary,
