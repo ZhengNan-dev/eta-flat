@@ -86,6 +86,7 @@ internal data class BrowserToolResult(
 internal class AgentBrowserSession(
     private val onIdle: () -> Unit = {},
     private val isDataClearing: () -> Boolean = { false },
+    private val isolatedProfileName: String? = null,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val operationLock = ReentrantLock()
@@ -728,6 +729,9 @@ internal class AgentBrowserSession(
                 val base = appContext ?: error("browser context unavailable")
                 val wrapper = MutableContextWrapper(attachedContainer?.context ?: base)
                 val view = WebView(wrapper).apply {
+                    isolatedProfileName?.takeIf { it.isNotBlank() }?.let { profile ->
+                        BrowserWebViewController.applyIsolatedProfile(this, profile)
+                    }
                     setBackgroundColor(Color.WHITE)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true

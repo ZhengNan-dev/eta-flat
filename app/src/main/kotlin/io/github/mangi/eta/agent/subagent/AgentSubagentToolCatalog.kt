@@ -64,7 +64,7 @@ internal object AgentSubagentToolCatalog {
                     .put("maxLength", 48)
                     .put(
                         "description",
-                        "预设类型（\"explore\"、\"coder\"、\"plan\" 或已保存自定义模板），或任意临时 kebab-case 角色名；省略默认 \"explore\"。传 `resume` 时不要设置。",
+                        "预设类型（\"explore\"、\"coder\"、\"plan\"、\"reviewer\"、\"tester\"、\"researcher\"、\"writer\"、\"debugger\"、\"ui-designer\"、\"perf\"、\"security\" 或已保存自定义模板），或任意临时 kebab-case 角色名；省略默认 \"explore\"。传 `resume` 时不要设置。",
                     ),
             )
             .put(

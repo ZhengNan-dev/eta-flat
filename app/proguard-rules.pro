@@ -86,3 +86,6 @@
 -keep class io.github.mangi.eta.agent.inspect.AppInspectCalibrationProbe {
     *;
 }
+-keep class io.github.mangi.eta.agent.context.DmpSqliteQueryMain {
+    public static void main(java.lang.String[]);
+}

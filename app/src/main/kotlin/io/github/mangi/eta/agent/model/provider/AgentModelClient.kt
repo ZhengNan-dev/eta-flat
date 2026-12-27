@@ -147,6 +147,8 @@ internal object AgentModelClient {
         onTranscript: (List<ConversationMessage>) -> Unit = {},
         externalSteeringPending: (() -> Boolean)? = null,
         earlyStopToolName: String? = null,
+        maxRounds: Int? = null,
+        repeatToolBreakerEnabled: Boolean = false,
         onLoopStopMeta: ((AgentLoop.StopMeta) -> Unit)? = null,
         onEvent: (AgentEvent) -> Unit = {},
     ): ModelResponse.Text {
@@ -310,6 +312,8 @@ internal object AgentModelClient {
             toolsForRound = ::toolsForRound,
             externalSteeringPending = externalSteeringPending,
             earlyStopToolName = earlyStopToolName,
+            maxRounds = maxRounds,
+            repeatToolBreakerEnabled = repeatToolBreakerEnabled,
         )
         val result = try {
             if (compactOnly) loop.compactOnly() else loop.run()

@@ -60,6 +60,8 @@ internal class AgentLoop(
     initialSupplementIndex: Int = 0,
     private val externalSteeringPending: (() -> Boolean)? = null,
     private val earlyStopToolName: String? = null,
+    private val maxRounds: Int? = null,
+    private val repeatToolBreakerEnabled: Boolean = false,
 ) {
     enum class StopKind {
         COMPLETED,
@@ -151,6 +153,10 @@ internal class AgentLoop(
     fun reasoningSnapshot(): String = accumulatedReasoning.toString().trim()
 
     fun sensitiveToolCallIdsSnapshot(): Set<String> = sensitiveToolCallIds.toSet()
+
+    private var forcedWrapUpReason: String? = null
+    private var lastToolBatchSignature: String? = null
+    private var consecutiveIdenticalBatches: Int = 0
 
     fun run(): Result {
         var round = 1
@@ -396,6 +402,18 @@ internal class AgentLoop(
                 onEvent(AgentEvent.UsageReceived(round = round, usage = accumulatedUsage))
             }
 
+            if (toolCalls.isNotEmpty() && forcedWrapUpReason != null) {
+                val fallbackText = assistantMessage.textContent.trim().takeIf { it.isNotBlank() && it != "null" }
+                    ?: "已达到单次执行预算（$forcedWrapUpReason），请结合已完成的工具步骤继续推进。"
+                onEvent(AgentEvent.RunFinished(round = round, contentChars = fallbackText.length))
+                val ids = sensitiveToolCallIds.toSet()
+                return Result(
+                    content = fallbackText,
+                    reasoningContent = reasoningSnapshot(),
+                    sensitiveToolCallIds = ids,
+                    stopMeta = StopMeta(stopKind = StopKind.COMPLETED, sensitiveToolCallIds = ids),
+                )
+            }
             if (toolCalls.isNotEmpty()) {
                 val outcomes = executeToolBatch(round, toolCalls, providerResponse.stopReason)
                 val awaitingQuestion = outcomes.firstOrNull { outcome ->
@@ -408,6 +426,40 @@ internal class AgentLoop(
                 }
                 publishTranscript()
                 appendToolImages(round, outcomes)
+                if (repeatToolBreakerEnabled) {
+                    val signature = toolCalls.joinToString("|") { "${it.name}:${it.argumentsJson}" }
+                    if (signature == lastToolBatchSignature) {
+                        consecutiveIdenticalBatches += 1
+                    } else {
+                        lastToolBatchSignature = signature
+                        consecutiveIdenticalBatches = 1
+                    }
+                    if (consecutiveIdenticalBatches >= 6) {
+                        forcedWrapUpReason = "repeat_breaker"
+                        appendMessageBeforePendingObservation(
+                            AgentMessage.userText(
+                                "系统提醒：检测到连续 $consecutiveIdenticalBatches 轮发起完全相同的工具调用仍未推进任务，已触发防空转熔断。" +
+                                    "下一轮严禁再调用任何工具，请立即用纯文本总结目前已确认的事实、阻塞原因与需要补充的条件。",
+                            ),
+                        )
+                    } else if (consecutiveIdenticalBatches == 3) {
+                        appendMessageBeforePendingObservation(
+                            AgentMessage.userText(
+                                "系统提醒：你已连续 $consecutiveIdenticalBatches 轮使用相同的工具与参数。请勿原样重试；请检查错误原因、调整查询参数、换用其他可用工具，或直接总结已知结论。",
+                            ),
+                        )
+                    }
+                }
+                val effectiveCap = maxRounds?.takeIf { it > 0 }
+                if (forcedWrapUpReason == null && effectiveCap != null && round + 1 >= effectiveCap) {
+                    forcedWrapUpReason = "max_steps"
+                    appendMessageBeforePendingObservation(
+                        AgentMessage.userText(
+                            "系统提醒：即将到达当前子任务的单次步数预算上限（$effectiveCap 步）。" +
+                                "下一轮严禁再调用任何工具，请立即基于目前已取得的全部证据输出完整的阶段性交接报告：1. 已核实结论与关键数据；2. 未完成部分；3. 建议后续采取的动作。",
+                        ),
+                    )
+                }
                 publishTranscript()
                 if (awaitingQuestion != null) {
                     if (purpose.allowsTools) context.compact(final = true)
