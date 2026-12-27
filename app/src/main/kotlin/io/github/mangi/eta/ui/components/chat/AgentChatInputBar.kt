@@ -1384,11 +1384,6 @@ internal fun AgentChatInputBar(
                                         onAttachFiles = onAttachFiles,
                                         onAttachFolder = onAttachFolder,
                                         onAttachFilePath = onAttachFilePath,
-                                        onTriggerReference = {
-                                            focusRequester.requestFocus()
-                                            keyboard?.show()
-                                            composerCallbacks.onTriggerShortcut(ComposerTriggerKind.AT)
-                                        },
                                         onTriggerCommand = {
                                             focusRequester.requestFocus()
                                             keyboard?.show()
@@ -1677,11 +1672,6 @@ internal fun AgentChatInputBar(
                                 onAttachFiles = onAttachFiles,
                                 onAttachFolder = onAttachFolder,
                                 onAttachFilePath = onAttachFilePath,
-                                onTriggerReference = {
-                                    focusRequester.requestFocus()
-                                    keyboard?.show()
-                                    composerCallbacks.onTriggerShortcut(ComposerTriggerKind.AT)
-                                },
                                 onTriggerCommand = {
                                     focusRequester.requestFocus()
                                     keyboard?.show()

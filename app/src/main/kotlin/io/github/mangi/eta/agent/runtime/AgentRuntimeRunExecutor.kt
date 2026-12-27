@@ -19,7 +19,6 @@ import io.github.mangi.eta.agent.model.AgentMessage
 import io.github.mangi.eta.agent.model.AgentMindVaultTarget
 import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
-import io.github.mangi.eta.agent.model.provider.NativeUltraEffort
 import io.github.mangi.eta.agent.model.catalog.AgentMindToolCatalog
 import io.github.mangi.eta.agent.tool.chat.ConversationHistoryTool
 import io.github.mangi.eta.data.db.EtaDatabase
@@ -600,10 +599,7 @@ internal class AgentRuntimeRunExecutor(
             }
             val effectiveExtraSystemContext = listOfNotNull(
                 baseExtraSystemContext.takeIf { it.isNotBlank() },
-                // 原生 reasoning ultra 已生效时不再拼委派指引，避免重复占 token。
-                if (ultraActive && subagentAllowed() &&
-                    !NativeUltraEffort.active(request.config)
-                ) {
+                if (ultraActive && subagentAllowed()) {
                     AgentUltraGuidance.TEXT
                 } else {
                     null

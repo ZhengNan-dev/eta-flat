@@ -19,10 +19,7 @@ internal object ProviderReasoning {
         if (config.reasoningCapabilities == null && !compat.supportsLegacyReasoningFallback) {
             return
         }
-        // Ultra 且本轮确实写 ultra 时连 Default 也要落到下面的强度分支写出 ultra，
-        // 不能走 Default 提前 return 把强度留给服务端默认。
-        val ultra = NativeUltraEffort.active(config)
-        if (effort == ReasoningEffort.DEFAULT && !ultra) {
+        if (effort == ReasoningEffort.DEFAULT) {
             if (compat.keepAllOnDefault && !request.has("thinking")) {
                 request.put("thinking", JSONObject().put("type", "enabled").put("keep", "all"))
             }
@@ -35,7 +32,6 @@ internal object ProviderReasoning {
             OpenAiChatThinkingFormat.OPENAI_EFFORT -> {
                 val wireValue = when {
                     effort == ReasoningEffort.OFF -> "none"
-                    ultra -> NativeUltraEffort.WIRE_VALUE
                     else -> resolveMappedEffort(compat.dialectLabel, compat.effortMap, effort).wireValue
                 }
                 request.put("reasoning_effort", wireValue)
@@ -44,7 +40,6 @@ internal object ProviderReasoning {
             OpenAiChatThinkingFormat.OPENROUTER_OBJECT -> {
                 val wireValue = when {
                     effort == ReasoningEffort.OFF -> "none"
-                    ultra -> NativeUltraEffort.WIRE_VALUE
                     else -> resolveMappedEffort(compat.dialectLabel, compat.effortMap, effort).wireValue
                 }
                 val reasoning = request.optJSONObject("reasoning") ?: JSONObject()
@@ -99,12 +94,8 @@ internal object ProviderReasoning {
                         put("effort", "none")
                     } else {
                         put("summary", "auto")
-                        when {
-                            // Ultra 时连 Default 也写 ultra；summary=auto 照常保留。
-                            NativeUltraEffort.active(config) ->
-                                put("effort", NativeUltraEffort.WIRE_VALUE)
-                            effort != ReasoningEffort.DEFAULT ->
-                                put("effort", resolveMappedEffort(compat.dialectLabel, compat.effortMap, effort).wireValue)
+                        if (effort != ReasoningEffort.DEFAULT) {
+                            put("effort", resolveMappedEffort(compat.dialectLabel, compat.effortMap, effort).wireValue)
                         }
                     }
                 },

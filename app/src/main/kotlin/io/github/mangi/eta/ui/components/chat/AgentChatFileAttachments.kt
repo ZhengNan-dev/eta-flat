@@ -230,7 +230,6 @@ internal fun AgentAttachmentPickerButton(
     onAttachFiles: (List<String>) -> Unit,
     onAttachFolder: (String) -> Unit,
     onAttachFilePath: (String) -> Unit,
-    onTriggerReference: (() -> Unit)? = null,
     onTriggerCommand: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -327,9 +326,7 @@ internal fun AgentAttachmentPickerButton(
         label = "addRotation",
     )
     val buttonInteractionSource = remember { MutableInteractionSource() }
-    val referenceIcon = MiuixIcons.Glass.Link
     val commandIcon = MiuixIcons.Glass.Widget
-    val referenceLabel = stringResource(R.string.attachment_reference_context)
     val commandLabel = stringResource(R.string.attachment_quick_command)
     Box(modifier = modifier) {
         Box(
@@ -385,11 +382,8 @@ internal fun AgentAttachmentPickerButton(
             val menuItems = remember(
                 options,
                 optionIcons,
-                referenceIcon,
                 commandIcon,
-                referenceLabel,
                 commandLabel,
-                onTriggerReference,
                 onTriggerCommand,
             ) {
                 options.mapIndexed { index, label ->
@@ -399,16 +393,6 @@ internal fun AgentAttachmentPickerButton(
                         onClick = { onSelectOption(index) },
                     )
                 } + listOfNotNull(
-                    onTriggerReference?.let { trigger ->
-                        FlatAttachmentMenuItem(
-                            icon = referenceIcon,
-                            label = referenceLabel,
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                trigger()
-                            },
-                        )
-                    },
                     onTriggerCommand?.let { trigger ->
                         FlatAttachmentMenuItem(
                             icon = commandIcon,
@@ -528,30 +512,17 @@ internal fun AgentAttachmentPickerButton(
                             },
                         )
                     }
-                    if (onTriggerReference != null || onTriggerCommand != null) {
+                    if (onTriggerCommand != null) {
                         Spacer(modifier = Modifier.height(10.dp))
-                        if (onTriggerReference != null) {
-                            GlassPopupItem(
-                                text = referenceLabel,
-                                icon = referenceIcon,
-                                onClick = {
-                                    showPopup = false
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onTriggerReference()
-                                },
-                            )
-                        }
-                        if (onTriggerCommand != null) {
-                            GlassPopupItem(
-                                text = commandLabel,
-                                icon = commandIcon,
-                                onClick = {
-                                    showPopup = false
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onTriggerCommand()
-                                },
-                            )
-                        }
+                        GlassPopupItem(
+                            text = commandLabel,
+                            icon = commandIcon,
+                            onClick = {
+                                showPopup = false
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTriggerCommand()
+                            },
+                        )
                     }
                 }
             }

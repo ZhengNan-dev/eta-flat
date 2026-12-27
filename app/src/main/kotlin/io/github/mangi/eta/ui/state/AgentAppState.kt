@@ -2956,21 +2956,13 @@ internal class AgentAppState(
         if (conversationId in pendingConversationDeletes || !runStore.register(runId, conversationId)) return
         // 发送即绑定：会话记住本轮实际使用的模型，回落到默认模型时也随之更新。
         val runModelId = state.effectiveModelId
-        // Ultra 只顶本轮 run 值，不回写会话档位；运行时门再挡角色/定时/纯聊。
+        // Ultra 只开放本轮子代理委派与指引，不改变用户手动选择的思考档位。
         val ultraRun = effectiveUltraEnabled(conversationId) &&
             operation == AgentRuntimeWire.OP_CHAT
         val runCapabilities = providers.enabledModel(runModelId)?.let { (provider, model) ->
             RuntimeConfigRepository.reasoningCapabilities(provider, model)
         }
-        val runReasoningEffort = if (ultraRun) {
-            // 顶到 peak：可选档中高于 Default 的最高档；无真实档或无能力信息取 Default。
-            runCapabilities?.selectableEfforts
-                ?.filter { it.rank > ReasoningEffort.DEFAULT.rank }
-                ?.maxByOrNull(ReasoningEffort::rank)
-                ?: ReasoningEffort.DEFAULT
-        } else {
-            runCapabilities?.normalize(reasoningEffort) ?: ReasoningEffort.OFF
-        }
+        val runReasoningEffort = runCapabilities?.normalize(reasoningEffort) ?: ReasoningEffort.OFF
 
         updateConversation(
             conversationId,
