@@ -87,6 +87,7 @@ fun ConversationSidePaneScaffold(
     onConversationTogglePin: (ConversationSummaryUi) -> Unit,
     onConversationRename: (ConversationSummaryUi) -> Unit,
     onConversationExport: (ConversationSummaryUi) -> Unit,
+    onConversationCopyId: (ConversationSummaryUi) -> Unit = {},
     onConversationDelete: (ConversationSummaryUi) -> Unit,
     onConversationsBatchDelete: (List<String>) -> Unit = {},
     onCreateProject: () -> Unit = {},
@@ -332,6 +333,7 @@ fun ConversationSidePaneScaffold(
                 onConversationTogglePin = onConversationTogglePin,
                 onConversationRename = onConversationRename,
                 onConversationExport = onConversationExport,
+                onConversationCopyId = onConversationCopyId,
                 onConversationDelete = onConversationDelete,
                 onConversationsBatchDelete = onConversationsBatchDelete,
                 onCreateProject = onCreateProject,
@@ -348,6 +350,7 @@ fun ConversationSidePaneScaffold(
                 onOpenScheduledTasks = onOpenScheduledTasks,
                 onOpenCharacters = onOpenCharacters,
                 onOpenPermissions = onOpenPermissions,
+                onRequestCloseDrawer = closePane,
                 backdrop = paneGlassBackdrop,
                 modifier = Modifier
                     .offset {

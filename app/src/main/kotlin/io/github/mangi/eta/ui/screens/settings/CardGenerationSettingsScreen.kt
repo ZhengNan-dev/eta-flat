@@ -16,6 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.CardGenerationSettings
+import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.model.enabledModel
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
@@ -25,9 +26,11 @@ import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.model.AgentModelPickerProjector
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 @Composable
@@ -57,13 +60,57 @@ internal fun CardGenerationSettingsScreen(
         "${provider.name} / ${model.displayName}"
     } ?: disabledTitle
 
+    val effectiveCapabilities = remember(providers, resolvedCustom) {
+        resolvedCustom?.let { (provider, model) ->
+            RuntimeConfigRepository.reasoningCapabilities(provider, model)
+        }
+    }
+    val effortOptions = remember(effectiveCapabilities) {
+        val efforts = effectiveCapabilities?.selectableEfforts.orEmpty()
+        listOf<ReasoningEffort?>(null) + efforts
+    }
+    val autoMinimalLabel = stringResource(R.string.card_generation_settings_reasoning_auto_minimal)
+    val providerDefaultLabel = stringResource(R.string.card_generation_settings_reasoning_provider_default)
+    val effortLabels = remember(effortOptions, autoMinimalLabel, providerDefaultLabel) {
+        effortOptions.map { effort ->
+            when (effort) {
+                null -> autoMinimalLabel
+                ReasoningEffort.DEFAULT -> providerDefaultLabel
+                else -> effort.displayName
+            }
+        }
+    }
+    val selectedEffortIndex = remember(effortOptions, settings.reasoningEffort) {
+        val current = settings.resolvedReasoningEffort
+        effortOptions.indexOf(current).takeIf { it >= 0 } ?: 0
+    }
+
     var showModelSheet by remember { mutableStateOf(false) }
 
     val onSelectModel: (String?) -> Unit = { modelId ->
         showModelSheet = false
+        val cleanModelId = modelId?.takeIf { it.isNotBlank() }
+        val nextTarget = cleanModelId?.let { providers.enabledModel(it) }
+        val nextCapabilities = nextTarget?.let { (provider, model) ->
+            RuntimeConfigRepository.reasoningCapabilities(provider, model)
+        }
+        val currentEffort = settings.resolvedReasoningEffort
+        val keepEffort = currentEffort != null &&
+            nextCapabilities?.selectableEfforts?.contains(currentEffort) == true
         scope.launch {
             RuntimeConfigRepository.setCardGenerationSettings(
-                CardGenerationSettings(modelId = modelId?.takeIf { it.isNotBlank() }),
+                settings.copy(
+                    modelId = cleanModelId,
+                    reasoningEffort = if (keepEffort) currentEffort.wireValue else null,
+                ),
+            )
+        }
+    }
+    val onEffortChange: (Int) -> Unit = { index ->
+        val chosen = effortOptions.getOrNull(index)
+        scope.launch {
+            RuntimeConfigRepository.setCardGenerationSettings(
+                settings.copy(reasoningEffort = chosen?.wireValue),
             )
         }
     }
@@ -71,6 +118,14 @@ internal fun CardGenerationSettingsScreen(
     val pageTitle = stringResource(R.string.card_generation_settings_title)
     val groupTitle = stringResource(R.string.card_generation_settings_group)
     val modelTitle = stringResource(R.string.card_generation_settings_model)
+    val effortTitle = stringResource(R.string.card_generation_settings_reasoning_effort)
+    val unsupportedSummary = stringResource(
+        if (resolvedCustom == null) {
+            R.string.card_generation_settings_reasoning_no_model
+        } else {
+            R.string.card_generation_settings_reasoning_unsupported
+        },
+    )
     val noteText = stringResource(R.string.card_generation_settings_note)
 
     ScaffoldPage(
@@ -107,6 +162,21 @@ internal fun CardGenerationSettingsScreen(
                     summary = modelSummary,
                     onClick = { showModelSheet = true },
                 )
+                if (effortOptions.size > 1) {
+                    GlassDropdownPreference(
+                        title = effortTitle,
+                        items = effortLabels,
+                        selectedIndex = selectedEffortIndex,
+                        backdrop = currentGlassOverlayBackdrop(),
+                        onSelectedIndexChange = onEffortChange,
+                    )
+                } else {
+                    BasicComponent(
+                        title = effortTitle,
+                        summary = unsupportedSummary,
+                        enabled = false,
+                    )
+                }
             }
             FooterHint(text = noteText)
         }

@@ -186,7 +186,6 @@ private fun ProviderModelEditContent(
     val nativeGemini = effectiveModelProtocol == ApiProtocol.GEMINI_INTERACTIONS || vertexGemini
     val initialCapabilities = remember(provider, initialModel, vertexGemini, nativeGemini, effectiveModelProtocol) {
         when {
-            vertexGemini -> GeminiModelCapabilities.resolveVertexReasoning(initialModel)
             nativeGemini -> GeminiModelCapabilities.resolveReasoning(initialModel)
             effectiveModelProtocol == ApiProtocol.GEMINI_GENERATE_CONTENT ->
                 GeminiModelCapabilities.resolveGenerateContentReasoning(initialModel)
@@ -243,7 +242,6 @@ private fun ProviderModelEditContent(
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     val availableEfforts = when {
-        vertexGemini -> GeminiModelCapabilities.requestReasoningCapabilities(modelIdState.text.toString()).supportedEfforts
         nativeGemini -> GeminiModelCapabilities.configurableEfforts
         else -> editableReasoningEfforts
     }
@@ -280,9 +278,9 @@ private fun ProviderModelEditContent(
     val modelIdError = if (
         vertexGemini &&
         modelIdState.text.isNotBlank() &&
-        !GeminiModelCapabilities.isGemini4(modelIdState.text.toString())
+        !GeminiModelCapabilities.isValidModelId(modelIdState.text.toString())
     ) {
-        stringResource(R.string.provider_i18n_vertex_gemini4_only)
+        stringResource(R.string.provider_url_vertex_model_invalid)
     } else {
         null
     }
@@ -421,7 +419,6 @@ private fun ProviderModelEditContent(
     }
     val effortHelp = stringResource(
         when {
-            vertexGemini -> R.string.provider_i18n_vertex_effort_help
             nativeGemini -> R.string.provider_i18n_gemini_effort_help
             else -> R.string.ui_only_check_the_ranges_actually_supported_by_the_mode_2c343d
         },

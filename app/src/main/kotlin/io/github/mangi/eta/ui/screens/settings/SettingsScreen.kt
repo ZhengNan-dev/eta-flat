@@ -91,7 +91,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.BuildConfig
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
@@ -100,13 +99,20 @@ import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.inspect.AppInspectConfig
 import io.github.mangi.eta.agent.inspect.AppInspectTier
+import io.github.mangi.eta.agent.voice.AssistantControlClient
 import io.github.mangi.eta.agent.voice.AssistantRoleHelper
 import io.github.mangi.eta.config.PowerAssistantTarget
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.CrashReportStore
 import io.github.mangi.eta.data.model.ExternalLinkConfirmMode
 import io.github.mangi.eta.data.model.ExternalLinkPreferences
+import io.github.mangi.eta.data.datastore.SettingsDataStore
+import io.github.mangi.eta.data.mind.MindMarkdownStructuredCodec
+import io.github.mangi.eta.data.mind.MindSettings
+import io.github.mangi.eta.data.mind.MindVaultRepository
+import io.github.mangi.eta.data.mind.MindVolume
 import io.github.mangi.eta.data.model.ReasoningEffort
+import io.github.mangi.eta.data.model.StartupConversationMode
 import io.github.mangi.eta.data.model.enabledModel
 import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.repository.ProviderRepository
@@ -224,6 +230,7 @@ private fun SettingsIcon(
 private data class SettingsSystemStatus(
     val accessibilityGranted: Boolean = false,
     val accessibilityProtectionEnabled: Boolean = false,
+    val activeFocusCount: Int = 0,
 )
 
 @Volatile
@@ -292,6 +299,37 @@ private fun SettingsPageContent(
         .collectAsStateWithLifecycle(initialValue = initialProviderId)
     val selectedModelId by RuntimeConfigRepository.selectedModelIdFlow()
         .collectAsStateWithLifecycle(initialValue = initialModelId)
+    remember(context.applicationContext) {
+        SettingsDataStore.init(context.applicationContext)
+        true
+    }
+    val initialStartupMode = remember { SettingsDataStore.startupConversationModeOrDefault() }
+    val appearanceSettings by SettingsDataStore.appearanceSettingsFlow()
+        .collectAsStateWithLifecycle(initialValue = null)
+    val startupConversationMode = appearanceSettings?.startupConversationMode ?: initialStartupMode
+    val mindSettings by SettingsDataStore.mindSettingsFlow()
+        .collectAsStateWithLifecycle(initialValue = MindSettings())
+    val memoryEnabled by SettingsDataStore.memoryEnabledFlow()
+        .collectAsStateWithLifecycle(initialValue = true)
+    val mindEntryBadge: String? = when {
+        !mindSettings.enabled && !memoryEnabled ->
+            stringResource(R.string.mind_settings_summary_disabled)
+        mindSettings.enabled && systemStatus.activeFocusCount > 0 ->
+            stringResource(R.string.mind_settings_badge_tracking, systemStatus.activeFocusCount)
+        else -> null
+    }
+    val startupConversationModes = StartupConversationMode.entries
+    val startupConversationItems = listOf(
+        stringResource(R.string.settings_startup_conversation_new),
+        stringResource(R.string.settings_startup_conversation_resume),
+    )
+    val onStartupConversationModeSelect: (Int) -> Unit = { index ->
+        startupConversationModes.getOrNull(index)?.let { mode ->
+            coroutineScope.launch {
+                SettingsDataStore.updateAppearanceSettings { it.copy(startupConversationMode = mode) }
+            }
+        }
+    }
     val selectedProvider = remember(providers, selectedProviderId) {
         providers.find { it.id == selectedProviderId }
     }
@@ -396,9 +434,18 @@ private fun SettingsPageContent(
     val refreshSystemStatuses: () -> Unit = {
         coroutineScope.launch {
             val snapshot = withContext(Dispatchers.IO) {
+                val activeFocusCount = runCatching {
+                    val focusSnap = MindVaultRepository.snapshot(context, MindVolume.FOCUS)
+                    MindMarkdownStructuredCodec.parse(focusSnap.content)
+                        .findSection(MindMarkdownStructuredCodec.FOCUS_SECTION_ACTIVE)
+                        ?.items
+                        ?.size
+                        ?: 0
+                }.getOrDefault(0)
                 SettingsSystemStatus(
                     accessibilityGranted = isAgentAccessibilityEnabled(context),
                     accessibilityProtectionEnabled = AccessibilityProtectionClient.isEnabled(context),
+                    activeFocusCount = activeFocusCount,
                 )
             }
             cachedSettingsSystemStatus = snapshot
@@ -472,6 +519,13 @@ private fun SettingsPageContent(
             ) {
                 powerAssistantTarget = target
                 enhancementHistory.recordCommittedTarget(target)
+                val autoConfigDefault = Prefs.Keys.BOOLEAN_DEFAULTS
+                    .getValue(Prefs.Keys.ASSISTANT_AUTO_CONFIG)
+                AssistantControlClient.syncSelection(
+                    context = context,
+                    target = target,
+                    autoConfig = targetPrefs.getBoolean(Prefs.Keys.ASSISTANT_AUTO_CONFIG, autoConfigDefault),
+                )
                 if (target != PowerAssistantTarget.OEM &&
                     !targetPrefs.getBoolean(Prefs.Keys.ASSISTANT_AUTO_CONFIG, false)
                 ) {
@@ -730,6 +784,15 @@ private fun SettingsPageContent(
                 key = "section_conversation_memory",
                 title = stringResource(R.string.settings_conversation_memory),
                 rows = listOf(
+                    SettingsRowSpec(listOf(stringResource(R.string.settings_startup_conversation))) {
+                        GlassDropdownPreference(
+                            title = stringResource(R.string.settings_startup_conversation),
+                            items = startupConversationItems,
+                            selectedIndex = startupConversationModes.indexOf(startupConversationMode).coerceAtLeast(0),
+                            backdrop = currentGlassOverlayBackdrop(),
+                            onSelectedIndexChange = onStartupConversationModeSelect,
+                        )
+                    },
                     SettingsRowSpec(listOf(autoCompactionTitle)) {
                         SwitchPref(
                             context = context,
@@ -752,6 +815,23 @@ private fun SettingsPageContent(
                             title = cardGenerationSettingsTitle,
                             startAction = { SettingsIcon(Icons.Rounded.Dashboard) },
                             onClick = { onNavigate(AppRoute.CardGenerationSettings) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(stringResource(R.string.mind_studio_title), "mind", "主动智能", "心智")) {
+                        ArrowPreference(
+                            title = stringResource(R.string.mind_studio_title),
+                            summary = stringResource(R.string.mind_settings_entry_summary),
+                            startAction = { SettingsIcon(Icons.Rounded.Psychology) },
+                            endActions = {
+                                if (mindEntryBadge != null) {
+                                    Text(
+                                        text = mindEntryBadge,
+                                        fontSize = MiuixTheme.textStyles.body2.fontSize,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                    )
+                                }
+                            },
+                            onClick = { onNavigate(AppRoute.Memory) },
                         )
                     },
                     SettingsRowSpec(listOf(memoryTitle)) {
@@ -992,6 +1072,15 @@ private fun SettingsPageContent(
                                     title = autoSetAssistantTitle,
                                     key = Prefs.Keys.ASSISTANT_AUTO_CONFIG,
                                     icon = Icons.Rounded.Settings,
+                                    onCommitted = { autoConfig ->
+                                        val currentTarget = prefs?.let(Prefs::powerAssistantTarget)
+                                            ?: powerAssistantTarget
+                                        AssistantControlClient.syncSelection(
+                                            context = context,
+                                            target = currentTarget,
+                                            autoConfig = autoConfig,
+                                        )
+                                    },
                                 )
                             },
                         )
@@ -1289,6 +1378,7 @@ private fun SwitchPref(
     history: EnhancementSettingsHistory = remember(context.applicationContext) {
         EnhancementSettingsHistory(context)
     },
+    onCommitted: ((Boolean) -> Unit)? = null,
 ) {
     val enabled = prefs != null
     val default = Prefs.Keys.BOOLEAN_DEFAULTS[key] ?: true
@@ -1314,6 +1404,7 @@ private fun SwitchPref(
                 if (key in Prefs.Keys.LOCAL_AGENT_KEYS) {
                     Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
                 }
+                onCommitted?.invoke(value)
             } else {
                 Toast.makeText(
                     context.applicationContext,

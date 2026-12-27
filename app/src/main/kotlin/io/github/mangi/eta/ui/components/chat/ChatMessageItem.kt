@@ -71,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -101,7 +102,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
-import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
+import io.github.mangi.eta.agent.model.AgentComposerMessageCodec
 import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.question.FormattedUserQuestionReply
@@ -111,6 +112,8 @@ import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
 import io.github.mangi.eta.ui.components.chatBubbleGlass
+import io.github.mangi.eta.ui.components.chat.composer.ChatSkillInvocationPillRow
+import io.github.mangi.eta.ui.components.chat.composer.buildSentMentionAnnotatedText
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardBorder
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardSurface
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
@@ -122,6 +125,8 @@ import io.github.mangi.eta.ui.markdown.THINKING_LINE_HEIGHT_SP
 import io.github.mangi.eta.ui.markdown.rich.LocalMarkdownMessageId
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
+import io.github.mangi.eta.ui.model.ComposerSentMentionHighlightUi
+import io.github.mangi.eta.ui.model.ComposerSentSkillPillUi
 import io.github.mangi.eta.ui.model.RunTraceMessageUi
 import io.github.mangi.eta.ui.model.SuggestionChipsMessageUi
 import io.github.mangi.eta.ui.model.SystemNoticeCode
@@ -484,10 +489,16 @@ internal fun ChatMessageItem(
             },
             modifier = modifier,
         )
-        is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) {
-            ContextCompactionMarker(message = message, modifier = modifier)
-        } else {
-            AgentMessageBlock(
+        is SystemNoticeMessageUi -> when (message.code) {
+            SystemNoticeCode.ContextCompaction ->
+                ContextCompactionMarker(message = message, modifier = modifier)
+            SystemNoticeCode.ModelRetry ->
+                ModelRetryStandaloneRow(
+                    message = message,
+                    assistantOverlay = assistantOverlay,
+                    modifier = modifier,
+                )
+            else -> AgentMessageBlock(
                 message = AgentMessageUi(
                     id = message.id,
                     content = buildString {
@@ -621,7 +632,26 @@ private fun UserMessageBubble(
 ) {
     val haptic = LocalHapticFeedback.current
     val visiblePrompt = remember(message.content) {
-        AgentFileReferencePromptCodec.parse(message.content)
+        AgentComposerMessageCodec.parse(message.content)
+    }
+    val sentSkills = remember(visiblePrompt.explicitSkills) {
+        visiblePrompt.explicitSkills.map { skill ->
+            ComposerSentSkillPillUi(
+                skillId = skill.skillId,
+                skillName = skill.skillName,
+                description = skill.description,
+                source = skill.source,
+            )
+        }
+    }
+    val sentMentions = remember(visiblePrompt.mentionHighlights) {
+        visiblePrompt.mentionHighlights.map { highlight ->
+            ComposerSentMentionHighlightUi(
+                start = highlight.start,
+                end = highlight.end,
+                label = highlight.label,
+            )
+        }
     }
     val showTimestamp = !assistantOverlay && LocalAppearanceSettings.current.showMessageTimestamp
     val timestampText = remember(message.createdAt, showTimestamp) {
@@ -637,11 +667,30 @@ private fun UserMessageBubble(
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val overlayBubbleColor = if (isDark) Color(0xFF37393D) else Color(0xFFE5E7EA)
     val imagePreviewer = LocalChatImagePreviewer.current
-    val hasTextBubble = visiblePrompt.references.isNotEmpty() || visiblePrompt.request.isNotBlank()
+    val hasTextBubble = visiblePrompt.hasVisibleContent
+    val canCopy = message.content.isNotBlank()
+    val canSelectText = visiblePrompt.request.isNotBlank()
+    val primaryColor = MiuixTheme.colorScheme.primary
+    val formattedRequest = remember(visiblePrompt.request, sentMentions, primaryColor, isDark) {
+        buildSentMentionAnnotatedText(
+            text = visiblePrompt.request,
+            highlights = sentMentions,
+            accentColor = primaryColor,
+            isDark = isDark,
+        )
+    }
     val bubbleContent: @Composable () -> Unit = {
-        if (visiblePrompt.references.isNotEmpty()) {
+        if (sentSkills.isNotEmpty()) {
+            ChatSkillInvocationPillRow(
+                skills = sentSkills,
+                modifier = Modifier.padding(
+                    bottom = if (visiblePrompt.fileReferences.isNotEmpty() || visiblePrompt.request.isNotBlank()) 8.dp else 0.dp,
+                ),
+            )
+        }
+        if (visiblePrompt.fileReferences.isNotEmpty()) {
             SentFileReferenceFlow(
-                references = visiblePrompt.references,
+                references = visiblePrompt.fileReferences,
                 modifier = Modifier.padding(
                     bottom = if (visiblePrompt.request.isNotBlank()) 8.dp else 0.dp,
                 ),
@@ -652,7 +701,7 @@ private fun UserMessageBubble(
             // 自定义操作面板与系统文本选择工具栏（原版 Eta 2a410cc 修复）。
             // 选择文本改走操作面板的「选择文本」底表。
             Text(
-                text = visiblePrompt.request,
+                text = formattedRequest,
                 style = MiuixTheme.textStyles.body1.copy(
                     lineHeight = 23.sp,
                     lineHeightStyle = EditorialLineHeightStyle,
@@ -807,11 +856,15 @@ private fun UserMessageImages(
         single -> 16.dp
         else -> 14.dp
     }
-    // 普通 HashMap 保存布局坐标引用，点击瞬间才换算窗口矩形；列表滚动更新坐标不触发任何状态写入。
+    // 普通 HashMap 保存布局坐标引用与窗口矩形快照，点击瞬间优先实时坐标、脱离时回退快照；
+    // 列表滚动更新坐标不触发任何状态写入。itemBitmaps 作查看器无黑闪占位。
     val itemCoordinates = remember(messageId) { HashMap<Int, LayoutCoordinates>() }
+    val itemBounds = remember(messageId) { HashMap<Int, Rect>() }
+    val itemBitmaps = remember(messageId) { HashMap<Int, ImageBitmap>() }
 
     if (single) {
         val bitmap = rememberDataUrlBitmap(images[0]) ?: return
+        itemBitmaps[0] = bitmap
         val rawRatio = bitmap.width.toFloat() / bitmap.height.toFloat().coerceAtLeast(1f)
         val ratio = rawRatio.coerceIn(0.54f, 1.85f)
         val maxW = when {
@@ -834,7 +887,7 @@ private fun UserMessageImages(
             borderWidth = borderWidth,
             borderColor = borderColor,
             isHiddenInViewer = { previewer?.isPresenting(messageId, 0) == true },
-            onBoundsChanged = { coords -> itemCoordinates[0] = coords },
+            onBoundsChanged = { coords -> itemCoordinates[0] = coords; itemBounds[0] = coords.boundsInWindow() },
             onClick = previewer?.let { viewer ->
                 {
                     viewer.open(
@@ -842,8 +895,9 @@ private fun UserMessageImages(
                         initialIndex = 0,
                         groupKey = messageId,
                         sourceBoundsProvider = { page ->
-                            itemCoordinates[page]?.takeIf { it.isAttached }?.boundsInWindow()
+                            itemCoordinates[page]?.takeIf { it.isAttached }?.boundsInWindow() ?: itemBounds[page]
                         },
+                        placeholderBitmapProvider = { itemBitmaps[it] },
                         sourceCornerRadius = cornerRadius,
                     )
                 }
@@ -878,6 +932,7 @@ private fun UserMessageImages(
     ) {
         images.forEachIndexed { index, dataUrl ->
             val bitmap = rememberDataUrlBitmap(dataUrl) ?: return@forEachIndexed
+            itemBitmaps[index] = bitmap
             UserMessageImageCard(
                 bitmap = bitmap,
                 width = cardW,
@@ -887,7 +942,7 @@ private fun UserMessageImages(
                 borderWidth = borderWidth,
                 borderColor = borderColor,
                 isHiddenInViewer = { previewer?.isPresenting(messageId, index) == true },
-                onBoundsChanged = { coords -> itemCoordinates[index] = coords },
+                onBoundsChanged = { coords -> itemCoordinates[index] = coords; itemBounds[index] = coords.boundsInWindow() },
                 onClick = previewer?.let { viewer ->
                     {
                         viewer.open(
@@ -895,8 +950,9 @@ private fun UserMessageImages(
                             initialIndex = index,
                             groupKey = messageId,
                             sourceBoundsProvider = { page ->
-                                itemCoordinates[page]?.takeIf { it.isAttached }?.boundsInWindow()
+                                itemCoordinates[page]?.takeIf { it.isAttached }?.boundsInWindow() ?: itemBounds[page]
                             },
+                            placeholderBitmapProvider = { itemBitmaps[it] },
                             sourceCornerRadius = cornerRadius,
                         )
                     }

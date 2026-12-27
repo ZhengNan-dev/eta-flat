@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.components.pane
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -90,7 +91,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.glass.GlassPopup
+import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
@@ -128,6 +129,12 @@ import io.github.mangi.eta.ui.components.label
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import io.github.mangi.eta.ui.model.ProactiveDispatchUi
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import io.github.mangi.eta.ui.components.rememberSymbolVector
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 
 @Stable
 private class PaneBarInsets {
@@ -150,6 +157,7 @@ internal fun ConversationPanePanel(
     onConversationTogglePin: (ConversationSummaryUi) -> Unit,
     onConversationRename: (ConversationSummaryUi) -> Unit,
     onConversationExport: (ConversationSummaryUi) -> Unit,
+    onConversationCopyId: (ConversationSummaryUi) -> Unit = {},
     onConversationDelete: (ConversationSummaryUi) -> Unit,
     onConversationsBatchDelete: (List<String>) -> Unit = {},
     onCreateProject: () -> Unit = {},
@@ -166,6 +174,7 @@ internal fun ConversationPanePanel(
     onOpenScheduledTasks: () -> Unit = {},
     onOpenCharacters: () -> Unit,
     onOpenPermissions: () -> Unit,
+    onRequestCloseDrawer: () -> Unit = {},
     backdrop: Backdrop? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -343,6 +352,51 @@ internal fun ConversationPanePanel(
                                 }
                             }
 
+                            if (!isSearching && state.proactiveDispatches.isNotEmpty()) {
+                                item(key = "section-proactive-inbox") {
+                                    Text(
+                                        text = stringResource(R.string.mind_inbox_section_title),
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (isFlatShell) {
+                                            flatPalette.textSecondary
+                                        } else {
+                                            MiuixTheme.colorScheme.onBackgroundVariant
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                start = if (isFlatShell) {
+                                                    20.dp
+                                                } else {
+                                                    ConversationPanelMetrics.PaneHorizontalPadding +
+                                                        ConversationPanelMetrics.RowHorizontalPadding
+                                                },
+                                                top = ConversationPanelMetrics.SectionTopPadding,
+                                                end = ConversationPanelMetrics.PaneHorizontalPadding,
+                                                bottom = ConversationPanelMetrics.SectionBottomPadding,
+                                            ),
+                                    )
+                                }
+                                items(
+                                    items = state.proactiveDispatches.take(3),
+                                    key = { "proactive-${it.id}" },
+                                    contentType = { "proactive_dispatch" },
+                                ) { dispatch ->
+                                    ProactiveInboxRow(
+                                        item = dispatch,
+                                        enabled = !selectionMode,
+                                        onClick = {
+                                            state.onOpenProactiveDispatch(dispatch)
+                                            onRequestCloseDrawer()
+                                        },
+                                        onDismiss = {
+                                            state.onDismissProactiveDispatch(dispatch.id)
+                                        },
+                                    )
+                                }
+                            }
+
                             if (!isSearching) {
                                 item(key = "pane_projects_header") {
                                     PaneProjectsSectionHeader(
@@ -433,6 +487,7 @@ internal fun ConversationPanePanel(
                                                             onMoveToProject = { onConversationMoveToProject(conversation) },
                                                             onRemoveFromProject = { onConversationRemoveFromProject(conversation) },
                                                             onExport = { onConversationExport(conversation) },
+                                                            onCopyId = { onConversationCopyId(conversation) },
                                                             onDelete = { onConversationDelete(conversation) },
                                                         )
                                                     }
@@ -507,6 +562,7 @@ internal fun ConversationPanePanel(
                                             onMoveToProject = { onConversationMoveToProject(conversation) },
                                             onRemoveFromProject = { onConversationRemoveFromProject(conversation) },
                                             onExport = { onConversationExport(conversation) },
+                                            onCopyId = { onConversationCopyId(conversation) },
                                             onDelete = { onConversationDelete(conversation) },
                                         )
                                     }
@@ -768,6 +824,111 @@ private fun WorkbenchRow(entry: WorkbenchEntry) {
     }
 }
 
+
+@Composable
+private fun ProactiveInboxRow(
+    item: ProactiveDispatchUi,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val isDark = colors.surface.luminance() < 0.5f
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressAlpha by animateFloatAsState(
+        targetValue = if (isPressed && enabled) {
+            if (isDark) 0.06f else 0.045f
+        } else {
+            0f
+        },
+        animationSpec = tween(durationMillis = if (isPressed) 60 else 90),
+        label = "ProactiveInboxRowPress",
+    )
+    val rowBg = (if (isDark) Color.White else Color.Black).copy(alpha = pressAlpha)
+    val dismissLabel = stringResource(R.string.mind_inbox_dismiss_desc)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = ConversationPanelMetrics.PaneHorizontalPadding),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = ConversationPanelMetrics.RowMinHeight)
+                .squircleSurface(
+                    color = rowBg,
+                    cornerRadius = ConversationPanelMetrics.RowCornerRadius,
+                )
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .padding(
+                    start = ConversationPanelMetrics.RowHorizontalPadding,
+                    end = 6.dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(ConversationPanelMetrics.ActiveDotSize)
+                    .clip(CircleShape)
+                    .background(colors.primary),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = ConversationPanelMetrics.RowVerticalPadding),
+            ) {
+                Text(
+                    text = item.title,
+                    style = MiuixTheme.textStyles.body1.copy(fontSize = 15.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (item.preview.isNotBlank()) {
+                    Text(
+                        text = item.preview,
+                        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
+                        color = colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClickLabel = dismissLabel,
+                        onClick = onDismiss,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                    contentDescription = dismissLabel,
+                    modifier = Modifier.size(14.dp),
+                    tint = colors.onSurfaceVariantActions,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ConversationSectionHeader(
     group: ConversationDrawerGroup,
@@ -824,6 +985,7 @@ private fun ConversationHistoryRow(
     onMoveToProject: () -> Unit = {},
     onRemoveFromProject: () -> Unit = {},
     onExport: () -> Unit,
+    onCopyId: () -> Unit = {},
     onDelete: () -> Unit,
 ) {
     var showActionMenu by remember { mutableStateOf(false) }
@@ -1066,6 +1228,7 @@ private fun ConversationHistoryRow(
         val moveProjectText = stringResource(R.string.project_move_action)
         val removeProjectText = stringResource(R.string.project_remove_action)
         val exportText = stringResource(R.string.action_export)
+        val copyIdText = stringResource(R.string.action_copy_conversation_id)
         val batchSelectText = stringResource(R.string.conversation_batch_select_action)
         val deleteText = stringResource(R.string.action_delete)
         val overlayBackdrop = currentGlassOverlayBackdrop() ?: backdrop
@@ -1104,6 +1267,14 @@ private fun ConversationHistoryRow(
                     },
                 )
             }
+            GlassPopupItem(
+                text = copyIdText,
+                icon = rememberSymbolVector(MiuixIcons.Symbol.Copy),
+                onClick = {
+                    showActionMenu = false
+                    onCopyId()
+                },
+            )
             GlassPopupItem(
                 text = exportText,
                 icon = MiuixIcons.Glass.Download,
@@ -1157,8 +1328,8 @@ private fun ConversationHistoryRow(
                     content = menuContent,
                 )
             } else {
-                GlassPopup(
-                    show = showActionMenu,
+                GlassDropdownPopup(
+                    show = showActionMenu && !selectionMode,
                     onDismissRequest = { showActionMenu = false },
                     anchorBounds = actionMenuAnchorBounds,
                     backdrop = overlayBackdrop,
@@ -1504,7 +1675,7 @@ private fun PaneProjectFolderRow(
 
         val overlayBackdrop = currentGlassOverlayBackdrop() ?: backdrop
         TopLayer {
-            GlassPopup(
+            GlassDropdownPopup(
                 show = showMenu,
                 onDismissRequest = { showMenu = false },
                 anchorBounds = menuAnchorBounds,
