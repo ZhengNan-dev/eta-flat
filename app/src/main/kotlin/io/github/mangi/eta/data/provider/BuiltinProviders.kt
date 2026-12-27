@@ -8,6 +8,7 @@ import io.github.mangi.eta.data.model.ApiProtocol
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.model.OpenAiEndpointMode
+import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.model.ProviderSourceTypes
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -24,6 +25,7 @@ internal object BuiltinProviders {
     )
 
     const val OPENAI_ID = "builtin-openai"
+    const val CODEX_ID = "builtin-codex"
     const val ANTHROPIC_ID = "builtin-anthropic"
     const val GEMINI_ID = "builtin-gemini"
     const val XAI_ID = "builtin-xai"
@@ -50,20 +52,31 @@ internal object BuiltinProviders {
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
             endpointMode = OpenAiEndpointMode.RESPONSES,
         ),
+        OpenAiCompatibleProviderSetting(
+            id = CODEX_ID,
+            name = "Codex",
+            baseUrl = "https://chatgpt.com/backend-api/codex",
+            sourceType = ProviderSourceTypes.OPENAI,
+            isBuiltIn = true,
+            sortOrder = 1,
+            systemPrompt = DEFAULT_SYSTEM_PROMPT,
+            endpointMode = OpenAiEndpointMode.RESPONSES,
+            authMode = ProviderAuthModes.OPENAI_CHATGPT,
+        ),
         AnthropicProviderSetting(
             id = ANTHROPIC_ID,
             name = "Anthropic",
             baseUrl = "https://api.anthropic.com",
             sourceType = ProviderSourceTypes.ANTHROPIC,
             isBuiltIn = true,
-            sortOrder = 1,
+            sortOrder = 2,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
         ),
         GeminiProviderSetting(
             id = GEMINI_ID,
             name = "Gemini",
             isBuiltIn = true,
-            sortOrder = 2,
+            sortOrder = 3,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
         ),
         OpenAiCompatibleProviderSetting(
@@ -72,7 +85,7 @@ internal object BuiltinProviders {
             baseUrl = "https://api.x.ai/v1",
             sourceType = ProviderSourceTypes.XAI,
             isBuiltIn = true,
-            sortOrder = 3,
+            sortOrder = 4,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
             endpointMode = OpenAiEndpointMode.RESPONSES,
         ),
@@ -82,7 +95,7 @@ internal object BuiltinProviders {
             baseUrl = "https://api.deepseek.com/anthropic",
             sourceType = ProviderSourceTypes.DEEPSEEK,
             isBuiltIn = true,
-            sortOrder = 4,
+            sortOrder = 5,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
         ),
         OpenAiCompatibleProviderSetting(
@@ -91,7 +104,7 @@ internal object BuiltinProviders {
             baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
             sourceType = ProviderSourceTypes.BAILIAN,
             isBuiltIn = true,
-            sortOrder = 5,
+            sortOrder = 6,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
         ),
         OpenAiCompatibleProviderSetting(
@@ -100,7 +113,7 @@ internal object BuiltinProviders {
             baseUrl = "https://ark.cn-beijing.volces.com/api/v3",
             sourceType = ProviderSourceTypes.VOLCENGINE,
             isBuiltIn = true,
-            sortOrder = 6,
+            sortOrder = 7,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
             endpointMode = OpenAiEndpointMode.RESPONSES,
         ),
@@ -110,7 +123,7 @@ internal object BuiltinProviders {
             baseUrl = "https://open.bigmodel.cn/api/v1",
             sourceType = ProviderSourceTypes.ZHIPU,
             isBuiltIn = true,
-            sortOrder = 7,
+            sortOrder = 8,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
             endpointMode = OpenAiEndpointMode.RESPONSES,
         ),
@@ -120,7 +133,7 @@ internal object BuiltinProviders {
             baseUrl = "https://tokenhub.tencentmaas.com/v1",
             sourceType = ProviderSourceTypes.HUNYUAN,
             isBuiltIn = true,
-            sortOrder = 8,
+            sortOrder = 9,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
             endpointMode = OpenAiEndpointMode.RESPONSES,
         ),
@@ -130,7 +143,7 @@ internal object BuiltinProviders {
             baseUrl = "https://api.moonshot.cn/anthropic",
             sourceType = ProviderSourceTypes.MOONSHOT,
             isBuiltIn = true,
-            sortOrder = 9,
+            sortOrder = 10,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
         ),
         AnthropicProviderSetting(
@@ -139,7 +152,7 @@ internal object BuiltinProviders {
             baseUrl = "https://api.minimaxi.com/anthropic",
             sourceType = ProviderSourceTypes.MINIMAX,
             isBuiltIn = true,
-            sortOrder = 10,
+            sortOrder = 11,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
         ),
         OpenAiCompatibleProviderSetting(
@@ -148,7 +161,7 @@ internal object BuiltinProviders {
             baseUrl = "https://api.xiaomimimo.com/v1",
             sourceType = ProviderSourceTypes.MIMO,
             isBuiltIn = true,
-            sortOrder = 11,
+            sortOrder = 12,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
         ),
         OpenAiCompatibleProviderSetting(
@@ -157,7 +170,7 @@ internal object BuiltinProviders {
             baseUrl = "https://api.stepfun.com/v1",
             sourceType = ProviderSourceTypes.STEPFUN,
             isBuiltIn = true,
-            sortOrder = 12,
+            sortOrder = 13,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
         ),
         OpenAiCompatibleProviderSetting(
@@ -166,7 +179,7 @@ internal object BuiltinProviders {
             baseUrl = "https://openrouter.ai/api/v1",
             sourceType = ProviderSourceTypes.OPENROUTER,
             isBuiltIn = true,
-            sortOrder = 13,
+            sortOrder = 14,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
         ),
         OpenAiCompatibleProviderSetting(
@@ -175,7 +188,7 @@ internal object BuiltinProviders {
             baseUrl = "https://api.siliconflow.cn/v1",
             sourceType = ProviderSourceTypes.SILICONFLOW,
             isBuiltIn = true,
-            sortOrder = 14,
+            sortOrder = 15,
             systemPrompt = DEFAULT_SYSTEM_PROMPT,
         ),
     )

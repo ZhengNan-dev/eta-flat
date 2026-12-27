@@ -31,17 +31,11 @@
     <string name="scheduled_model_current_default">目前預設：%1$s</string>
     <string name="scheduled_model_use_global_default">使用全域設定中的預設模型</string>
     <string name="scheduled_model_follow_default_named">跟隨預設（%1$s）</string>
-    <string name="scheduled_detail_field_notify_session">通知與對話</string>
-    <string name="scheduled_progress_badge_show">顯示進度</string>
     <string name="scheduled_progress_badge_show_full">顯示執行進度</string>
     <string name="scheduled_progress_badge_silent">靜默執行</string>
-    <string name="scheduled_session_badge_dedicated">固定頻道</string>
-    <string name="scheduled_session_badge_isolated">獨立歸檔</string>
-    <string name="scheduled_detail_field_capabilities">能力範圍</string>
     <string name="scheduled_detail_model_meta">模型：%1$s · %2$s · %3$s</string>
     <string name="scheduled_detail_capabilities_meta">能力：%1$s</string>
     <string name="scheduled_detail_memo_title">任務小記事本</string>
-    <string name="scheduled_detail_memo_title_with_hint">任務小記事本（供下次執行對比）</string>
     <string name="scheduled_action_clear_memo">清空記事本</string>
     <string name="scheduled_action_clear">清空</string>
     <string name="scheduled_detail_section_timeline">執行時間軸</string>
@@ -83,17 +77,13 @@
 
     <!-- 編輯頁 -->
     <string name="scheduled_editor_section_content">任務內容</string>
-    <string name="scheduled_editor_name_label">任務名稱</string>
-    <string name="scheduled_editor_name_placeholder">例如：每日晚間簡報</string>
     <string name="scheduled_editor_name_label_with_example">任務名稱（如：每日晚間簡報）</string>
     <string name="scheduled_editor_prompt_label">要 Eta 做什麼</string>
-    <string name="scheduled_editor_prompt_placeholder">用自然語言描述目標、資料來源與預期輸出格式</string>
     <string name="scheduled_editor_section_schedule">執行時間</string>
     <string name="scheduled_editor_trigger_time">觸發時間</string>
     <string name="scheduled_editor_interval_label">間隔週期</string>
     <string name="scheduled_editor_once_delay_label">從現在起延遲</string>
     <string name="scheduled_editor_cron_label">5 段 Cron 運算式（分 時 日 月 週）</string>
-    <string name="scheduled_editor_schedule_preview">排程預覽</string>
     <string name="scheduled_editor_section_delivery">通知方式</string>
     <string name="scheduled_editor_result_notification">結果通知</string>
     <string name="scheduled_editor_show_progress_title">執行時顯示進度通知</string>

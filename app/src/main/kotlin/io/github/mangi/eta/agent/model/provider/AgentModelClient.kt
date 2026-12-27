@@ -32,7 +32,6 @@ import org.json.JSONObject
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.AgentLoop
-import io.github.mangi.eta.agent.model.AgentLoopGuard
 import io.github.mangi.eta.agent.model.AgentMessage
 import io.github.mangi.eta.agent.model.AgentPromptBuilder
 import io.github.mangi.eta.agent.model.AgentToolBatchRecovery
@@ -146,10 +145,11 @@ internal object AgentModelClient {
         toolFilter: ((JSONArray) -> JSONArray)? = null,
         onContextSnapshot: (AgentContextSnapshot) -> Unit = {},
         onTranscript: (List<ConversationMessage>) -> Unit = {},
-        loopGuardConfig: AgentLoopGuard.Config? = null,
-        emitLoopGuardHardStopToUser: Boolean = true,
         externalSteeringPending: (() -> Boolean)? = null,
         earlyStopToolName: String? = null,
+        maxRounds: Int? = null,
+        repeatToolBreakerEnabled: Boolean = false,
+        goalToolsEnabled: Boolean = false,
         onLoopStopMeta: ((AgentLoop.StopMeta) -> Unit)? = null,
         onEvent: (AgentEvent) -> Unit = {},
     ): ModelResponse.Text {
@@ -178,6 +178,7 @@ internal object AgentModelClient {
                 memoryWritable = roleplayContext == null,
                 capabilities = capabilities,
                 localWebSearch = !effectiveConfig.usesHostedWebSearch,
+                goalTools = goalToolsEnabled,
                 disabledTools = Prefs.disabledTools(),
             )
             for (index in 0 until additionalTools.length()) {
@@ -311,14 +312,10 @@ internal object AgentModelClient {
             roleplayContext = roleplayContext,
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
-            loopGuard = when {
-                rewriteReply || activeProfile == AgentToolProfile.PURE_CHAT -> null
-                loopGuardConfig != null -> AgentLoopGuard(loopGuardConfig)
-                else -> AgentLoopGuard()
-            },
-            emitLoopGuardHardStopToUser = emitLoopGuardHardStopToUser,
             externalSteeringPending = externalSteeringPending,
             earlyStopToolName = earlyStopToolName,
+            maxRounds = maxRounds,
+            repeatToolBreakerEnabled = repeatToolBreakerEnabled,
         )
         val result = try {
             if (compactOnly) loop.compactOnly() else loop.run()
@@ -453,7 +450,7 @@ internal object AgentModelClient {
         val subagentTools: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
         val toolProfile: String = AgentToolProfile.ALL.wireValue,
         val skillGitHubTools: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SKILL_GITHUB_TOOLS),
-        val orchestratorEnabled: Boolean = false,
+        val ultraMode: Boolean = false,
         val authMode: String = ProviderAuthModes.API_KEY,
     ) {
         val usesHostedWebSearch: Boolean

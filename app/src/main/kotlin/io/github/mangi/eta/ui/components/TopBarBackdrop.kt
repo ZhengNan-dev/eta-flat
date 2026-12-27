@@ -17,11 +17,10 @@ import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 @Composable
 internal fun progressiveTopBarBackdrop(backdrop: Backdrop?): Backdrop? =
-    backdrop.takeIf { LocalAppearanceSettings.current.progressiveBlurEnabled && isRuntimeShaderSupported() }
+    backdrop.takeIf { LocalAppearanceSettings.current.progressiveBlurEnabled && runtimeShaderSupported }
 
 @Composable
 internal fun TopBarBackdrop(

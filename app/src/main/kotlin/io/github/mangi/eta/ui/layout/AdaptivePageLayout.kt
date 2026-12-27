@@ -29,10 +29,22 @@ import io.github.mangi.eta.ui.app.LocalPlatformDensity
 import kotlin.math.roundToInt
 
 private val WideScreenMinWidth = 600.dp
-private val MaxPageContentWidth = 800.dp
+internal val MaxPageContentWidth = 800.dp
+internal val MaxChatContentWidth = MaxPageContentWidth
 private const val FLOATING_BOTTOM_CORNER_LIFT_RATIO = 0.42f
 private val FloatingBottomMinTotalPadding = 12.dp
 private val FloatingBottomMaxCornerTotalPadding = 26.dp
+
+internal fun adaptiveGridColumnCount(
+    availableWidth: Dp,
+    minColumnWidth: Dp = 180.dp,
+    minColumns: Int = 2,
+    maxColumns: Int = 4,
+): Int {
+    if (availableWidth <= 0.dp) return minColumns
+    val raw = (availableWidth / minColumnWidth).toInt()
+    return raw.coerceIn(minColumns, maxColumns)
+}
 
 @Composable
 fun rememberIsWideScreen(): Boolean {

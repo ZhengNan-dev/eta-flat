@@ -12,7 +12,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -326,15 +325,17 @@ class AgentConsolidatedToolsTest {
             capabilities = AgentToolCapabilities(rootAvailable = true, lsposedAvailable = true),
         )
         val names = full.toolNames()
-        assertEquals(61, names.size)
+        assertEquals(66, names.size)
         assertTrue(
             setOf(
+                "app_functions",
                 "device_info", "device_control",
                 "calendar", "alarm", "note",
                 "personal_search", "personal_activity", "read_credentials",
                 "read_personal_item", "summarize_bills",
                 "image_search", "update_task_list", "ask_user_question",
                 "plugin_list", "plugin_validate", "plugin_stage_install",
+                "mind_read", "mind_update", "mind_write_brief", "mind_forget",
             ).all { it in names },
         )
         assertTrue(AgentConsolidatedTools.legacyToolNames.none { it in names })

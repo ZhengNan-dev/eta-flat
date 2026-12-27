@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.ContentPasteGo
 import androidx.compose.material.icons.rounded.Description
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
@@ -39,7 +41,6 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Notifications
@@ -80,6 +81,7 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "get_current_context" -> Icons.Rounded.Smartphone
     "open_app", "launch_app" -> Icons.Rounded.Apps
     "open_uri" -> Icons.AutoMirrored.Rounded.OpenInNew
+    "app_functions" -> Icons.Rounded.Dashboard
     "browser_use", "网页浏览", "網頁瀏覽", "Web browsing", "Browse web" -> Icons.Rounded.Language
     "web_search", "web_search_call", "网页搜索", "網頁搜尋", "Web search" -> Icons.Rounded.TravelExplore
     "image_search", "搜图", "搜尋圖片", "Image search" -> Icons.Rounded.Image
@@ -91,15 +93,20 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "code_interpreter", "code_interpreter_call", "代码执行", "程式碼執行", "Code execution", "Code interpreter" -> Icons.Rounded.Terminal
     "computer", "computer_call", "计算机操作", "電腦操作", "Computer use" -> Icons.Rounded.Computer
     "image_generation", "image_generation_call", "generate_image", "图像生成", "影像生成", "圖片生成", "Image generation" -> Icons.Rounded.Image
+    "generate_widget", "交互卡片", "互動卡片", "Interactive card" -> Icons.Rounded.Dashboard
     "mcp_call", "MCP 工具", "MCP tool" -> Icons.Rounded.Extension
-    "memory_get", "memory_write", "character_memory_get", "character_memory_write" ->
+    "memory_get", "memory_write", "character_memory_get", "character_memory_write",
+    "mind_read", "mind_update" ->
         Icons.Rounded.Psychology
+    "mind_write_brief" -> Icons.Rounded.Description
+    "mind_forget" -> Icons.AutoMirrored.Rounded.Backspace
     "release_gui" -> Icons.Rounded.Smartphone
     "present_to_user" -> Icons.AutoMirrored.Rounded.OpenInNew
     "press_key" -> Icons.Rounded.KeyboardCommandKey
     "open_system_panel" -> Icons.Rounded.WebAsset
     "read_image" -> Icons.Rounded.Image
     "update_task_list" -> Icons.Rounded.Checklist
+    "create_goal", "get_goal", "update_goal" -> Icons.Rounded.Flag
     "ask_user_question" -> Icons.AutoMirrored.Rounded.HelpOutline
     "skills_list", "skills_read", "skills_read_resource",
     "skills_list_curated", "skills_inspect_github", "skills_install_from_github",

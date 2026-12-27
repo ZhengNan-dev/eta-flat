@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.components.chat
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -10,11 +11,18 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
+import io.github.mangi.eta.data.model.ProviderAuthModes
+import io.github.mangi.eta.data.repository.CodexQuotaRepository
+import io.github.mangi.eta.data.repository.CodexQuotaState
+import io.github.mangi.eta.data.repository.ProviderRepository
+import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import io.github.mangi.eta.ui.model.formatContextUsage
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -32,6 +40,7 @@ import androidx.compose.runtime.setValue
 @Composable
 internal fun AgentContextUsageButton(
     usage: AgentContextUsageUi,
+    currentProviderId: String? = null,
     inputContainerTopPx: Float = 0f,
     onCompact: () -> Unit = {},
     canCompact: Boolean = false,
@@ -66,15 +75,45 @@ internal fun AgentContextUsageButton(
         summary.replace('\n', ' '),
     )
     var showPopover by remember { mutableStateOf(false) }
+    // 当前会话选用 Codex（ChatGPT 登录）时，打开弹窗才拉取订阅额度；其他提供商不显示、不请求。
+    // 必须按会话绑定的有效提供商判定：打开旧 Codex 会话时全局默认可能已切到其他提供商，
+    // 按全局选中判定会让额度区消失。未传有效提供商时回落全局选中。
+    val selectedProviderId by RuntimeConfigRepository.selectedProviderIdFlow()
+        .collectAsStateWithLifecycle(initialValue = null)
+    val providers by ProviderRepository.providersFlow()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val effectiveProviderId = currentProviderId ?: selectedProviderId
+    val codexProviderId = providers
+        .firstOrNull { it.id == effectiveProviderId && it.authMode == ProviderAuthModes.OPENAI_CHATGPT }
+        ?.id
+    var codexQuotaState by remember(codexProviderId) {
+        mutableStateOf<CodexQuotaState?>(null)
+    }
+    LaunchedEffect(showPopover, codexProviderId) {
+        if (!showPopover || codexProviderId == null) return@LaunchedEffect
+        codexQuotaState = CodexQuotaState.Loading
+        codexQuotaState = try {
+            CodexQuotaState.Loaded(CodexQuotaRepository.fetch(codexProviderId))
+        } catch (_: Exception) {
+            CodexQuotaState.Failed
+        }
+    }
     var buttonTopPx by remember { mutableFloatStateOf(0f) }
     var buttonBottomPx by remember { mutableFloatStateOf(0f) }
     var measuredPopupHeightPx by remember { mutableFloatStateOf(0f) }
     val popupAnchor = rememberGlassPopupAnchor()
+    val density = LocalDensity.current
+    val estimatedPopupHeightPx = with(density) { 560.dp.toPx() }
     val popupLayout = rememberInputBarPopupLayout(
         inputContainerTopPx = inputContainerTopPx,
         anchorTopPx = buttonTopPx,
         anchorBottomPx = buttonBottomPx,
-        measuredHeightPx = measuredPopupHeightPx,
+        // 首次打开尚无实测高度：给整卡预估高，gap 才能按整卡反推停在输入框上方；
+        // 传 0 时 gap 只按锚点底边算，变形弹窗面板会落到不可见位置打不开。
+        measuredHeightPx = if (measuredPopupHeightPx > 0f) measuredPopupHeightPx else estimatedPopupHeightPx,
+        // Token 统计卡含额度区后高于玻璃弹窗默认上限；放高到输入框上方可用空间，
+        // 让全部内容一次显示完整，不再截断底部按钮。
+        defaultMaxHeightDp = 760.dp,
     )
     val indicatorContent: @Composable () -> Unit = {
         CircularProgressIndicator(
@@ -94,11 +133,13 @@ internal fun AgentContextUsageButton(
 
     Box(modifier = modifier) {
         IconButton(
-            onClick = { showPopover = !showPopover },
-            minWidth = 34.dp,
-            minHeight = 34.dp,
+            onClick = { showPopover = true },
+            // 圆环视觉只有 16dp，点击区放大到与输入栏其他操作一致的 40dp，
+            // 避免紧挨发送键时点偏、误以为统计唤不出。
+            minWidth = 40.dp,
+            minHeight = 40.dp,
             modifier = Modifier
-                .glassPopupAnchor(anchor = popupAnchor, cornerRadius = 17.dp)
+                .glassPopupAnchor(anchor = popupAnchor, cornerRadius = 20.dp)
                 .onGloballyPositioned {
                     val bounds = it.boundsInWindow()
                     buttonTopPx = bounds.top
@@ -117,6 +158,11 @@ internal fun AgentContextUsageButton(
             onCompact = onCompact,
             onDismissRequest = { showPopover = false },
             onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
+            codexQuotaState = if (codexProviderId == null) {
+                null
+            } else {
+                codexQuotaState ?: CodexQuotaState.Loading
+            },
             show = showPopover,
             anchor = popupAnchor,
             anchorContent = indicatorContent,

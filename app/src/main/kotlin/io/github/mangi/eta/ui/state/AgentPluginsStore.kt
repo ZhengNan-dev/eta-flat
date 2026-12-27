@@ -13,6 +13,10 @@ import io.github.mangi.eta.agent.plugin.model.InstalledPluginRecord
 import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
 import io.github.mangi.eta.agent.plugin.model.PluginAuthType
 import io.github.mangi.eta.agent.plugin.model.PluginSurface
+import io.github.mangi.eta.agent.plugin.market.PluginMarketCategory
+import io.github.mangi.eta.agent.plugin.market.PluginMarketEntry
+import io.github.mangi.eta.agent.plugin.market.PluginMarketRepository
+import io.github.mangi.eta.agent.plugin.market.PluginMarketSource
 import io.github.mangi.eta.agent.plugin.model.PluginViewDocument
 import io.github.mangi.eta.agent.plugin.runtime.PluginManager
 import io.github.mangi.eta.agent.plugin.runtime.PluginPendingInstallStore
@@ -49,6 +53,16 @@ internal data class AgentPluginsUiState(
     val isImporting: Boolean = false,
     val busyPluginId: String? = null,
     val notice: PluginNoticeUi? = null,
+    // ---- 插件市场 ----
+    val marketEnabled: Boolean = true,
+    val marketSources: List<PluginMarketSource> = emptyList(),
+    val marketEntries: List<PluginMarketEntry> = emptyList(),
+    val marketCategories: List<PluginMarketCategory> = emptyList(),
+    val marketSelectedCategory: String? = null,
+    val marketLoading: Boolean = false,
+    val marketLoaded: Boolean = false,
+    val marketSourceErrors: List<String> = emptyList(),
+    val marketInstallingKey: String? = null,
 )
 
 @Immutable
@@ -67,11 +81,14 @@ internal class AgentPluginsStore(
 ) {
     private val appContext = context.applicationContext
     private val manager = PluginManager.get(appContext)
+    private val marketRepository = PluginMarketRepository(appContext)
 
     var uiState by mutableStateOf(
         AgentPluginsUiState(
             plugins = manager.listPlugins(),
             pendingInstalls = PluginPendingInstallStore.pending.value,
+            marketEnabled = marketRepository.isEnabled(),
+            marketSources = marketRepository.sources(),
         ),
     )
         private set
@@ -341,11 +358,18 @@ internal class AgentPluginsStore(
                     )
                 },
                 onFailure = { err ->
+                    val raw = err.message ?: "插件格式或校验未通过"
+                    val hint = if ("manifest.json" in raw) {
+                        "\n\n提示：Eta 只支持内含 manifest.json 的 .etaplugin/.zip/.tgz；" +
+                            "只有 package.json 的 DSH/Node 插件需先让 AI 用 plugin-builder 技能移植适配。"
+                    } else {
+                        ""
+                    }
                     uiState.copy(
                         isImporting = false,
                         notice = PluginNoticeUi(
                             title = "导入失败",
-                            message = err.message ?: "插件格式或校验未通过",
+                            message = raw + hint,
                             isError = true,
                         ),
                     )
@@ -410,6 +434,152 @@ internal class AgentPluginsStore(
             uiState = uiState.copy(
                 busyPluginId = null,
                 notice = PluginNoticeUi(title = "已卸载", message = "插件及其私有数据已移除。"),
+            )
+        }
+    }
+
+    // ---- 插件市场 ----
+
+    fun setMarketEnabled(enabled: Boolean) {
+        marketRepository.setEnabled(enabled)
+        uiState = uiState.copy(marketEnabled = enabled)
+        if (enabled) ensureMarketLoaded()
+    }
+
+    /** 首次进入市场页时拉取索引；已加载过则不重复请求（手动刷新走 [refreshMarket]）。 */
+    fun ensureMarketLoaded() {
+        if (!uiState.marketEnabled || uiState.marketLoading || uiState.marketLoaded) return
+        refreshMarket()
+    }
+
+    fun refreshMarket() {
+        if (!uiState.marketEnabled || uiState.marketLoading) return
+        uiState = uiState.copy(marketLoading = true)
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { marketRepository.fetchAll() }
+            }
+            uiState = result.fold(
+                onSuccess = { fetched ->
+                    uiState.copy(
+                        marketLoading = false,
+                        marketLoaded = true,
+                        marketEntries = fetched.entries,
+                        marketCategories = fetched.categories,
+                        marketSourceErrors = fetched.sourceErrors,
+                        marketSelectedCategory = uiState.marketSelectedCategory
+                            ?.takeIf { selected -> fetched.categories.any { it.id == selected } },
+                    )
+                },
+                onFailure = { err ->
+                    uiState.copy(
+                        marketLoading = false,
+                        marketLoaded = true,
+                        marketSourceErrors = listOf(err.message ?: "市场索引拉取失败"),
+                    )
+                },
+            )
+        }
+    }
+
+    fun selectMarketCategory(categoryId: String?) {
+        uiState = uiState.copy(marketSelectedCategory = categoryId)
+    }
+
+    fun addMarketSource(name: String, url: String) {
+        val result = runCatching { marketRepository.addSource(name, url) }
+        uiState = result.fold(
+            onSuccess = { sources ->
+                uiState.copy(marketSources = sources, marketLoaded = false)
+            },
+            onFailure = { err ->
+                uiState.copy(
+                    notice = PluginNoticeUi(
+                        title = "添加来源失败",
+                        message = err.message ?: "来源地址不合法",
+                        isError = true,
+                    ),
+                )
+            },
+        )
+        if (result.isSuccess) refreshMarket()
+    }
+
+    fun removeMarketSource(sourceId: String) {
+        val sources = marketRepository.removeSource(sourceId)
+        uiState = uiState.copy(marketSources = sources, marketLoaded = false)
+        refreshMarket()
+    }
+
+    fun restoreDefaultMarketSources() {
+        val sources = marketRepository.restoreDefaultSources()
+        uiState = uiState.copy(marketSources = sources, marketLoaded = false)
+        refreshMarket()
+    }
+
+    /**
+     * 下载市场插件并校验，成功后在页面顶部出现权限确认卡，
+     * 用户确认后才真正安装；格式不兼容时明确报错。
+     */
+    fun installMarketEntry(entry: PluginMarketEntry) {
+        if (uiState.marketInstallingKey != null || uiState.isImporting) return
+        uiState = uiState.copy(marketInstallingKey = entry.key)
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { marketRepository.stageMarketInstall(entry) }
+            }
+            uiState = result.fold(
+                onSuccess = { pending ->
+                    uiState.copy(
+                        marketInstallingKey = null,
+                        notice = PluginNoticeUi(
+                            title = "已下载并校验通过",
+                            message = "「${pending.manifest.name}」请在页面顶部的确认卡中核对权限后完成安装。",
+                        ),
+                    )
+                },
+                onFailure = { err ->
+                    uiState.copy(
+                        marketInstallingKey = null,
+                        notice = PluginNoticeUi(
+                            title = "安装失败",
+                            message = err.message ?: "下载或校验未通过",
+                            isError = true,
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    /** 从直链导入插件包：下载 → 校验 → 权限确认卡，与市场安装同一链路。 */
+    fun importFromLink(url: String) {
+        if (uiState.isImporting || uiState.marketInstallingKey != null) return
+        uiState = uiState.copy(isImporting = true)
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { marketRepository.stageLinkImport(url) }
+            }
+            uiState = result.fold(
+                onSuccess = { pending ->
+                    uiState.copy(
+                        isImporting = false,
+                        notice = PluginNoticeUi(
+                            title = "已下载并校验通过",
+                            message = "「${pending.manifest.name}」请在页面顶部的确认卡中核对权限后完成安装。",
+                        ),
+                    )
+                },
+                onFailure = { err ->
+                    uiState.copy(
+                        isImporting = false,
+                        notice = PluginNoticeUi(
+                            title = "链接导入失败",
+                            message = err.message ?: "下载或校验未通过",
+                            isError = true,
+                        ),
+                    )
+                },
             )
         }
     }

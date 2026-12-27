@@ -49,6 +49,22 @@ internal object SpeechVoicePresets {
         SpeechVoicePreset("zh_male_shenyeboke_uranus_bigtts", R.string.speech_voice_doubao_podcast, R.string.speech_voice_male),
     )
 
+    private val doubaoV3Presets = listOf(
+        SpeechVoicePreset("multi_female_tuanzi_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_tuanzi, R.string.speech_voice_multilingual_female),
+        SpeechVoicePreset("multi_female_xiaohe_taiwan_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_xiaohe, R.string.speech_voice_multilingual_female),
+        SpeechVoicePreset("multi_male_m191_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_yunzhou, R.string.speech_voice_multilingual_male),
+        SpeechVoicePreset("multi_male_taocheng_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_xiaotian, R.string.speech_voice_multilingual_male),
+        SpeechVoicePreset("multi_female_wenroushunv_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_wenroushunv, R.string.speech_voice_multilingual_female),
+        SpeechVoicePreset("multi_female_wenrouxiaoya_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_wenrouxiaoya, R.string.speech_voice_multilingual_female),
+        SpeechVoicePreset("multi_female_zhixingnv_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_zhixingnv, R.string.speech_voice_multilingual_female),
+        SpeechVoicePreset("multi_male_youyoujunzi_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_youyoujunzi, R.string.speech_voice_multilingual_male),
+        SpeechVoicePreset("multi_male_yangguangqingnian_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_yangguangqingnian, R.string.speech_voice_multilingual_male),
+        SpeechVoicePreset("multi_male_ruyayichen_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_yichen, R.string.speech_voice_multilingual_male),
+        SpeechVoicePreset("multi_male_shenyeboke_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_podcast, R.string.speech_voice_multilingual_male),
+        SpeechVoicePreset("multi_female_dacey_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_dacey, R.string.speech_voice_multilingual_female),
+        SpeechVoicePreset("multi_male_jamie_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_jamie, R.string.speech_voice_multilingual_male),
+    )
+
     private val gemini = listOf(
         SpeechVoicePreset("Kore", R.string.speech_voice_gemini_kore, R.string.speech_voice_firm),
         SpeechVoicePreset("Puck", R.string.speech_voice_gemini_puck, R.string.speech_voice_upbeat),
@@ -88,9 +104,9 @@ internal object SpeechVoicePresets {
         SpeechVoicePreset("tide", R.string.speech_voice_deepseek_tide, R.string.speech_voice_male),
     )
 
-    fun forProvider(provider: TtsProvider): List<SpeechVoicePreset> = when (provider) {
+    fun forProvider(provider: TtsProvider, doubaoV3: Boolean = false): List<SpeechVoicePreset> = when (provider) {
         TtsProvider.QWEN -> qwen
-        TtsProvider.DOUBAO -> doubao
+        TtsProvider.DOUBAO -> if (doubaoV3) doubaoV3Presets else doubao
         TtsProvider.GEMINI -> gemini
         TtsProvider.MINIMAX -> minimax
         TtsProvider.MIMO -> mimo

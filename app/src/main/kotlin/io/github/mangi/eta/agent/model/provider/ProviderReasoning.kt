@@ -30,19 +30,17 @@ internal object ProviderReasoning {
         }
         when (compat.thinkingFormat) {
             OpenAiChatThinkingFormat.OPENAI_EFFORT -> {
-                val wireValue = if (effort == ReasoningEffort.OFF) {
-                    "none"
-                } else {
-                    resolveMappedEffort(compat.dialectLabel, compat.effortMap, effort).wireValue
+                val wireValue = when {
+                    effort == ReasoningEffort.OFF -> "none"
+                    else -> resolveMappedEffort(compat.dialectLabel, compat.effortMap, effort).wireValue
                 }
                 request.put("reasoning_effort", wireValue)
             }
 
             OpenAiChatThinkingFormat.OPENROUTER_OBJECT -> {
-                val wireValue = if (effort == ReasoningEffort.OFF) {
-                    "none"
-                } else {
-                    resolveMappedEffort(compat.dialectLabel, compat.effortMap, effort).wireValue
+                val wireValue = when {
+                    effort == ReasoningEffort.OFF -> "none"
+                    else -> resolveMappedEffort(compat.dialectLabel, compat.effortMap, effort).wireValue
                 }
                 val reasoning = request.optJSONObject("reasoning") ?: JSONObject()
                 reasoning.put("effort", wireValue)

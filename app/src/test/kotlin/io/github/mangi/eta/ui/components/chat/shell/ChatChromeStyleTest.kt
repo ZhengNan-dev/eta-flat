@@ -11,8 +11,8 @@ class ChatChromeStyleTest {
 
     @Test
     fun persistedValueFallbacksToFlatMinimal() {
-        assertEquals(ChatChromeStyle.FLAT_MINIMAL, ChatChromeStyle.fromPersistedValue(null))
-        assertEquals(ChatChromeStyle.FLAT_MINIMAL, ChatChromeStyle.fromPersistedValue("unknown"))
+        assertEquals(ChatChromeStyle.LIQUID_GLASS, ChatChromeStyle.fromPersistedValue(null))
+        assertEquals(ChatChromeStyle.LIQUID_GLASS, ChatChromeStyle.fromPersistedValue("unknown"))
         assertEquals(ChatChromeStyle.FLAT_MINIMAL, ChatChromeStyle.fromPersistedValue("flat_minimal"))
         assertEquals(ChatChromeStyle.LIQUID_GLASS, ChatChromeStyle.fromPersistedValue("liquid_glass"))
     }
@@ -34,7 +34,7 @@ class ChatChromeStyleTest {
         )
         assertEquals(0.46f, resolveFlatChromeFillAlpha(veryTransparent, isDark = false), 0.0001f)
         assertEquals(0.46f, resolveFlatChromeFillAlpha(veryTransparent, isDark = true), 0.0001f)
-        assertEquals(0.62f, resolveFlatInputFillAlpha(veryTransparent, isDark = false), 0.0001f)
+        assertEquals(0.88f, resolveFlatInputFillAlpha(veryTransparent, isDark = false), 0.0001f)
 
         val midBg = ChatBackgroundSettings(
             type = ChatBackgroundType.CUSTOM_IMAGE,
@@ -43,7 +43,7 @@ class ChatChromeStyleTest {
         val lightChromeAlpha = resolveFlatChromeFillAlpha(midBg, isDark = false)
         val lightInputAlpha = resolveFlatInputFillAlpha(midBg, isDark = false)
         assertTrue(lightChromeAlpha in 0.60f..0.70f)
-        assertTrue(lightInputAlpha in 0.70f..0.80f)
+        assertTrue(lightInputAlpha in 0.88f..0.94f)
 
         val veryOpaque = ChatBackgroundSettings(
             type = ChatBackgroundType.PRESET_GRADIENT,
@@ -51,7 +51,7 @@ class ChatChromeStyleTest {
         )
         assertEquals(0.76f, resolveFlatChromeFillAlpha(veryOpaque, isDark = false), 0.0001f)
         assertEquals(0.72f, resolveFlatChromeFillAlpha(veryOpaque, isDark = true), 0.0001f)
-        assertEquals(0.86f, resolveFlatInputFillAlpha(veryOpaque, isDark = false), 0.0001f)
-        assertEquals(0.84f, resolveFlatInputFillAlpha(veryOpaque, isDark = true), 0.0001f)
+        assertEquals(0.94f, resolveFlatInputFillAlpha(veryOpaque, isDark = false), 0.0001f)
+        assertEquals(0.94f, resolveFlatInputFillAlpha(veryOpaque, isDark = true), 0.0001f)
     }
 }

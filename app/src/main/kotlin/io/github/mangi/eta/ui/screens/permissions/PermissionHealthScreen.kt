@@ -12,9 +12,11 @@ import io.github.mangi.eta.ui.components.label
 import io.github.mangi.eta.ui.model.PermissionHealthAction
 import io.github.mangi.eta.ui.model.PermissionHealthItemUi
 import io.github.mangi.eta.ui.model.PermissionHealthUiState
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -29,6 +31,34 @@ fun PermissionHealthScreen(
         onBack = { onAction(PermissionHealthAction.NavigateBack) },
         modifier = modifier,
     ) {
+        item(key = "root_grant") {
+            Card(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .padding(top = 12.dp, bottom = 4.dp),
+            ) {
+                TextButton(
+                    text = stringResource(
+                        if (state.rootGranting) {
+                            R.string.ui_permission_root_granting
+                        } else {
+                            R.string.ui_permission_root_grant_all
+                        },
+                    ),
+                    onClick = { onAction(PermissionHealthAction.RootGrantAll) },
+                    enabled = !state.rootGranting,
+                    colors = ButtonDefaults.textButtonColors(),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+                Text(
+                    text = state.rootGrantMessage
+                        ?: stringResource(R.string.ui_permission_root_grant_summary),
+                    fontSize = MiuixTheme.textStyles.body2.fontSize,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
         item(key = "card") {
             SmallTitle(stringResource(R.string.ui_permissions_and_status_35f368))
             Card(

@@ -23,6 +23,7 @@ import io.github.mangi.eta.agent.model.provider.ProviderUrls
 import io.github.mangi.eta.data.model.ApiProtocol
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ProviderSetting
+import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.provider.allowedProtocols
 import io.github.mangi.eta.ui.components.GlassSpinnerPreference
 import io.github.mangi.eta.ui.components.SecureTextField
@@ -101,7 +102,7 @@ internal fun ProviderConnectionFields(
             },
         )
     }
-    if (accountMode != null) {
+    if (accountMode != null && provider.id != BuiltinProviders.CODEX_ID) {
         GlassSpinnerPreference(
             title = authMethodTitle,
             items = listOf(DropdownItem(text = "API Key"), DropdownItem(text = accountLoginLabel)),

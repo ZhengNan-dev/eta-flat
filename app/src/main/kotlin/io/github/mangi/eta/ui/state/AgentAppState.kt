@@ -12,6 +12,16 @@ import androidx.compose.runtime.snapshots.Snapshot
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.RootAccess
+import io.github.mangi.eta.agent.goal.GoalContinuationPolicy
+import io.github.mangi.eta.agent.goal.GoalSnapshot
+import io.github.mangi.eta.agent.goal.GoalStatus
+import io.github.mangi.eta.agent.goal.GoalStore
+import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
+import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
+import io.github.mangi.eta.agent.model.AgentComposerDirectives
+import io.github.mangi.eta.agent.model.AgentComposerMessageCodec
+import io.github.mangi.eta.agent.model.AgentContextReference
+import io.github.mangi.eta.agent.model.AgentExplicitSkillInvocation
 import io.github.mangi.eta.agent.model.AgentFileReference
 import io.github.mangi.eta.agent.model.AgentFileReferencePolicy
 import io.github.mangi.eta.agent.model.AgentFileReferencePromptCodec
@@ -30,6 +40,7 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentConversationIdentity
 import io.github.mangi.eta.agent.runtime.AgentConversationIdentity.archiveConversationId
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
+import io.github.mangi.eta.agent.mind.MindPulseCoordinator
 import io.github.mangi.eta.agent.runtime.AgentExecutionService
 import io.github.mangi.eta.agent.runtime.archive.AgentExternalArchivePayload
 import io.github.mangi.eta.agent.runtime.archive.AgentRunArchiveStore
@@ -38,11 +49,19 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeClient
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.agent.runtime.ipc.AgentUiHandoffPayload
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunContext
+import io.github.mangi.eta.data.datastore.SettingsDataStore
+import io.github.mangi.eta.data.db.EtaDatabase
+import io.github.mangi.eta.data.db.MindProactiveDispatchEntity
+import io.github.mangi.eta.data.mind.MindMarkdownStructuredCodec
+import io.github.mangi.eta.data.mind.MindSettings
+import io.github.mangi.eta.data.mind.MindVaultRepository
+import io.github.mangi.eta.data.mind.MindVolume
+import io.github.mangi.eta.data.mind.PendingActionProposal
+import io.github.mangi.eta.data.mind.ProactiveDispatchStatus
 import io.github.mangi.eta.data.model.ScheduledTaskSessionMode
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.safeLogType
-import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.Project
 import io.github.mangi.eta.data.model.ProjectWorkingDirKind
@@ -62,19 +81,34 @@ import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.AgentModelPickerProjector
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
+import io.github.mangi.eta.ui.model.ComposerCallbacks
+import io.github.mangi.eta.ui.model.ComposerUiState
 import io.github.mangi.eta.ui.model.ConversationPaneUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.MessageEditUiState
+import io.github.mangi.eta.ui.model.MindBriefReaderUi
+import io.github.mangi.eta.ui.model.MindBriefSummaryUi
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
+import io.github.mangi.eta.ui.model.ProactiveConversationLeadUi
+import io.github.mangi.eta.ui.model.ProactiveDispatchUi
+import io.github.mangi.eta.ui.model.ProactiveHomeCallbacks
+import io.github.mangi.eta.ui.model.ProactivePendingActionUi
 import io.github.mangi.eta.ui.model.ProjectSummaryUi
 import io.github.mangi.eta.ui.components.chat.buildQuotedPreview
 import io.github.mangi.eta.ui.components.chat.prependQuotedMessage
 import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.model.QuotedMessageUi
+import io.github.mangi.eta.ui.model.QuietDeskFocusOverviewUi
 import io.github.mangi.eta.ui.model.SystemNoticeCode
-import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
+import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
+import io.github.mangi.eta.ui.state.composer.ComposerAutocompleteController
+import io.github.mangi.eta.ui.state.composer.ComposerBuiltinCommandIds
+import io.github.mangi.eta.ui.state.composer.ComposerDirectCommandIntent
+import io.github.mangi.eta.ui.state.composer.ComposerQueryContext
+import io.github.mangi.eta.ui.state.composer.ComposerSubmissionResolver
+import io.github.mangi.eta.ui.state.composer.ComposerSuggestionRegistry
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
@@ -179,12 +213,12 @@ internal class AgentAppState(
     private var conversationProjectIds: Map<String, String> = initialConversations.projectIds
     private var conversationToolProfiles: LinkedHashMap<String, AgentToolProfile> = loadConversationToolProfiles()
     private var draftToolProfile: AgentToolProfile? = null
-    private var conversationOrchestratorModes: LinkedHashMap<String, Boolean> = loadConversationOrchestratorModes()
-    private var draftOrchestratorEnabled: Boolean? = null
+    private var conversationUltraEnabled: LinkedHashMap<String, Boolean> = loadConversationUltraEnabled()
+    private var draftUltraEnabled: Boolean? = null
 
     var currentToolProfile by mutableStateOf(AgentToolProfile.ALL)
         private set
-    var currentOrchestratorEnabled by mutableStateOf(false)
+    var currentUltraEnabled by mutableStateOf(false)
         private set
 
     var projects by mutableStateOf<List<Project>>(initialConversations.projects)
@@ -193,16 +227,88 @@ internal class AgentAppState(
     /** 尚未落盘的新建对话所归属的项目 ID（来自项目行新建按钮或项目内新建对话）。 */
     private var draftProjectId by mutableStateOf<String?>(null)
 
+    private var latestUnreadProactiveDispatches: List<ProactiveDispatchUi> = emptyList()
+    private var latestFocusOverview: QuietDeskFocusOverviewUi = QuietDeskFocusOverviewUi()
+    private var mindDispatchesById: Map<String, MindProactiveDispatchEntity> = emptyMap()
+    private var mindDispatchesByConversationId: Map<String, MindProactiveDispatchEntity> = emptyMap()
+    private var busyPendingActionDispatchIds: Set<String> = emptySet()
+    private var pendingActionResultMessages: Map<String, String> = emptyMap()
+    private var locallyDismissedDispatchIds: Set<String> = emptySet()
+
+    private val proactiveHomeCallbacks = ProactiveHomeCallbacks(
+        onOpenDispatch = ::openProactiveDispatch,
+        onDismissDispatch = ::dismissProactiveDispatch,
+        onMuteDispatchTopic = ::muteProactiveDispatchTopic,
+        onApprovePendingAction = ::approveProactivePendingAction,
+        onRejectPendingAction = ::rejectProactivePendingAction,
+        onLoadBrief = ::loadProactiveBrief,
+        onExportBriefToWorkspace = ::exportProactiveBriefToWorkspace,
+    )
+    private val onOpenProactiveDispatchFromPane: (ProactiveDispatchUi) -> Unit = { item ->
+        openProactiveDispatch(item.id)
+    }
+    private val onDismissProactiveDispatchFromPane: (String) -> Unit = { dispatchId ->
+        dismissProactiveDispatch(dispatchId)
+    }
+
     val currentConversationProject: Project?
         get() {
             val projectId = selectedConversationId?.let(conversationProjectIds::get) ?: draftProjectId
             return projectId?.let { id -> projects.firstOrNull { it.id == id } }
         }
 
-    var homeState by mutableStateOf(
-        selectedConversationId?.let(conversationsById::get) ?: emptyChatState(defaultReasoningEffort(null))
+    /** 供壳层（`AgentAppRoot`）注册页面级跳转回调，供 `/` 指令无缝触发。 */
+    internal data class ComposerHostBridge(
+        val onOpenTerminal: () -> Unit = {},
+        val onOpenBrowser: () -> Unit = {},
+        val onExportCurrentConversation: () -> Unit = {},
     )
+
+    var composerHostBridge: ComposerHostBridge = ComposerHostBridge()
+
+    var composerUiState by mutableStateOf(ComposerUiState())
         private set
+
+    private val composerController: ComposerAutocompleteController by lazy(LazyThreadSafetyMode.NONE) {
+        ComposerAutocompleteController(
+            scope = scope,
+            registry = ComposerSuggestionRegistry.createDefault(
+                appContext = appContext,
+                currentProjectProvider = { currentConversationProject },
+            ),
+            queryContextProvider = ::buildComposerQueryContext,
+            onExecuteBuiltinCommand = ::executeComposerBuiltinCommand,
+            onStateChanged = { next -> composerUiState = next },
+        )
+    }
+
+    val composerCallbacks: ComposerCallbacks
+        get() = composerController.callbacks
+
+    private val rawHomeState = mutableStateOf(
+        decorateWithProactiveState(
+            conversationId = selectedConversationId,
+            state = selectedConversationId?.let(conversationsById::get)
+                ?: emptyChatState(defaultReasoningEffort(null)),
+        )
+    )
+
+    var homeState: AgentChatHomeUiState
+        get() = rawHomeState.value.let { current ->
+            val callbacks = composerCallbacks
+            val state = composerUiState
+            if (current.composerState === state && current.composerCallbacks === callbacks) {
+                current
+            } else {
+                current.copy(
+                    composerState = state,
+                    composerCallbacks = callbacks,
+                )
+            }
+        }
+        private set(value) {
+            rawHomeState.value = value
+        }
 
     var modelPickerState by mutableStateOf(AgentModelPickerUiState())
         private set
@@ -212,9 +318,38 @@ internal class AgentAppState(
             conversations = emptyList(),
             selectedConversationId = selectedConversationId,
             searchQuery = "",
+            onOpenProactiveDispatch = onOpenProactiveDispatchFromPane,
+            onDismissProactiveDispatch = onDismissProactiveDispatchFromPane,
         )
     )
         private set
+
+    private fun buildComposerQueryContext(): ComposerQueryContext {
+        val convId = selectedConversationId
+        val project = currentConversationProject
+        return ComposerQueryContext(
+            isStreaming = homeState.isStreaming,
+            isEditingMessage = homeState.messageEdit != null,
+            isRoleplay = homeState.roleplay != null,
+            hasMessages = homeState.messages.isNotEmpty() || homeState.hasEarlierMessages,
+            canCompactContext = homeState.canCompactContext,
+            currentConversationId = convId,
+            currentProjectId = project?.id,
+            conversations = conversationPaneState.conversations,
+            attachedFilePaths = homeState.pendingFileReferences.mapTo(mutableSetOf()) { it.reference.absolutePath },
+            workspaceRoot = ComposerSuggestionRegistry.resolveWorkspaceRoot(appContext, project),
+        )
+    }
+
+    private fun executeComposerBuiltinCommand(commandId: String) {
+        when (commandId) {
+            ComposerBuiltinCommandIds.COMPACT -> compactCurrentContext()
+            ComposerBuiltinCommandIds.STOP -> stopCurrentRun()
+            ComposerBuiltinCommandIds.TERMINAL -> composerHostBridge.onOpenTerminal()
+            ComposerBuiltinCommandIds.BROWSER -> composerHostBridge.onOpenBrowser()
+            ComposerBuiltinCommandIds.EXPORT -> composerHostBridge.onExportCurrentConversation()
+        }
+    }
 
     val currentConversationTitle: String?
         get() {
@@ -230,6 +365,7 @@ internal class AgentAppState(
         observeRuntimeSelection()
         observeDefaultReasoningPreferences()
         observeCharacterUpdates()
+        observeMindProactiveState()
         runtimeRecoveryInProgress.set(true)
         scope.launch(Dispatchers.IO) {
             try {
@@ -397,7 +533,7 @@ internal class AgentAppState(
             homeState.withCurrentReasoningCapabilities()
         }
         val conversationId = selectedConversationId
-        if (conversationId == null) homeState = resolved
+        if (conversationId == null) homeState = decorateWithProactiveState(null, resolved)
         else updateConversation(conversationId, resolved, updateTimestamp = false)
     }
 
@@ -563,15 +699,18 @@ internal class AgentAppState(
             draftProjectId = null
             draftToolProfile = null
             conversationToolProfiles = loadConversationToolProfiles()
-            draftOrchestratorEnabled = null
-            conversationOrchestratorModes = loadConversationOrchestratorModes()
+            draftUltraEnabled = null
+            conversationUltraEnabled = loadConversationUltraEnabled()
             refreshCurrentToolProfile()
             conversationPersistence = AgentConversationPersistence(snapshot)
             attachmentController.invalidatePendingOwner()
             currentDraftReasoningCustomized = false
-            homeState = selectedConversationId
-                ?.let(conversationsById::get)
-                ?: emptyChatState(defaultReasoningEffort(null))
+            homeState = decorateWithProactiveState(
+                conversationId = selectedConversationId,
+                state = selectedConversationId
+                    ?.let(conversationsById::get)
+                    ?: emptyChatState(defaultReasoningEffort(null)),
+            )
             refreshConversationModel()
             conversationPaneState = conversationPaneState.copy(
                 selectedConversationId = selectedConversationId,
@@ -609,7 +748,10 @@ internal class AgentAppState(
             (terminalRaceQuery as? AgentRuntimeClient.CompletedRunsQuery.Known)
                 ?.runs
                 .orEmpty()
-        val completedRuns = (initialCompletedRuns + terminalRaceCompletedRuns)
+        val directUiCompletedRuns = runCatching {
+            AgentRunRecoveryCoordinator.loadPendingUiCompletedRuns(appContext)
+        }.getOrDefault(emptyList())
+        val completedRuns = (initialCompletedRuns + terminalRaceCompletedRuns + directUiCompletedRuns)
             .associateBy { completed ->
                 completed.result.runId.ifBlank { completed.handoff.id }
             }
@@ -873,15 +1015,28 @@ internal class AgentAppState(
 
     private suspend fun importArchivedExternalRuns(
         includeIsolatedScheduledKey: String? = null,
+        includeMindConversationKey: String? = null,
     ) {
+        val existingConversationIds = withContext(Dispatchers.Main.immediate) {
+            conversationsById.keys.toSet()
+        }
         val archivedRuns = withContext(Dispatchers.IO) {
             AgentRunArchiveStore.list(appContext)
                 .filter { run ->
                     val payload = AgentExternalArchivePayload.from(run.handoff.payload) ?: return@filter false
-                    if (run.handoff.source != AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE) return@filter true
-                    val scheduled = ScheduledTaskRunContext.fromAdapterPayload(payload.adapterPayload)
-                    scheduled?.sessionMode == ScheduledTaskSessionMode.DEDICATED ||
-                        (includeIsolatedScheduledKey != null && payload.conversationKey == includeIsolatedScheduledKey)
+                    when (run.handoff.source) {
+                        AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE -> {
+                            val scheduled = ScheduledTaskRunContext.fromAdapterPayload(payload.adapterPayload)
+                            scheduled?.sessionMode == ScheduledTaskSessionMode.DEDICATED ||
+                                (includeIsolatedScheduledKey != null && payload.conversationKey == includeIsolatedScheduledKey)
+                        }
+                        AgentRuntimeWire.ETA_MIND_PULSE_HANDOFF_SOURCE -> {
+                            val targetId = archiveConversationId(run.handoff.source, payload.conversationKey)
+                            targetId in existingConversationIds ||
+                                (includeMindConversationKey != null && payload.conversationKey == includeMindConversationKey)
+                        }
+                        else -> true
+                    }
                 }
         }
         if (archivedRuns.isEmpty()) return
@@ -912,11 +1067,36 @@ internal class AgentAppState(
         } else {
             null
         }
-        importArchivedExternalRuns(includeIsolatedScheduledKey = targetScheduledKey)
+        val targetMindKey = if (source == AgentRuntimeWire.ETA_MIND_PULSE_HANDOFF_SOURCE) {
+            conversationKey
+        } else {
+            null
+        }
+        importArchivedExternalRuns(
+            includeIsolatedScheduledKey = targetScheduledKey,
+            includeMindConversationKey = targetMindKey,
+        )
         val conversationId = archiveConversationId(
             source = source,
             conversationKey = conversationKey,
         )
+        if (source == AgentRuntimeWire.ETA_MIND_PULSE_HANDOFF_SOURCE) {
+            val dispatch = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dao = EtaDatabase.get(appContext).mindDao()
+                    dao.findByArchiveConversationKey(conversationKey)
+                        ?: dao.findByConversationId(conversationId)
+                }.getOrNull()
+            }
+            if (dispatch != null) {
+                materializeOrSyncProactiveConversation(dispatch, conversationId)
+                scope.launch(Dispatchers.IO) {
+                    runCatching {
+                        MindPulseCoordinator.markDispatchOpened(appContext, dispatch.id, conversationId)
+                    }
+                }
+            }
+        }
         val exists = withContext(Dispatchers.Main.immediate) { conversationsById[conversationId] != null }
         if (!exists) return false
         ensureConversationLoaded(conversationId)
@@ -1052,6 +1232,37 @@ internal class AgentAppState(
         }
         if (runStore.activeRunId(conversationId) != null ||
             !runStore.register(runId, conversationId, observed = false)) return null
+        val isAgentInitiated = payload.agentInitiated || (
+            archivedRun.handoff.source == AgentRuntimeWire.ETA_MIND_PULSE_HANDOFF_SOURCE &&
+                payload.userText.isBlank() &&
+                archivedRun.userImagePreviews.isEmpty()
+            )
+        val importedProactiveLead = if (isAgentInitiated || payload.dispatchId != null) {
+            buildProactiveLeadFromArchivePayload(payload, existingState.proactiveLead)
+        } else {
+            existingState.proactiveLead
+        }
+        val appendedMessages = buildList {
+            if (!isAgentInitiated) {
+                add(
+                    UserMessageUi(
+                        id = "user-$runId",
+                        content = payload.userText,
+                        images = archivedRun.userImagePreviews,
+                        createdAt = archivedRun.createdAt,
+                    ),
+                )
+            }
+            add(
+                AgentMessageUi(
+                    id = "assistant-$runId",
+                    content = "",
+                    isStreaming = true,
+                    renderMarkdown = false,
+                    createdAt = archivedRun.createdAt,
+                ),
+            )
+        }
         updateConversation(
             conversationId,
             existingState.copy(
@@ -1060,24 +1271,26 @@ internal class AgentAppState(
                 thinkingEnabled = archivedEffort.enablesReasoning,
                 reasoningEffort = archivedEffort,
                 pendingImages = emptyList(),
-                messages = existingState.messages +
-                    UserMessageUi(
-                        id = "user-$runId",
-                        content = payload.userText,
-                        images = archivedRun.userImagePreviews,
-                        createdAt = archivedRun.createdAt,
-                    ) +
-                    AgentMessageUi(
-                        id = "assistant-$runId",
-                        content = "",
-                        isStreaming = true,
-                        renderMarkdown = false,
-                        createdAt = archivedRun.createdAt,
-                    ),
+                proactiveLead = importedProactiveLead,
+                messages = existingState.messages + appendedMessages,
             )
         )
         archivedRun.events.forEach { event -> applyRunEvent(runId, event) }
         applyRunResult(runId, archivedRun.result)
+        if (isAgentInitiated) {
+            conversationsById[conversationId]?.let { settled ->
+                val cleanedMessages = settled.messages.filterNot {
+                    it is AgentMessageUi && !it.isStreaming && it.content.isBlank()
+                }
+                if (cleanedMessages.size != settled.messages.size) {
+                    updateConversation(
+                        conversationId,
+                        settled.copy(messages = cleanedMessages),
+                        updateTimestamp = false,
+                    )
+                }
+            }
+        }
         conversationUpdatedAt = conversationUpdatedAt + (conversationId to archivedRun.createdAt)
         return runId
     }
@@ -1098,23 +1311,24 @@ internal class AgentAppState(
         currentToolProfile = profile
     }
 
-    fun updateOrchestratorEnabled(enabled: Boolean) {
+    fun updateUltraEnabled(enabled: Boolean) {
         val convId = selectedConversationId
         if (convId == null) {
-            draftOrchestratorEnabled = enabled
+            draftUltraEnabled = enabled
         } else {
-            conversationOrchestratorModes.remove(convId)
-            conversationOrchestratorModes[convId] = enabled
-            persistConversationOrchestratorModes()
+            conversationUltraEnabled.remove(convId)
+            conversationUltraEnabled[convId] = enabled
+            persistConversationUltraEnabled()
         }
-        currentOrchestratorEnabled = enabled
+        // 边框流光表示 Ultra 已武装（纯聊下熄灭由输入栏处理）。
+        currentUltraEnabled = enabled
     }
 
-    private fun effectiveOrchestratorEnabled(conversationId: String?): Boolean {
+    private fun effectiveUltraEnabled(conversationId: String?): Boolean {
         if (conversationId == null) {
-            return draftOrchestratorEnabled ?: false
+            return draftUltraEnabled ?: false
         }
-        return conversationOrchestratorModes[conversationId] ?: false
+        return conversationUltraEnabled[conversationId] ?: false
     }
 
     private fun effectiveToolProfile(conversationId: String?): AgentToolProfile {
@@ -1136,32 +1350,37 @@ internal class AgentAppState(
 
     private fun refreshCurrentToolProfile() {
         currentToolProfile = effectiveToolProfile(selectedConversationId)
-        currentOrchestratorEnabled = effectiveOrchestratorEnabled(selectedConversationId)
+        currentUltraEnabled = effectiveUltraEnabled(selectedConversationId)
     }
 
-    private fun loadConversationOrchestratorModes(): LinkedHashMap<String, Boolean> {
-        val raw = Prefs.getLocalString(Prefs.Keys.AGENT_CONVERSATION_ORCHESTRATOR_JSON)
+    private fun loadConversationUltraEnabled(): LinkedHashMap<String, Boolean> {
+        val raw = Prefs.getLocalString(Prefs.Keys.AGENT_CONVERSATION_ULTRA_JSON)
         val result = LinkedHashMap<String, Boolean>()
         val obj = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return result
         obj.keys().forEach { key ->
-            result[key] = obj.optBoolean(key, false)
+            // 迁移旧双阶段编排档位："on"→开，"auto"/"off"→关，旧布尔原样。
+            result[key] = when (val stored = obj.opt(key)) {
+                is Boolean -> stored
+                is String -> stored.trim().lowercase() == "on"
+                else -> false
+            }
         }
         return result
     }
 
-    private fun persistConversationOrchestratorModes() {
+    private fun persistConversationUltraEnabled() {
         val prefs = Prefs.localAgentPreferences() ?: return
-        while (conversationOrchestratorModes.size > MAX_SAVED_TOOL_PROFILES) {
-            val firstKey = conversationOrchestratorModes.entries.firstOrNull()?.key ?: break
-            conversationOrchestratorModes.remove(firstKey)
+        while (conversationUltraEnabled.size > MAX_SAVED_TOOL_PROFILES) {
+            val firstKey = conversationUltraEnabled.entries.firstOrNull()?.key ?: break
+            conversationUltraEnabled.remove(firstKey)
         }
         val obj = org.json.JSONObject()
-        conversationOrchestratorModes.forEach { (id, enabled) ->
+        conversationUltraEnabled.forEach { (id, enabled) ->
             obj.put(id, enabled)
         }
         runCatching {
             prefs.edit()
-                .putString(Prefs.Keys.AGENT_CONVERSATION_ORCHESTRATOR_JSON, obj.toString())
+                .putString(Prefs.Keys.AGENT_CONVERSATION_ULTRA_JSON, obj.toString())
                 .apply()
         }
     }
@@ -1269,11 +1488,12 @@ internal class AgentAppState(
         val state = conversationsById[conversationId] ?: return
         draftProjectId = null
         draftToolProfile = null
-        draftOrchestratorEnabled = null
+        draftUltraEnabled = null
         val selectionVersion = ++conversationSelectionVersion
         cancelHistoryPageLoad()
         conversationSelectionJob?.cancel()
         attachmentController.invalidatePendingOwner()
+        composerController.reset(initialText = state.input)
         currentDraftReasoningCustomized = false
         selectedConversationId = conversationId
         homeState = state
@@ -1561,12 +1781,16 @@ internal class AgentAppState(
         conversationLoadFailed = false
         if (homeState.messageEdit != null) cancelMessageEdit()
         attachmentController.invalidatePendingOwner()
+        composerController.reset()
         currentDraftReasoningCustomized = false
         selectedConversationId = null
         draftProjectId = validProjectId
         draftToolProfile = null
-        draftOrchestratorEnabled = null
-        homeState = emptyChatState(defaultReasoningEffort())
+        draftUltraEnabled = null
+        homeState = decorateWithProactiveState(
+            conversationId = null,
+            state = emptyChatState(defaultReasoningEffort()),
+        )
         refreshCurrentToolProfile()
         refreshConversationModel()
         conversationPaneState = conversationPaneState.copy(
@@ -1860,8 +2084,8 @@ internal class AgentAppState(
         if (deleteSet.any { conversationToolProfiles.remove(it) != null }) {
             persistConversationToolProfiles()
         }
-        if (deleteSet.any { conversationOrchestratorModes.remove(it) != null }) {
-            persistConversationOrchestratorModes()
+        if (deleteSet.any { conversationUltraEnabled.remove(it) != null }) {
+            persistConversationUltraEnabled()
         }
         if (wasSelectedDeleted) {
             conversationSelectionVersion += 1
@@ -1914,8 +2138,8 @@ internal class AgentAppState(
         if (conversationToolProfiles.remove(conversationId) != null) {
             persistConversationToolProfiles()
         }
-        if (conversationOrchestratorModes.remove(conversationId) != null) {
-            persistConversationOrchestratorModes()
+        if (conversationUltraEnabled.remove(conversationId) != null) {
+            persistConversationUltraEnabled()
         }
         if (wasSelected) {
             conversationSelectionVersion += 1
@@ -2028,7 +2252,7 @@ internal class AgentAppState(
         if (!homeState.isConversationLoaded) return
         val target = homeState.queuedMessages.firstOrNull { it.id == id } ?: return
         if (homeState.isStreaming && !homeState.isCompacting) {
-            if (target.pendingImages.isNotEmpty()) {
+            if (!AgentMessageQueueReducer.canSteerInActiveRun(target)) {
                 val headState = AgentMessageQueueReducer.promoteToQueueHead(homeState, id)
                 if (headState !== homeState) {
                     updateCurrentConversation(headState, updateTimestamp = false)
@@ -2081,12 +2305,22 @@ internal class AgentAppState(
 
     fun recallQueuedMessage(id: String, currentDraftText: String) {
         if (!homeState.isConversationLoaded) return
+        val target = homeState.queuedMessages.firstOrNull { it.id == id } ?: return
+        val currentInlineTokens = composerUiState.inlineTokens
         val nextState = AgentMessageQueueReducer.recallToDraft(
             state = homeState,
             currentInputText = currentDraftText,
             id = id,
         ) ?: return
-        updateCurrentConversation(nextState, updateTimestamp = false)
+        val (restoredText, restoredTokens) = ComposerSubmissionResolver.restoreFromQueued(
+            currentDraftText = currentDraftText,
+            currentInlineTokens = currentInlineTokens,
+            queuedContent = target.content,
+            explicitSkills = target.explicitSkills,
+            contextReferences = target.contextReferences,
+        )
+        composerController.reset(initialTokens = restoredTokens, initialText = restoredText)
+        updateCurrentConversation(nextState.copy(input = restoredText), updateTimestamp = false)
     }
 
     fun removeQueuedMessage(id: String) {
@@ -2126,17 +2360,51 @@ internal class AgentAppState(
     ) {
         if (!homeState.isConversationLoaded || homeState.isCompacting ||
             selectedConversationId in pendingConversationDeletes) return
-        val rawPrompt = (submittedText ?: homeState.input).trim()
-        val pendingImages = homeState.pendingImages
-        val pendingFileReferences = homeState.pendingFileReferences
-        val activeQuote = if (homeState.messageEdit == null) homeState.quotedMessage else null
-        if (rawPrompt.isBlank() && pendingImages.isEmpty() && pendingFileReferences.isEmpty()) {
+        val rawInput = (submittedText ?: homeState.input)
+        val activeInlineTokens = composerUiState.inlineTokens
+
+        // 直接键入本地斜杠控制指令时前置截断执行，绝不入队也不发往模型。
+        val directCommand = ComposerSubmissionResolver.parseDirectSlashCommand(
+            rawText = rawInput,
+            inlineTokens = activeInlineTokens,
+            isEditingMessage = homeState.messageEdit != null,
+        )
+        if (directCommand != null) {
+            composerController.reset()
+            when (directCommand) {
+                is ComposerDirectCommandIntent.Builtin -> executeComposerBuiltinCommand(directCommand.commandId)
+            }
             return
         }
-        val prompt = prependQuotedMessage(activeQuote, rawPrompt)
+
+        val pendingImages = homeState.pendingImages
+        val pendingFileReferences = homeState.pendingFileReferences
+        val resolved = ComposerSubmissionResolver.resolveSubmission(
+            rawText = rawInput,
+            inlineTokens = activeInlineTokens,
+            pendingFileReferences = pendingFileReferences,
+            conversationsById = conversationPaneState.conversations.associateBy { it.id },
+            currentConversationId = selectedConversationId,
+        )
+        val activeQuote = if (homeState.messageEdit == null) homeState.quotedMessage else null
+        val prompt = prependQuotedMessage(activeQuote, resolved.requestText)
+        val mergedFileReferences = resolved.mergedFileReferences
+        val explicitSkills = resolved.explicitSkills
+        val directives = resolved.directives
+
+        if (
+            resolved.requestText.isBlank() &&
+            pendingImages.isEmpty() &&
+            mergedFileReferences.isEmpty() &&
+            explicitSkills.isEmpty() &&
+            !resolved.hasDirectives
+        ) {
+            return
+        }
         if (!homeState.isStreaming) {
             homeState.messageEdit?.takeIf { it.preserveFollowingMessages }?.let { edit ->
                 val updated = RoleplayConversationReducer.edit(homeState, edit.targetMessageId, prompt) ?: return
+                composerController.reset(initialTokens = edit.previousInlineTokens, initialText = edit.previousInput)
                 updateCurrentConversation(updated.copy(
                     input = edit.previousInput,
                     pendingImages = edit.previousImages,
@@ -2148,10 +2416,9 @@ internal class AgentAppState(
                 return
             }
         }
-        val fileReferences = pendingFileReferences.map { it.reference }
         if (
             !AgentFileReferencePolicy.canSend(
-                references = fileReferences,
+                references = mergedFileReferences,
                 terminalToolsEnabled = agentBooleanForUi(Prefs.Keys.AGENT_TERMINAL_TOOLS) &&
                     (Prefs.isToolEnabled("read_file") || Prefs.isToolEnabled("terminal")),
             )
@@ -2164,15 +2431,29 @@ internal class AgentAppState(
             return
         }
 
+        // 将内联 `@文件` 与 `+` 附件条按绝对路径合并去重为统一的 `PendingFileReferenceUi` 列表。
+        val existingByPath = pendingFileReferences.associateBy { it.reference.absolutePath }
+        val mergedPendingFiles = mergedFileReferences.mapIndexed { idx, ref ->
+            existingByPath[ref.absolutePath] ?: PendingFileReferenceUi(
+                id = "inline-file-$idx-${UUID.randomUUID()}",
+                reference = ref,
+            )
+        }
+
         if (homeState.isStreaming) {
-            val queued = QueuedMessageUi(
+            val candidateQueued = QueuedMessageUi(
                 id = "queue-${UUID.randomUUID()}",
                 content = prompt,
                 pendingImages = pendingImages,
-                pendingFileReferences = pendingFileReferences,
-                immediateInterrupt = immediateInterrupt && pendingImages.isEmpty(),
+                pendingFileReferences = mergedPendingFiles,
+                immediateInterrupt = false,
+                explicitSkills = explicitSkills,
+                contextReferences = directives.contextReferences,
             )
-            if (immediateInterrupt && pendingImages.isNotEmpty()) {
+            val canSteerNow = AgentMessageQueueReducer.canSteerInActiveRun(candidateQueued)
+            val queued = candidateQueued.copy(immediateInterrupt = immediateInterrupt && canSteerNow)
+            composerController.reset()
+            if (immediateInterrupt && !canSteerNow) {
                 updateCurrentConversation(
                     state = AgentMessageQueueReducer.enqueueAtHead(homeState, queued),
                     updateTimestamp = false,
@@ -2195,7 +2476,10 @@ internal class AgentAppState(
         }
 
         val edit = homeState.messageEdit
-        if (edit == null && selectedConversationId?.isReadOnlyExternalArchiveConversation() == true) {
+        if (edit == null &&
+            selectedConversationId?.isReadOnlyExternalArchiveConversation() == true &&
+            !isProactiveMindConversation(selectedConversationId, homeState)
+        ) {
             moveCurrentDraftToNewConversation()
         }
 
@@ -2231,19 +2515,22 @@ internal class AgentAppState(
                 persistConversationToolProfiles()
             }
             draftToolProfile = null
-            draftOrchestratorEnabled?.let { enabled ->
-                conversationOrchestratorModes[newId] = enabled
-                persistConversationOrchestratorModes()
+            draftUltraEnabled?.let { enabled ->
+                conversationUltraEnabled[newId] = enabled
+                persistConversationUltraEnabled()
             }
-            draftOrchestratorEnabled = null
+            draftUltraEnabled = null
             refreshCurrentToolProfile()
         }
+        composerController.reset()
         dispatchMessageToConversation(
             conversationId = conversationId,
             state = homeState,
             prompt = prompt,
             pendingImages = pendingImages,
-            pendingFileReferences = pendingFileReferences,
+            pendingFileReferences = mergedPendingFiles,
+            explicitSkills = explicitSkills,
+            directives = directives,
             editBoundary = editBoundary,
         )
     }
@@ -2300,6 +2587,7 @@ internal class AgentAppState(
     private fun dispatchQueuedMessage(
         conversationId: String?,
         item: QueuedMessageUi,
+        goalContinuation: Boolean = false,
     ) {
         val targetConversationId = conversationId ?: return
         if (targetConversationId in pendingConversationDeletes) return
@@ -2320,14 +2608,21 @@ internal class AgentAppState(
             ).show()
             return
         }
+        val queuedDirectives = AgentComposerDirectives(
+            explicitSkillIds = item.explicitSkills.map { it.skillId },
+            contextReferences = item.contextReferences,
+        )
         dispatchMessageToConversation(
             conversationId = targetConversationId,
             state = state,
             prompt = item.content,
             pendingImages = item.pendingImages,
             pendingFileReferences = item.pendingFileReferences,
+            explicitSkills = item.explicitSkills,
+            directives = queuedDirectives,
             editBoundary = null,
             preserveCurrentDraft = true,
+            goalContinuation = goalContinuation,
         )
     }
 
@@ -2337,15 +2632,34 @@ internal class AgentAppState(
         prompt: String,
         pendingImages: List<PendingImageUi>,
         pendingFileReferences: List<PendingFileReferenceUi>,
+        explicitSkills: List<AgentExplicitSkillInvocation> = emptyList(),
+        directives: AgentComposerDirectives = AgentComposerDirectives.EMPTY,
         editBoundary: AgentConversationRevisionReducer.Boundary?,
         preserveCurrentDraft: Boolean = false,
+        goalContinuation: Boolean = false,
     ) {
+        // 用户手动发消息（非目标续跑）视为新一轮介入：目标仍 active 时续跑记账清零，
+        // 重新给满 40 轮额度；续跑派发本身不重置。
+        if (!goalContinuation && GoalStore.isEnabled()) {
+            GoalStore.update(appContext, conversationId) { goal ->
+                if (goal.isActive && (goal.continuationRounds > 0 || goal.noProgressStreak > 0)) {
+                    goal.resetContinuationAccounting(System.currentTimeMillis())
+                } else {
+                    null
+                }
+            }
+        }
         val fileReferences = pendingFileReferences.map { it.reference }
         val runtimePrompt = AgentFileReferencePromptCodec.format(prompt, fileReferences)
+        val persistedUserContent = AgentComposerMessageCodec.format(
+            request = prompt,
+            fileReferences = fileReferences,
+            explicitSkills = explicitSkills,
+        )
         val runId = "run-${UUID.randomUUID()}"
         val userMessage = UserMessageUi(
             id = editBoundary?.userMessage?.id ?: "user-$runId",
-            content = runtimePrompt,
+            content = persistedUserContent,
             images = pendingImages.map { it.dataUrl },
             isEdited = editBoundary != null,
             createdAt = editBoundary?.userMessage?.createdAt?.takeIf { it > 0L } ?: System.currentTimeMillis(),
@@ -2368,7 +2682,7 @@ internal class AgentAppState(
             ?.userMessage
             ?.content
             ?.defaultConversationTitleFromMessage()
-        val nextAutoTitle = defaultConversationTitle(prompt, fileReferences)
+        val nextAutoTitle = defaultConversationTitle(prompt, fileReferences, explicitSkills, directives.contextReferences)
         val hasPriorUserMessages = state.hasEarlierMessages || state.messages.any { it is UserMessageUi }
         val isInitialTurn = editBoundary == null &&
             !conversationId.isReadOnlyExternalArchiveConversation() &&
@@ -2430,11 +2744,13 @@ internal class AgentAppState(
                 )
             },
             reasoningEffort = state.reasoningEffort,
+            directives = directives,
         )
     }
 
     fun beginMessageEdit(messageId: String) {
         if (homeState.isStreaming || homeState.messageEdit != null || isBranchingCurrentConversation) return
+        val savedInlineTokens = composerUiState.inlineTokens
         if (homeState.roleplay != null) {
             if (messageId !in homeState.roleplayMessages.links) return
             val content = when (val message = homeState.messages.firstOrNull { it.id == messageId }) {
@@ -2442,10 +2758,18 @@ internal class AgentAppState(
                 is AgentMessageUi -> message.content
                 else -> return
             }
+            composerController.reset(initialText = content)
             updateCurrentConversation(homeState.copy(
                 input = content, pendingImages = emptyList(), pendingFileReferences = emptyList(),
-                messageEdit = MessageEditUiState(messageId, homeState.input, homeState.pendingImages,
-                    homeState.pendingFileReferences, hasLaterTurns = false, preserveFollowingMessages = true),
+                messageEdit = MessageEditUiState(
+                    targetMessageId = messageId,
+                    previousInput = homeState.input,
+                    previousImages = homeState.pendingImages,
+                    previousFileReferences = homeState.pendingFileReferences,
+                    hasLaterTurns = false,
+                    preserveFollowingMessages = true,
+                    previousInlineTokens = savedInlineTokens,
+                ),
             ))
             return
         }
@@ -2458,16 +2782,18 @@ internal class AgentAppState(
                 mimeType = dataUrl.imageMimeType(),
             )
         }
-        val parsedPrompt = AgentFileReferencePromptCodec.parse(boundary.userMessage.content)
-        val fileReferences = parsedPrompt.references.mapIndexed { index, reference ->
+        val parsedPrompt = AgentComposerMessageCodec.parse(boundary.userMessage.content)
+        val (restoredInput, restoredTokens) = ComposerSubmissionResolver.restoreForEdit(parsedPrompt)
+        val fileReferences = parsedPrompt.fileReferences.mapIndexed { index, reference ->
             PendingFileReferenceUi(
                 id = "edit-${boundary.userMessage.id}-file-$index",
                 reference = reference,
             )
         }
+        composerController.reset(initialTokens = restoredTokens, initialText = restoredInput)
         updateCurrentConversation(
             homeState.copy(
-                input = parsedPrompt.request,
+                input = restoredInput,
                 pendingImages = images,
                 pendingFileReferences = fileReferences,
                 messageEdit = MessageEditUiState(
@@ -2476,6 +2802,7 @@ internal class AgentAppState(
                     previousImages = homeState.pendingImages,
                     previousFileReferences = homeState.pendingFileReferences,
                     hasLaterTurns = boundary.laterTurnCount > 0,
+                    previousInlineTokens = savedInlineTokens,
                 ),
             )
         )
@@ -2484,6 +2811,7 @@ internal class AgentAppState(
 
     fun cancelMessageEdit() {
         val edit = homeState.messageEdit ?: return
+        composerController.reset(initialTokens = edit.previousInlineTokens, initialText = edit.previousInput)
         updateCurrentConversation(
             homeState.copy(
                 input = edit.previousInput,
@@ -2644,13 +2972,18 @@ internal class AgentAppState(
         reasoningEffort: ReasoningEffort,
         operation: String = AgentRuntimeWire.OP_CHAT,
         rewriteTargetMessageId: String? = null,
+        directives: AgentComposerDirectives = AgentComposerDirectives.EMPTY,
     ) {
         if (conversationId in pendingConversationDeletes || !runStore.register(runId, conversationId)) return
         // 发送即绑定：会话记住本轮实际使用的模型，回落到默认模型时也随之更新。
         val runModelId = state.effectiveModelId
-        val runReasoningEffort = providers.enabledModel(runModelId)?.let { (provider, model) ->
-            RuntimeConfigRepository.reasoningCapabilities(provider, model)?.normalize(reasoningEffort)
-        } ?: ReasoningEffort.OFF
+        // Ultra 只开放本轮子代理委派与指引，不改变用户手动选择的思考档位。
+        val ultraRun = effectiveUltraEnabled(conversationId) &&
+            operation == AgentRuntimeWire.OP_CHAT
+        val runCapabilities = providers.enabledModel(runModelId)?.let { (provider, model) ->
+            RuntimeConfigRepository.reasoningCapabilities(provider, model)
+        }
+        val runReasoningEffort = runCapabilities?.normalize(reasoningEffort) ?: ReasoningEffort.OFF
 
         updateConversation(
             conversationId,
@@ -2727,10 +3060,10 @@ internal class AgentAppState(
                 appInspectTools = inspectCfg.enabled,
                 appInspectAdvanced = inspectCfg.enabled &&
                     inspectCfg.effectiveTier == io.github.mangi.eta.agent.inspect.AppInspectTier.ADVANCED,
-                subagentTools = agentBooleanForUi(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+                subagentTools = agentBooleanForUi(Prefs.Keys.AGENT_SUBAGENT_ENABLED) || ultraRun,
                 toolProfile = effectiveToolProfile(conversationId).wireValue,
                 skillGitHubTools = agentBooleanForUi(Prefs.Keys.AGENT_SKILL_GITHUB_TOOLS),
-                orchestratorEnabled = effectiveOrchestratorEnabled(conversationId),
+                ultraMode = ultraRun,
                 thinkingEnabled = runReasoningEffort.enablesReasoning,
                 reasoningEffort = runReasoningEffort,
             )
@@ -2762,6 +3095,16 @@ internal class AgentAppState(
                 }
                 return@launch
             }
+            val normalizedDirectives = directives.normalized()
+            val handoffPayload = if (normalizedDirectives.isEmpty) {
+                conversationId
+            } else {
+                AgentUiHandoffPayload(
+                    conversationId = conversationId,
+                    explicitSkillIds = normalizedDirectives.explicitSkillIds,
+                    contextReferences = normalizedDirectives.contextReferences,
+                ).toJson()
+            }
             val outcome = runInterruptible {
                 AgentRuntimeClient(appContext, AndroidAgentLogger).run(
                     request = AgentRuntimeWire.RunRequest(
@@ -2775,8 +3118,10 @@ internal class AgentAppState(
                         handoff = AgentRuntimeWire.EntryHandoff(
                             id = runId,
                             source = AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE,
-                            payload = conversationId,
+                            payload = handoffPayload,
                         ),
+                        explicitSkillIds = normalizedDirectives.explicitSkillIds,
+                        contextReferences = normalizedDirectives.contextReferences,
                     ),
                     onEvent = { event -> enqueueRunEvent(runId, event) },
                 )
@@ -2833,13 +3178,15 @@ internal class AgentAppState(
     private fun defaultConversationTitle(
         request: String,
         references: List<AgentFileReference>,
-    ): String = AgentFileReferencePolicy
-        .titleSource(request, references)
+        explicitSkills: List<AgentExplicitSkillInvocation> = emptyList(),
+        contextReferences: List<AgentContextReference> = emptyList(),
+    ): String = AgentComposerMessageCodec
+        .titleSource(request, references, explicitSkills, contextReferences)
         .defaultConversationTitle()
 
     private fun String.defaultConversationTitleFromMessage(): String {
-        val parsed = AgentFileReferencePromptCodec.parse(this)
-        return defaultConversationTitle(parsed.request, parsed.references)
+        val parsed = AgentComposerMessageCodec.parse(this)
+        return defaultConversationTitle(parsed.request, parsed.fileReferences, parsed.explicitSkills)
     }
 
     private fun showCompactedRevisionNotice() {
@@ -2862,7 +3209,12 @@ internal class AgentAppState(
 
     fun removePendingFileReference(id: String) = attachmentController.removePendingFileReference(id)
 
-    fun acceptSharedContent(request: IncomingShareRequest) = attachmentController.acceptSharedContent(request)
+    fun acceptSharedContent(request: IncomingShareRequest) {
+        attachmentController.acceptSharedContent(request)
+        runCatching {
+            MindPulseCoordinator.notifySessionActivityTail(appContext, selectedConversationId)
+        }
+    }
 
     fun stopCurrentRun() {
         val runId = runStore.activeRunId(selectedConversationId) ?: return
@@ -3057,7 +3409,7 @@ internal class AgentAppState(
             }
             else -> {
                 val notice = when {
-                    result.ok && result.content.isNotBlank() -> null
+                    result.ok && (result.content.isNotBlank() || result.suppressEmptyResult) -> null
                     result.ok -> SystemNoticeCode.EmptyResult
                     isStoppedResultError(result.error) ->
                         SystemNoticeCode.Stopped
@@ -3161,25 +3513,157 @@ internal class AgentAppState(
                 return@launch
             }
             if (!resultSaved || !resumeQueue || runStore.activeRunId(conversationId) != null) return@launch
-            if (acknowledgeRuntimeResult && result.operation == AgentRuntimeWire.OP_CHAT &&
-                result.ok && result.content.isNotBlank()
-            ) {
-                maybeGenerateConversationTitle(conversationId, result.content)
+            if (acknowledgeRuntimeResult && result.operation == AgentRuntimeWire.OP_CHAT && result.ok) {
+                if (result.content.isNotBlank()) {
+                    maybeGenerateConversationTitle(conversationId, result.content)
+                }
+                if (conversationsById[conversationId]?.roleplay == null) {
+                    runCatching {
+                        MindPulseCoordinator.notifySessionActivityTail(appContext, conversationId)
+                    }
+                }
             }
             val finishedState = conversationsById[conversationId]
+            val stoppedByUser = explicitlyStoppedByUser || stoppedDuringSettlement ||
+                (!result.ok && isStoppedResultError(result.error))
+            var dispatchedQueued = false
             if (finishedState != null && finishedState.queuedMessages.isNotEmpty()) {
-                val stoppedByUser = explicitlyStoppedByUser || stoppedDuringSettlement ||
-                    (!result.ok && isStoppedResultError(result.error))
                 val (afterPopState, nextQueued) = AgentMessageQueueReducer.pollNextToSendAfterRun(
                     state = finishedState,
                     stoppedByUser = stoppedByUser,
                 )
                 updateConversation(conversationId, afterPopState, updateTimestamp = false)
                 if (nextQueued != null) {
+                    // 用户排队的消息优先于目标续跑；它派发时已按手动介入重置续跑记账，
+                    // 目标在本轮结束后重新判定。
+                    dispatchedQueued = true
                     dispatchQueuedMessage(conversationId, nextQueued)
                 }
             }
+            if (!dispatchedQueued) {
+                maybeContinueGoalAfterRun(
+                    conversationId = conversationId,
+                    result = result,
+                    stoppedByUser = stoppedByUser,
+                )
+            }
         }
+    }
+
+    /**
+     * 目标模式续跑判定：一轮自然结束后调用（队列消息已优先派发时不调用）。
+     * 续跑复用现有队列派发链路 [dispatchQueuedMessage]，不另造发送路径；
+     * 续跑消息以明确标注的系统续跑文本进入会话，用户可见、不冒充用户发言。
+     */
+    private fun maybeContinueGoalAfterRun(
+        conversationId: String,
+        result: AgentRuntimeWire.RunResult,
+        stoppedByUser: Boolean,
+    ) {
+        if (result.operation != AgentRuntimeWire.OP_CHAT) return
+        val state = conversationsById[conversationId] ?: return
+        if (state.roleplay != null || state.isStreaming || state.isCompacting) return
+        if (runStore.activeRunId(conversationId) != null) return
+        val goal = GoalStore.get(appContext, conversationId) ?: return
+
+        // 本轮 = 最后一条用户消息之后的消息；任务签名取全会话最新清单，
+        // 本轮没更新清单时签名不变，正好构成「任务状态无变化」的判定。
+        val lastUserIndex = state.messages.indexOfLast { it is UserMessageUi }
+        val turnMessages = if (lastUserIndex >= 0) {
+            state.messages.subList(lastUserIndex + 1, state.messages.size)
+        } else {
+            state.messages
+        }
+        val substantiveToolCalls = turnMessages
+            .filterIsInstance<ToolActivityMessageUi>()
+            .count { it.toolName !in GoalContinuationPolicy.META_TOOL_NAMES }
+        val latestTaskSnapshot = state.messages
+            .filterIsInstance<ToolActivityMessageUi>()
+            .lastOrNull { it.toolName == AgentTaskListToolCatalog.TOOL_NAME }
+            ?.let { TaskListSnapshot.decode(it.command) }
+
+        when (
+            val decision = GoalContinuationPolicy.decide(
+                goal = goal,
+                goalModeEnabled = GoalStore.isEnabled(),
+                runSucceeded = result.ok,
+                stoppedByUser = stoppedByUser,
+                substantiveToolCalls = substantiveToolCalls,
+                taskSignature = GoalSnapshot.taskSignature(latestTaskSnapshot),
+            )
+        ) {
+            GoalContinuationPolicy.Decision.None -> Unit
+            is GoalContinuationPolicy.Decision.Stop -> {
+                GoalStore.save(appContext, conversationId, decision.goal)
+                Toast.makeText(appContext, decision.reason, Toast.LENGTH_LONG).show()
+            }
+            is GoalContinuationPolicy.Decision.Continue -> {
+                GoalStore.save(appContext, conversationId, decision.goal)
+                dispatchQueuedMessage(
+                    conversationId = conversationId,
+                    item = QueuedMessageUi(
+                        id = "goal-continuation-${UUID.randomUUID()}",
+                        content = GoalContinuationPolicy.continuationPrompt(
+                            goal = decision.goal,
+                            round = decision.round,
+                        ),
+                    ),
+                    goalContinuation = true,
+                )
+            }
+        }
+    }
+
+    /** 目标条「暂停」：只改目标状态，当前正在跑的一轮不打断，结束后不再续跑。 */
+    fun pauseCurrentGoal() {
+        val conversationId = selectedConversationId ?: return
+        GoalStore.update(appContext, conversationId) { goal ->
+            if (goal.isActive) {
+                goal.copy(
+                    status = GoalStatus.PAUSED,
+                    detail = "用户在目标条暂停了目标。点继续可恢复推进。",
+                    updatedAt = System.currentTimeMillis(),
+                )
+            } else {
+                null
+            }
+        }
+    }
+
+    /** 目标条「继续」：恢复 active 并重置续跑记账；空闲时立即经发送链路续跑一轮。 */
+    fun resumeCurrentGoal() {
+        val conversationId = selectedConversationId ?: return
+        if (!GoalStore.isEnabled()) return
+        var wasResumable = false
+        val resumed = GoalStore.update(appContext, conversationId) { goal ->
+            if (goal.status == GoalStatus.PAUSED || goal.status == GoalStatus.BLOCKED) {
+                wasResumable = true
+                goal.copy(status = GoalStatus.ACTIVE)
+                    .resetContinuationAccounting(System.currentTimeMillis())
+            } else {
+                null
+            }
+        } ?: return
+        if (!wasResumable || !resumed.isActive) return
+        val state = conversationsById[conversationId] ?: return
+        if (state.isStreaming || state.isCompacting || state.queuedMessages.isNotEmpty()) return
+        // 记账已清零，这一轮按续跑第 1 轮派发并落盘计数，与自动续跑口径一致。
+        val accounted = resumed.copy(continuationRounds = 1)
+        GoalStore.save(appContext, conversationId, accounted)
+        dispatchQueuedMessage(
+            conversationId = conversationId,
+            item = QueuedMessageUi(
+                id = "goal-continuation-${UUID.randomUUID()}",
+                content = GoalContinuationPolicy.continuationPrompt(goal = accounted, round = 1),
+            ),
+            goalContinuation = true,
+        )
+    }
+
+    /** 目标条「清除」：删除当前会话目标，之后不再续跑，模型 get_goal 返回无目标。 */
+    fun clearCurrentGoal() {
+        val conversationId = selectedConversationId ?: return
+        GoalStore.clear(appContext, conversationId)
     }
 
     internal fun maybeGenerateConversationTitle(
@@ -3317,7 +3801,7 @@ internal class AgentAppState(
     ) {
         val conversationId = selectedConversationId
         if (conversationId == null) {
-            homeState = state
+            homeState = decorateWithProactiveState(null, state)
         } else {
             updateConversation(conversationId, state, updateTimestamp = updateTimestamp)
         }
@@ -3327,14 +3811,17 @@ internal class AgentAppState(
         val draft = homeState
         selectedConversationId = null
         currentDraftReasoningCustomized = draft.reasoningEffort != defaultReasoningEffort()
-        homeState = emptyChatState(defaultReasoningEffort()).copy(
-            input = draft.input,
-            thinkingEnabled = draft.reasoningEffort.enablesReasoning,
-            reasoningEffort = draft.reasoningEffort,
-            availableReasoningEfforts = currentReasoningCapabilities?.selectableEfforts.orEmpty(),
-            pendingImages = draft.pendingImages,
-            pendingFileReferences = draft.pendingFileReferences,
-            modelId = draft.modelId,
+        homeState = decorateWithProactiveState(
+            conversationId = null,
+            state = emptyChatState(defaultReasoningEffort()).copy(
+                input = draft.input,
+                thinkingEnabled = draft.reasoningEffort.enablesReasoning,
+                reasoningEffort = draft.reasoningEffort,
+                availableReasoningEfforts = currentReasoningCapabilities?.selectableEfforts.orEmpty(),
+                pendingImages = draft.pendingImages,
+                pendingFileReferences = draft.pendingFileReferences,
+                modelId = draft.modelId,
+            ),
         )
         conversationPaneState = conversationPaneState.copy(selectedConversationId = null)
     }
@@ -3344,12 +3831,13 @@ internal class AgentAppState(
         state: AgentChatHomeUiState,
         updateTimestamp: Boolean = true,
     ) {
-        conversationsById = conversationsById + (conversationId to state)
+        val decorated = decorateWithProactiveState(conversationId, state)
+        conversationsById = conversationsById + (conversationId to decorated)
         if (updateTimestamp) {
             conversationUpdatedAt = conversationUpdatedAt + (conversationId to System.currentTimeMillis())
         }
         if (conversationId == selectedConversationId) {
-            homeState = state
+            homeState = decorated
         }
     }
 
@@ -3368,11 +3856,6 @@ internal class AgentAppState(
 
     private fun conversationIdForRun(runId: String): String? = runStore.conversationId(runId)
 
-    private fun conversationStateForRun(runId: String): AgentChatHomeUiState {
-        val conversationId = conversationIdForRun(runId) ?: return emptyChatState(defaultReasoningEffort())
-        return conversationsById[conversationId] ?: emptyChatState(defaultReasoningEffort())
-    }
-
     private fun refreshConversationSummaries() {
         val projectNames = projects.associate { it.id to it.name }
         val conversationCounts = conversationProjectIds.values.groupingBy { it }.eachCount()
@@ -3389,6 +3872,9 @@ internal class AgentAppState(
             selectedConversationId = selectedConversationId,
             activeProjectId = currentConversationProject?.id,
             projects = projectSummaries,
+            proactiveDispatches = latestUnreadProactiveDispatches.take(3),
+            onOpenProactiveDispatch = onOpenProactiveDispatchFromPane,
+            onDismissProactiveDispatch = onDismissProactiveDispatchFromPane,
             conversations = summaryProjector.project(
                 conversationsById = conversationsById,
                 titles = conversationTitles,
@@ -3400,6 +3886,434 @@ internal class AgentAppState(
                 projectNames = projectNames,
             ),
         )
+    }
+
+    private fun observeMindProactiveState() {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                SettingsDataStore.init(appContext)
+                MindPulseCoordinator.initialize(appContext)
+            }.onFailure { throwable ->
+                AndroidAgentLogger.warnThrottled("mind_ui_init_failed") {
+                    "Mind proactive UI init failed: type=${throwable.safeLogType()}"
+                }
+            }
+            val dao = runCatching { EtaDatabase.get(appContext).mindDao() }.getOrNull() ?: return@launch
+            val settingsFlow = runCatching { SettingsDataStore.mindSettingsFlow() }.getOrNull() ?: return@launch
+            combine(
+                settingsFlow,
+                dao.observeUnreadDispatches(limit = 10),
+                dao.observeRecentDispatches(limit = 60),
+                MindVaultRepository.pulseRunState,
+            ) { settings, unreadEntities, recentEntities, _ ->
+                projectMindProactiveSnapshot(settings, unreadEntities, recentEntities)
+            }.collectLatest { snapshot ->
+                withContext(Dispatchers.Main.immediate) {
+                    applyMindProactiveSnapshot(snapshot)
+                }
+            }
+        }
+    }
+
+    private data class MindProactiveSnapshot(
+        val unreadDispatches: List<ProactiveDispatchUi>,
+        val focusOverview: QuietDeskFocusOverviewUi,
+        val dispatchesById: Map<String, MindProactiveDispatchEntity>,
+        val dispatchesByConversationId: Map<String, MindProactiveDispatchEntity>,
+    )
+
+    private fun projectMindProactiveSnapshot(
+        settings: MindSettings,
+        unreadEntities: List<MindProactiveDispatchEntity>,
+        recentEntities: List<MindProactiveDispatchEntity>,
+    ): MindProactiveSnapshot {
+        val byId = LinkedHashMap<String, MindProactiveDispatchEntity>()
+        val byConvId = LinkedHashMap<String, MindProactiveDispatchEntity>()
+        recentEntities.forEach { entity ->
+            byId[entity.id] = entity
+            resolveDispatchTargetConversationId(entity)?.let { convId ->
+                byConvId.putIfAbsent(convId, entity)
+            }
+            entity.conversationId?.takeIf { it.isNotBlank() }?.let { convId ->
+                byConvId.putIfAbsent(convId, entity)
+            }
+        }
+        if (!settings.enabled) {
+            return MindProactiveSnapshot(
+                unreadDispatches = emptyList(),
+                focusOverview = QuietDeskFocusOverviewUi(),
+                dispatchesById = byId,
+                dispatchesByConversationId = byConvId,
+            )
+        }
+        val unreadUi = unreadEntities.map { entity ->
+            ProactiveDispatchUi(
+                id = entity.id,
+                topicKey = entity.topicKey,
+                title = entity.title,
+                preview = entity.preview,
+                originSummary = entity.originSummary,
+                briefSlug = entity.briefSlug?.takeIf { it.isNotBlank() },
+                targetConversationId = resolveDispatchTargetConversationId(entity),
+                createdAtMs = entity.createdAt,
+            )
+        }
+        val activeTopics = runCatching {
+            val focusSnap = MindVaultRepository.snapshot(appContext, MindVolume.FOCUS)
+            val doc = MindMarkdownStructuredCodec.parse(focusSnap.content)
+            doc.findSection(MindMarkdownStructuredCodec.FOCUS_SECTION_ACTIVE)
+                ?.items
+                ?.mapNotNull { item -> item.text.trim().takeIf { it.isNotEmpty() } }
+                .orEmpty()
+        }.getOrDefault(emptyList())
+        val recentBriefs = runCatching {
+            MindVaultRepository.listBriefs(appContext, limit = 5).map { brief ->
+                MindBriefSummaryUi(
+                    slug = brief.slug,
+                    title = brief.title,
+                    summary = brief.summary,
+                    byteSize = brief.byteSize,
+                    updatedAtMs = brief.updatedAtMs,
+                    topicKey = brief.topicKey,
+                )
+            }
+        }.getOrDefault(emptyList())
+        return MindProactiveSnapshot(
+            unreadDispatches = unreadUi,
+            focusOverview = QuietDeskFocusOverviewUi(
+                activeCount = activeTopics.size,
+                activeItems = activeTopics.take(8),
+                recentBriefs = recentBriefs,
+            ),
+            dispatchesById = byId,
+            dispatchesByConversationId = byConvId,
+        )
+    }
+
+    private fun applyMindProactiveSnapshot(snapshot: MindProactiveSnapshot) {
+        mindDispatchesById = snapshot.dispatchesById
+        mindDispatchesByConversationId = snapshot.dispatchesByConversationId
+        latestUnreadProactiveDispatches = snapshot.unreadDispatches.filterNot {
+            it.id in locallyDismissedDispatchIds
+        }
+        latestFocusOverview = snapshot.focusOverview
+        syncActiveProactiveState()
+        conversationPaneState = conversationPaneState.copy(
+            proactiveDispatches = latestUnreadProactiveDispatches.take(3),
+            onOpenProactiveDispatch = onOpenProactiveDispatchFromPane,
+            onDismissProactiveDispatch = onDismissProactiveDispatchFromPane,
+        )
+    }
+
+    private fun syncActiveProactiveState() {
+        val currentId = selectedConversationId
+        if (currentId == null) {
+            homeState = decorateWithProactiveState(null, homeState)
+            return
+        }
+        val currentState = conversationsById[currentId] ?: homeState
+        val decorated = decorateWithProactiveState(currentId, currentState)
+        if (decorated != currentState) {
+            conversationsById = conversationsById + (currentId to decorated)
+        }
+        homeState = decorated
+    }
+
+    private fun resolveDispatchTargetConversationId(entity: MindProactiveDispatchEntity): String? =
+        entity.conversationId?.takeIf { it.isNotBlank() }
+            ?: entity.archiveConversationKey?.takeIf { it.isNotBlank() }?.let { key ->
+                archiveConversationId(AgentRuntimeWire.ETA_MIND_PULSE_HANDOFF_SOURCE, key)
+            }
+
+    private fun isProactiveMindConversation(
+        conversationId: String?,
+        state: AgentChatHomeUiState,
+    ): Boolean {
+        if (state.proactiveLead != null) return true
+        if (conversationId != null && conversationId in mindDispatchesByConversationId) return true
+        if (state.appliedRuntimeRunIds.any { it.startsWith("pulse-") }) return true
+        return state.roleplay == null && state.journal.firstOrNull()?.role == "assistant"
+    }
+
+    private fun decorateWithProactiveState(
+        conversationId: String?,
+        state: AgentChatHomeUiState,
+    ): AgentChatHomeUiState {
+        val resolvedLead = resolveProactiveLead(conversationId, state.proactiveLead)
+        val quietDesk = latestUnreadProactiveDispatches.take(2)
+        val overview = latestFocusOverview
+        if (state.proactiveLead == resolvedLead &&
+            state.quietDeskDispatches == quietDesk &&
+            state.focusOverview == overview &&
+            state.proactiveCallbacks === proactiveHomeCallbacks
+        ) {
+            return state
+        }
+        return state.copy(
+            proactiveLead = resolvedLead,
+            quietDeskDispatches = quietDesk,
+            focusOverview = overview,
+            proactiveCallbacks = proactiveHomeCallbacks,
+        )
+    }
+
+    private fun resolveProactiveLead(
+        conversationId: String?,
+        existing: ProactiveConversationLeadUi?,
+    ): ProactiveConversationLeadUi? {
+        val entity = existing?.dispatchId?.let(mindDispatchesById::get)
+            ?: conversationId?.let(mindDispatchesByConversationId::get)
+        if (entity == null && existing == null) return null
+        val dispatchId = entity?.id ?: existing?.dispatchId
+        val dismissed = (dispatchId != null && dispatchId in locallyDismissedDispatchIds) ||
+            entity?.status == ProactiveDispatchStatus.DISMISSED.wireValue ||
+            existing?.isDismissed == true
+        val proposal = entity?.pendingActionJson?.let(PendingActionProposal::decodeOrNull)
+        val pendingActionUi = when {
+            proposal != null -> ProactivePendingActionUi(
+                id = proposal.id,
+                title = proposal.title,
+                summary = proposal.summary,
+                toolName = proposal.toolName,
+                evidenceBriefSlug = proposal.evidenceBriefSlug?.takeIf { it.isNotBlank() },
+                status = proposal.status,
+                isBusy = dispatchId != null && dispatchId in busyPendingActionDispatchIds,
+                resultMessage = dispatchId?.let(pendingActionResultMessages::get),
+            )
+            existing?.pendingAction != null -> existing.pendingAction.copy(
+                isBusy = dispatchId != null && dispatchId in busyPendingActionDispatchIds,
+                resultMessage = dispatchId?.let(pendingActionResultMessages::get)
+                    ?: existing.pendingAction.resultMessage,
+            )
+            else -> null
+        }
+        return ProactiveConversationLeadUi(
+            dispatchId = dispatchId,
+            originSummary = entity?.originSummary?.takeIf { it.isNotBlank() }
+                ?: existing?.originSummary.orEmpty(),
+            briefSlug = entity?.briefSlug?.takeIf { it.isNotBlank() }
+                ?: existing?.briefSlug?.takeIf { it.isNotBlank() },
+            isDismissed = dismissed,
+            pendingAction = pendingActionUi,
+        )
+    }
+
+    private fun buildProactiveLeadFromArchivePayload(
+        payload: AgentExternalArchivePayload,
+        fallback: ProactiveConversationLeadUi?,
+    ): ProactiveConversationLeadUi {
+        val proposal = PendingActionProposal.decodeOrNull(payload.pendingActionJson)
+        return ProactiveConversationLeadUi(
+            dispatchId = payload.dispatchId ?: fallback?.dispatchId,
+            originSummary = payload.originSummary?.takeIf { it.isNotBlank() }
+                ?: fallback?.originSummary.orEmpty(),
+            briefSlug = payload.briefSlug?.takeIf { it.isNotBlank() }
+                ?: fallback?.briefSlug,
+            isDismissed = fallback?.isDismissed == true,
+            pendingAction = proposal?.let {
+                ProactivePendingActionUi(
+                    id = it.id,
+                    title = it.title,
+                    summary = it.summary,
+                    toolName = it.toolName,
+                    evidenceBriefSlug = it.evidenceBriefSlug?.takeIf { slug -> slug.isNotBlank() },
+                    status = it.status,
+                )
+            } ?: fallback?.pendingAction,
+        )
+    }
+
+    private suspend fun materializeOrSyncProactiveConversation(
+        entity: MindProactiveDispatchEntity,
+        conversationId: String,
+    ) {
+        withContext(Dispatchers.Main.immediate) {
+            mindDispatchesById = mindDispatchesById + (entity.id to entity)
+            mindDispatchesByConversationId = mindDispatchesByConversationId + (conversationId to entity)
+            val existing = conversationsById[conversationId]
+            if (existing == null) {
+                val body = entity.preview.ifBlank { entity.title }
+                val messageId = "assistant-mind-${entity.id}"
+                val transcript = listOf(
+                    AgentModelClient.ConversationMessage(
+                        role = "assistant",
+                        content = body,
+                        messageId = messageId,
+                    ),
+                )
+                val created = emptyChatState(defaultReasoningEffort()).withCurrentReasoningCapabilities().copy(
+                    messages = listOf(AgentMessageUi(id = messageId, content = body)),
+                    history = transcript,
+                    journal = transcript,
+                )
+                conversationTitles = conversationTitles + (conversationId to entity.title)
+                conversationUpdatedAt = conversationUpdatedAt + (conversationId to entity.createdAt)
+                updateConversation(conversationId, created, updateTimestamp = false)
+                refreshConversationSummaries()
+                persistConversations()
+            } else {
+                updateConversation(conversationId, existing, updateTimestamp = false)
+            }
+        }
+    }
+
+    fun openProactiveDispatch(dispatchId: String) {
+        if (dispatchId.isBlank()) return
+        scope.launch {
+            val entity = withContext(Dispatchers.IO) {
+                runCatching { EtaDatabase.get(appContext).mindDao().getDispatch(dispatchId) }.getOrNull()
+            } ?: withContext(Dispatchers.Main.immediate) { mindDispatchesById[dispatchId] } ?: return@launch
+            val archiveKey = entity.archiveConversationKey?.takeIf { it.isNotBlank() }
+            if (archiveKey != null) {
+                importArchivedExternalRuns(includeMindConversationKey = archiveKey)
+            }
+            val conversationId = resolveDispatchTargetConversationId(entity)
+                ?: archiveConversationId(AgentRuntimeWire.ETA_MIND_PULSE_HANDOFF_SOURCE, "mind_dispatch:${entity.id}")
+            materializeOrSyncProactiveConversation(entity, conversationId)
+            ensureConversationLoaded(conversationId)
+            withContext(Dispatchers.Main.immediate) {
+                selectConversation(conversationId)
+            }
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    MindPulseCoordinator.markDispatchOpened(appContext, entity.id, conversationId)
+                }
+            }
+        }
+    }
+
+    fun dismissProactiveDispatch(dispatchId: String) {
+        if (dispatchId.isBlank()) return
+        locallyDismissedDispatchIds = locallyDismissedDispatchIds + dispatchId
+        latestUnreadProactiveDispatches = latestUnreadProactiveDispatches.filterNot { it.id == dispatchId }
+        conversationPaneState = conversationPaneState.copy(
+            proactiveDispatches = latestUnreadProactiveDispatches.take(3),
+        )
+        syncActiveProactiveState()
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                MindPulseCoordinator.dismissDispatch(appContext, dispatchId)
+            }.onFailure { throwable ->
+                AndroidAgentLogger.warnThrottled("mind_dispatch_dismiss_failed") {
+                    "Mind proactive dispatch dismiss failed: type=${throwable.safeLogType()}"
+                }
+            }
+        }
+    }
+
+    private fun muteProactiveDispatchTopic(dispatchId: String) {
+        if (dispatchId.isBlank()) return
+        locallyDismissedDispatchIds = locallyDismissedDispatchIds + dispatchId
+        latestUnreadProactiveDispatches = latestUnreadProactiveDispatches.filterNot { it.id == dispatchId }
+        conversationPaneState = conversationPaneState.copy(
+            proactiveDispatches = latestUnreadProactiveDispatches.take(3),
+        )
+        syncActiveProactiveState()
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                MindPulseCoordinator.muteDispatchTopic(appContext, dispatchId)
+            }.onFailure { throwable ->
+                AndroidAgentLogger.warnThrottled("mind_dispatch_mute_failed") {
+                    "Mind proactive dispatch mute failed: type=${throwable.safeLogType()}"
+                }
+            }
+        }
+    }
+
+    private fun approveProactivePendingAction(dispatchId: String) {
+        if (dispatchId.isBlank() || dispatchId in busyPendingActionDispatchIds) return
+        busyPendingActionDispatchIds = busyPendingActionDispatchIds + dispatchId
+        syncActiveProactiveState()
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching { MindPulseCoordinator.approvePendingAction(appContext, dispatchId) }
+                    .getOrElse { Result.failure(it) }
+            }
+            val updatedEntity = withContext(Dispatchers.IO) {
+                runCatching { EtaDatabase.get(appContext).mindDao().getDispatch(dispatchId) }.getOrNull()
+            }
+            withContext(Dispatchers.Main.immediate) {
+                busyPendingActionDispatchIds = busyPendingActionDispatchIds - dispatchId
+                if (updatedEntity != null) {
+                    mindDispatchesById = mindDispatchesById + (dispatchId to updatedEntity)
+                    resolveDispatchTargetConversationId(updatedEntity)?.let { convId ->
+                        mindDispatchesByConversationId = mindDispatchesByConversationId + (convId to updatedEntity)
+                    }
+                }
+                val latestStatus = updatedEntity?.pendingActionJson
+                    ?.let(PendingActionProposal::decodeOrNull)
+                    ?.status
+                val feedback = outcome.fold(
+                    onSuccess = { summary ->
+                        summary.trim().ifEmpty {
+                            appContext.getString(R.string.mind_proactive_pending_executed)
+                        }
+                    },
+                    onFailure = { throwable ->
+                        AndroidAgentLogger.warnThrottled("mind_pending_action_approve_failed") {
+                            "Mind pending action approve failed: type=${throwable.safeLogType()}"
+                        }
+                        if (latestStatus == PendingActionProposal.STATUS_EXPIRED) {
+                            appContext.getString(R.string.mind_proactive_pending_expired)
+                        } else {
+                            appContext.getString(R.string.mind_proactive_pending_failed)
+                        }
+                    },
+                )
+                pendingActionResultMessages = pendingActionResultMessages + (dispatchId to feedback)
+                syncActiveProactiveState()
+            }
+        }
+    }
+
+    private fun rejectProactivePendingAction(dispatchId: String) {
+        if (dispatchId.isBlank() || dispatchId in busyPendingActionDispatchIds) return
+        busyPendingActionDispatchIds = busyPendingActionDispatchIds + dispatchId
+        syncActiveProactiveState()
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { MindPulseCoordinator.rejectPendingAction(appContext, dispatchId) }
+                    .onFailure { throwable ->
+                        AndroidAgentLogger.warnThrottled("mind_pending_action_reject_failed") {
+                            "Mind pending action reject failed: type=${throwable.safeLogType()}"
+                        }
+                    }
+            }
+            val updatedEntity = withContext(Dispatchers.IO) {
+                runCatching { EtaDatabase.get(appContext).mindDao().getDispatch(dispatchId) }.getOrNull()
+            }
+            withContext(Dispatchers.Main.immediate) {
+                busyPendingActionDispatchIds = busyPendingActionDispatchIds - dispatchId
+                if (updatedEntity != null) {
+                    mindDispatchesById = mindDispatchesById + (dispatchId to updatedEntity)
+                    resolveDispatchTargetConversationId(updatedEntity)?.let { convId ->
+                        mindDispatchesByConversationId = mindDispatchesByConversationId + (convId to updatedEntity)
+                    }
+                }
+                syncActiveProactiveState()
+            }
+        }
+    }
+
+    private suspend fun loadProactiveBrief(slug: String): MindBriefReaderUi? = withContext(Dispatchers.IO) {
+        runCatching {
+            MindVaultRepository.readBrief(appContext, slug)?.let { doc ->
+                MindBriefReaderUi(
+                    slug = doc.slug,
+                    title = doc.title,
+                    summary = doc.summary,
+                    content = doc.content,
+                    updatedAtMs = doc.updatedAtMs,
+                )
+            }
+        }.getOrNull()
+    }
+
+    private suspend fun exportProactiveBriefToWorkspace(slug: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            MindVaultRepository.exportBriefToWorkspace(appContext, slug)
+            slug
+        }.getOrNull()
     }
 
     private suspend fun awaitPendingPersistence() {

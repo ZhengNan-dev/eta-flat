@@ -8,10 +8,8 @@ import android.app.ActivityOptions
 import android.app.PendingIntent
 import io.github.mangi.eta.ui.MainActivity
 import io.github.mangi.eta.ui.conversationHandoffStartMode
-import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -28,7 +26,6 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import io.github.mangi.eta.R
-import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.media.AgentImageCodec
 import io.github.mangi.eta.agent.overlay.AgentHapticFeedback
@@ -448,10 +445,11 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             }
         }
         // Root 入口保留原有绑定服务生命周期；新增 FGS 不能成为厂商后台入口的新前置权限。
-        // 定时任务显式关闭运行进度通知且设备具备后台豁免时，同样跳过 FGS，做到运行时 0 通知。
-        val silentScheduledRun = isSilentScheduledRun(request)
-        val skipForegroundLease = silentScheduledRun &&
-            ScheduledTaskRunner.canRunSilentlyWithoutForegroundService(this)
+        // 静默定时任务与主动心智脉搏在设备具备后台豁免时跳过 FGS，做到运行时 0 通知。
+        val silentBackgroundRun = isSilentBackgroundRun(request)
+        val isMindPulseRun = request.handoff?.source == AgentRuntimeWire.ETA_MIND_PULSE_HANDOFF_SOURCE
+        val skipForegroundLease = isMindPulseRun ||
+            (silentBackgroundRun && ScheduledTaskRunner.canRunSilentlyWithoutForegroundService(this))
         if (!skipForegroundLease) {
             val allowBoundFallback = RootAccess.isGranted
             val executionHeld = AgentExecutionService.acquire(
@@ -810,7 +808,8 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         events: List<AgentEvent>
     ) {
         val handoff = request.handoff ?: return
-        AgentExternalArchivePayload.from(handoff.payload) ?: return
+        val archivePayload = AgentExternalArchivePayload.from(handoff.payload) ?: return
+        if (!archivePayload.hasArchivableOutput(result.content, result.transcript)) return
         val userImagePreviews = if (
             handoff.source == AgentRuntimeWire.ETA_VOICE_HANDOFF_SOURCE
         ) {
@@ -1020,7 +1019,8 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             runs.all().any { run ->
                 !run.session.isTerminal &&
                     !run.session.controller.isCancelled &&
-                    !run.session.controller.isPaused
+                    !run.session.controller.isPaused &&
+                    !isSilentBackgroundRun(run.request)
             }
         setKeepScreenOn(enabled)
     }
@@ -1073,7 +1073,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     private fun publishExecutionState() {
         val guiState = guiControl.state.value
         val activeRuns = runs.all().filterNot { it.session.isTerminal }
-        val visibleRuns = activeRuns.filterNot { isSilentScheduledRun(it.request) }
+        val visibleRuns = activeRuns.filterNot { isSilentBackgroundRun(it.request) }
         val owner = activeRuns.firstOrNull { it.runId == guiState.ownerRunId }
         val promotableBackgroundRun = visibleRuns.firstOrNull { !it.hasUsedGuiOverlay && !it.isEnding }
         val targetRun = owner ?: promotableBackgroundRun ?: visibleRuns.firstOrNull() ?: activeRuns.firstOrNull()
@@ -1119,6 +1119,10 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         if (request.operation != AgentRuntimeWire.OP_CHAT) return ""
         return executionTaskSummary(request.prompt)
     }
+
+    private fun isSilentBackgroundRun(request: AgentRuntimeWire.RunRequest): Boolean =
+        request.handoff?.source == AgentRuntimeWire.ETA_MIND_PULSE_HANDOFF_SOURCE ||
+            isSilentScheduledRun(request)
 
     private fun isSilentScheduledRun(request: AgentRuntimeWire.RunRequest): Boolean =
         scheduledRunContext(request)?.showRunningNotification == false
@@ -1248,11 +1252,6 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     private fun isMessageSenderAllowed(msg: Message): Boolean =
         msg.sendingUid == Process.myUid()
 
-    private fun isNightMode(): Boolean {
-        val mode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        return mode == Configuration.UI_MODE_NIGHT_YES
-    }
-
     private fun isStoppedError(error: String?): Boolean {
         if (error.isNullOrBlank()) return false
         return error == LEGACY_STOPPED_ERROR ||
@@ -1283,8 +1282,6 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         private const val WAKE_LOCK_TAG = "Eta:AgentRun"
         private const val LEGACY_STOPPED_ERROR = "已停止"
         private const val SYNTHETIC_STOPPED_ERROR = "eta_status:stopped"
-        private const val HIDE_DELAY_MS = 2_500L
-        private const val RESULT_REVIEW_DELAY_MS = 120_000L
         private const val RESULT_OPEN_REQUEST_CODE = 1108
         private const val MAX_ARCHIVED_USER_IMAGE_PREVIEWS = 4
     }

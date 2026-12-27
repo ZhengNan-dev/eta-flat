@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,7 +45,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -54,6 +52,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -166,7 +165,7 @@ private fun GeneratingPlaceholderCard(
         }
     }
     val transition = rememberInfiniteTransition(label = "gen_img_shimmer")
-    val pulse by transition.animateFloat(
+    val pulse = transition.animateFloat(
         initialValue = 0.36f,
         targetValue = 0.85f,
         animationSpec = infiniteRepeatable(
@@ -182,6 +181,15 @@ private fun GeneratingPlaceholderCard(
     val titleColor = MiuixTheme.colorScheme.onSurface
     val summaryColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val maxCardWidth = if (assistantOverlay) 260.dp else 300.dp
+    val placeholderGradient = remember(accent) {
+        Brush.linearGradient(
+            colors = listOf(
+                accent.copy(alpha = 0.08f),
+                accent.copy(alpha = 0.18f),
+                accent.copy(alpha = 0.06f),
+            ),
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -193,18 +201,15 @@ private fun GeneratingPlaceholderCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(aspectRatio)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            accent.copy(alpha = 0.08f * pulse),
-                            accent.copy(alpha = 0.18f * pulse),
-                            accent.copy(alpha = 0.06f * pulse),
-                        ),
-                    ),
-                ),
+                .aspectRatio(aspectRatio),
             contentAlignment = Alignment.Center,
         ) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = pulse.value }
+                    .background(placeholderGradient),
+            )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -220,8 +225,10 @@ private fun GeneratingPlaceholderCard(
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = null,
-                        tint = accent.copy(alpha = pulse),
-                        modifier = Modifier.size(22.dp),
+                        tint = accent,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer { alpha = pulse.value },
                     )
                 }
                 val requestedCount = payload?.requestedCount ?: 1
@@ -276,7 +283,7 @@ private fun GeneratedImagesGalleryCard(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val previewer = LocalChatImagePreviewer.current.takeUnless { assistantOverlay }
-    val imageBounds = remember(messageId) { mutableStateMapOf<Int, Rect>() }
+    val imageCoordinates = remember(messageId) { HashMap<Int, LayoutCoordinates>() }
     val imagePaths = remember(payload.images) { payload.images.map { it.filePath } }
     var promptExpanded by rememberSaveable(messageId) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -292,7 +299,9 @@ private fun GeneratedImagesGalleryCard(
             images = imagePaths,
             initialIndex = idx,
             groupKey = messageId,
-            sourceBoundsProvider = { page -> imageBounds[page] },
+            sourceBoundsProvider = { page ->
+                imageCoordinates[page]?.takeIf { it.isAttached }?.boundsInWindow()
+            },
             sourceCornerRadius = 16.dp,
             onEditImage = onEditImage?.let { editCb ->
                 { path -> editCb(toAttachableUri(path)) }
@@ -323,7 +332,7 @@ private fun GeneratedImagesGalleryCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(ratio),
-                onBoundsChanged = { rect -> imageBounds[0] = rect },
+                onBoundsChanged = { coords -> imageCoordinates[0] = coords },
                 onClick = { openPreviewAt(0) },
             )
         } else {
@@ -346,7 +355,7 @@ private fun GeneratedImagesGalleryCard(
                                 modifier = Modifier
                                     .weight(1f)
                                     .aspectRatio(1f),
-                                onBoundsChanged = { rect -> imageBounds[globalIdx] = rect },
+                                onBoundsChanged = { coords -> imageCoordinates[globalIdx] = coords },
                                 onClick = { openPreviewAt(globalIdx) },
                             )
                         }
@@ -510,7 +519,7 @@ private fun GeneratedImageTile(
     surfaceBg: Color,
     borderColor: Color,
     modifier: Modifier = Modifier,
-    onBoundsChanged: (Rect) -> Unit,
+    onBoundsChanged: (LayoutCoordinates) -> Unit,
     onClick: () -> Unit,
 ) {
     val bitmap = rememberChatImageBitmap(source = filePath, maxDimensionPx = 1600)
@@ -519,7 +528,7 @@ private fun GeneratedImageTile(
     Box(
         modifier = modifier
             .onGloballyPositioned { coords ->
-                if (coords.isAttached) onBoundsChanged(coords.boundsInWindow())
+                if (coords.isAttached) onBoundsChanged(coords)
             }
             .graphicsLayer {
                 alpha = if (previewer?.isPresenting(groupKey, index) == true) 0f else 1f

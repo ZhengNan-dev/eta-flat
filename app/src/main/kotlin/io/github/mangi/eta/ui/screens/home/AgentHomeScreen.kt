@@ -2,11 +2,12 @@ package io.github.mangi.eta.ui.screens.home
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.components.chat.AgentChatBody
 import io.github.mangi.eta.ui.components.chat.AgentConversationLoadState
 import io.github.mangi.eta.ui.components.chat.LocalCompactionHistorySummaries
@@ -16,11 +17,11 @@ import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
-import io.github.mangi.eta.ui.components.chat.chatConversationCompositionKey
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.AgentHomeAction
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
+import io.github.mangi.eta.ui.model.UserMessageUi
 import io.github.mangi.eta.ui.model.roleplayChatUi
 import io.github.mangi.eta.ui.state.PluginMessageActionEntry
 
@@ -37,7 +38,7 @@ internal fun AgentHomeScreen(
     conversationKey: String?,
     onAction: (AgentHomeAction) -> Unit,
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
-    orchestratorEnabled: Boolean = false,
+    ultraEnabled: Boolean = false,
     isLoadingConversation: Boolean = false,
     conversationLoadFailed: Boolean = false,
     historyLoadState: ConversationHistoryLoadState = ConversationHistoryLoadState.Idle,
@@ -54,8 +55,6 @@ internal fun AgentHomeScreen(
     inputPlaceholderOverride: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    // key 内保持完整分支，避免提前返回遗留无法转换为 DEX 的编译器标记。
-    key(chatConversationCompositionKey(conversationKey)) {
         if (!state.isConversationLoaded) {
             AgentConversationLoadState(
                 isLoading = isLoadingConversation,
@@ -70,12 +69,20 @@ internal fun AgentHomeScreen(
             val compactionHistorySummaries = remember(state.history) {
                 extractCompactionHistoryIndex(state.history)
             }
+            val resolvedPlaceholder = inputPlaceholderOverride ?: if (
+                state.proactiveLead != null && state.messages.none { it is UserMessageUi }
+            ) {
+                stringResource(R.string.mind_proactive_input_placeholder)
+            } else {
+                null
+            }
             CompositionLocalProvider(
                 LocalRoleplayChat provides state.roleplayChatUi(),
                 LocalAgentBrowserSession provides browser,
                 LocalCompactionHistorySummaries provides compactionHistorySummaries,
             ) {
                 AgentChatBody(
+                    conversationKey = conversationKey,
                     messages = state.messages,
                     modelPickerState = modelPickerState,
                     topInset = topInset,
@@ -101,8 +108,8 @@ internal fun AgentHomeScreen(
                     onReasoningEffortChange = { onAction(AgentHomeAction.ReasoningEffortChanged(it)) },
                     toolProfile = toolProfile,
                     onToolProfileSelected = { onAction(AgentHomeAction.ToolProfileSelected(it.wireValue)) },
-                    orchestratorEnabled = orchestratorEnabled,
-                    onOrchestratorEnabledChange = { onAction(AgentHomeAction.OrchestratorModeChanged(it)) },
+                    ultraEnabled = ultraEnabled,
+                    onUltraChange = { onAction(AgentHomeAction.UltraChanged(it)) },
                     onCompactContext = { onAction(AgentHomeAction.CompactContext) },
                     canCompactContext = state.canCompactContext,
                     onModelSelected = { onAction(AgentHomeAction.ModelSelected(it)) },
@@ -112,6 +119,9 @@ internal fun AgentHomeScreen(
                     onRecallQueuedMessage = { id, draft -> onAction(AgentHomeAction.RecallQueuedMessage(id, draft)) },
                     onRemoveQueuedMessage = { id -> onAction(AgentHomeAction.RemoveQueuedMessage(id)) },
                     onStop = { onAction(AgentHomeAction.StopRun) },
+                    onGoalPause = { onAction(AgentHomeAction.GoalPause) },
+                    onGoalResume = { onAction(AgentHomeAction.GoalResume) },
+                    onGoalClear = { onAction(AgentHomeAction.GoalClear) },
                     onAttachImage = { uri -> onAction(AgentHomeAction.ImageAttached(uri)) },
                     onRemoveImage = { id -> onAction(AgentHomeAction.RemoveImage(id)) },
                     onAttachFiles = { uris -> onAction(AgentHomeAction.FilesAttached(uris)) },
@@ -149,12 +159,17 @@ internal fun AgentHomeScreen(
                     historyLoadState = historyLoadState,
                     onLoadEarlierMessages = { onAction(AgentHomeAction.LoadEarlierMessages) },
                     onHistoryViewportChanged = { onAction(AgentHomeAction.HistoryViewportChanged(it)) },
+                    proactiveLead = state.proactiveLead,
+                    quietDeskDispatches = state.quietDeskDispatches,
+                    focusOverview = state.focusOverview,
+                    proactiveCallbacks = state.proactiveCallbacks,
                     isDrawerOpen = isDrawerOpen,
                     emptyContent = emptyContent,
-                    inputPlaceholderOverride = inputPlaceholderOverride,
+                    inputPlaceholderOverride = resolvedPlaceholder,
+                    composerState = state.composerState,
+                    composerCallbacks = state.composerCallbacks,
                     modifier = modifier,
                 )
             }
         }
-    }
 }

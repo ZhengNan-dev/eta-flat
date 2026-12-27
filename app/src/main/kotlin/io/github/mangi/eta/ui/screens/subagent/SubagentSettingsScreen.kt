@@ -1,6 +1,5 @@
 package io.github.mangi.eta.ui.screens.subagent
 
-import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.JoinLeft
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -48,9 +46,7 @@ import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
-import io.github.mangi.eta.ui.components.AgentRoundBudgetDialog
 import io.github.mangi.eta.ui.components.DialogActions
-import io.github.mangi.eta.ui.components.formatRoundBudgetSummary
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.OptionalModelPickerContent
 import io.github.mangi.eta.ui.components.ScaffoldPage
@@ -105,21 +101,30 @@ internal fun SubagentSettingsScreen(
     var subagentEnabled by remember(agentPrefs) {
         mutableStateOf(agentPrefs?.getBoolean(Prefs.Keys.AGENT_SUBAGENT_ENABLED, defaultEnabled) ?: defaultEnabled)
     }
-    var roundBudget by remember(agentPrefs) {
-        mutableStateOf(Prefs.roundBudget(agentPrefs))
+    var backgroundEnabled by remember(agentPrefs) {
+        mutableStateOf(
+            agentPrefs?.getBoolean(
+                Prefs.Keys.AGENT_SUBAGENT_BACKGROUND_ENABLED,
+                Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SUBAGENT_BACKGROUND_ENABLED),
+            ) ?: true,
+        )
     }
-    var showRoundBudgetDialog by remember { mutableStateOf(false) }
-    DisposableEffect(agentPrefs) {
-        val targetPrefs = agentPrefs ?: return@DisposableEffect onDispose {}
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, key ->
-            if (key == Prefs.Keys.AGENT_ROUND_BUDGET_JSON) {
-                roundBudget = Prefs.roundBudget(changedPrefs)
-            }
-        }
-        targetPrefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { targetPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    var softCapEnabled by remember(agentPrefs) {
+        mutableStateOf(
+            agentPrefs?.getBoolean(
+                Prefs.Keys.AGENT_SUBAGENT_SOFT_CAP_ENABLED,
+                Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SUBAGENT_SOFT_CAP_ENABLED),
+            ) ?: true,
+        )
     }
-
+    val readOnlyCapOptions = listOf(15, 25, 40, 60)
+    val workerCapOptions = listOf(30, 60, 100, 150)
+    var readOnlyCap by remember(agentPrefs) {
+        mutableStateOf(agentPrefs?.getInt(Prefs.Keys.AGENT_SUBAGENT_READONLY_CAP, 25) ?: 25)
+    }
+    var workerCap by remember(agentPrefs) {
+        mutableStateOf(agentPrefs?.getInt(Prefs.Keys.AGENT_SUBAGENT_WORKER_CAP, 60) ?: 60)
+    }
     val providers by ProviderRepository.providersFlow().collectAsStateWithLifecycle(initialValue = emptyList())
     val primaryProviderId by RuntimeConfigRepository.selectedProviderIdFlow().collectAsStateWithLifecycle(initialValue = null)
     val primaryModelId by RuntimeConfigRepository.selectedModelIdFlow().collectAsStateWithLifecycle(initialValue = null)
@@ -205,6 +210,16 @@ internal fun SubagentSettingsScreen(
             scope.launch {
                 RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
             }
+        }
+    }
+    val onToggleBackground: (Boolean) -> Unit = { checked ->
+        if (agentPrefs?.edit()?.putBoolean(Prefs.Keys.AGENT_SUBAGENT_BACKGROUND_ENABLED, checked)?.commit() == true) {
+            backgroundEnabled = checked
+        }
+    }
+    val onToggleSoftCap: (Boolean) -> Unit = { checked ->
+        if (agentPrefs?.edit()?.putBoolean(Prefs.Keys.AGENT_SUBAGENT_SOFT_CAP_ENABLED, checked)?.commit() == true) {
+            softCapEnabled = checked
         }
     }
     val onSelectModel: (String?) -> Unit = { modelId ->
@@ -355,19 +370,6 @@ internal fun SubagentSettingsScreen(
                 )
             }
 
-            AgentRoundBudgetDialog(
-                show = showRoundBudgetDialog,
-                currentBudget = roundBudget,
-                backdrop = overlayBackdrop,
-                onDismiss = { showRoundBudgetDialog = false },
-                onSave = { updated ->
-                    if (Prefs.setRoundBudget(updated, EtaApp.serviceInstance)) {
-                        roundBudget = updated
-                        showRoundBudgetDialog = false
-                    }
-                },
-            )
-
             val currentProfile = inspectedProfile ?: retainedProfile
             GlassBottomSheet(
                 show = inspectedProfile != null,
@@ -509,6 +511,48 @@ internal fun SubagentSettingsScreen(
                     enabled = agentPrefs != null,
                     onCheckedChange = onToggleSubagent,
                 )
+                SwitchPreference(
+                    title = stringResource(R.string.subagent_settings_background),
+                    summary = stringResource(R.string.subagent_settings_background_summary),
+                    checked = backgroundEnabled,
+                    enabled = subagentEnabled && agentPrefs != null,
+                    onCheckedChange = onToggleBackground,
+                )
+                SwitchPreference(
+                    title = stringResource(R.string.subagent_settings_soft_cap),
+                    summary = stringResource(R.string.subagent_settings_soft_cap_summary),
+                    checked = softCapEnabled,
+                    enabled = subagentEnabled && agentPrefs != null,
+                    onCheckedChange = onToggleSoftCap,
+                )
+                if (softCapEnabled) {
+                    GlassDropdownPreference(
+                        title = stringResource(R.string.subagent_settings_readonly_cap),
+                        items = readOnlyCapOptions.map { it.toString() },
+                        selectedIndex = readOnlyCapOptions.indexOf(readOnlyCap).takeIf { it >= 0 } ?: 1,
+                        backdrop = currentGlassOverlayBackdrop(),
+                        enabled = subagentEnabled,
+                        onSelectedIndexChange = { index ->
+                            val value = readOnlyCapOptions[index]
+                            if (agentPrefs?.edit()?.putInt(Prefs.Keys.AGENT_SUBAGENT_READONLY_CAP, value)?.commit() == true) {
+                                readOnlyCap = value
+                            }
+                        },
+                    )
+                    GlassDropdownPreference(
+                        title = stringResource(R.string.subagent_settings_worker_cap),
+                        items = workerCapOptions.map { it.toString() },
+                        selectedIndex = workerCapOptions.indexOf(workerCap).takeIf { it >= 0 } ?: 1,
+                        backdrop = currentGlassOverlayBackdrop(),
+                        enabled = subagentEnabled,
+                        onSelectedIndexChange = { index ->
+                            val value = workerCapOptions[index]
+                            if (agentPrefs?.edit()?.putInt(Prefs.Keys.AGENT_SUBAGENT_WORKER_CAP, value)?.commit() == true) {
+                                workerCap = value
+                            }
+                        },
+                    )
+                }
                 ArrowPreference(
                     title = stringResource(R.string.subagent_settings_model),
                     summary = secondarySummary,
@@ -525,15 +569,9 @@ internal fun SubagentSettingsScreen(
                         onSelectedIndexChange = onEffortChange,
                     )
                 }
-                ArrowPreference(
-                    title = stringResource(R.string.round_budget_title),
-                    summary = formatRoundBudgetSummary(roundBudget),
-                    enabled = agentPrefs != null,
-                    onClick = { showRoundBudgetDialog = true },
-                )
             }
             Text(
-                text = stringResource(R.string.subagent_settings_orchestrator_hint),
+                text = stringResource(R.string.subagent_settings_ultra_hint),
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),

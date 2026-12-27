@@ -1,5 +1,7 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.R
+
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -179,5 +181,16 @@ class AgentChatScrollPolicyTest {
                 lastVisibleIndex = 8,
             ),
         )
+    }
+    @Test
+    fun homeGreetingCoversAllDayHoursWithoutPunctuationMismatch() {
+        assertEquals(R.string.home_greeting_late_night, resolveHomeGreetingRes(2))
+        assertEquals(R.string.home_greeting_late_night, resolveHomeGreetingRes(5))
+        assertEquals(R.string.home_greeting_early_morning, resolveHomeGreetingRes(6))
+        assertEquals(R.string.home_greeting_morning, resolveHomeGreetingRes(10))
+        assertEquals(R.string.home_greeting_noon, resolveHomeGreetingRes(12))
+        assertEquals(R.string.home_greeting_afternoon, resolveHomeGreetingRes(15))
+        assertEquals(R.string.home_greeting_evening, resolveHomeGreetingRes(20))
+        assertEquals(R.string.home_greeting_late_night, resolveHomeGreetingRes(23))
     }
 }

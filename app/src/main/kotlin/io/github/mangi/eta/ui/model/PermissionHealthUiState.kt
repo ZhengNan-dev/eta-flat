@@ -7,6 +7,8 @@ internal const val LOCAL_NETWORK_PERMISSION_ITEM_ID = "local_network"
 @Immutable
 data class PermissionHealthUiState(
     val items: List<PermissionHealthItemUi>,
+    val rootGranting: Boolean = false,
+    val rootGrantMessage: String? = null,
 )
 
 @Immutable

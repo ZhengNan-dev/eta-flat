@@ -298,7 +298,7 @@ internal fun providerAccountAuthMode(provider: ProviderSetting): String? {
     if (ProviderAuthModes.isOAuth(provider.authMode)) return provider.authMode
     if (provider.isBuiltIn) {
         return when (provider.id) {
-            BuiltinProviders.OPENAI_ID -> ProviderAuthModes.OPENAI_CHATGPT
+            BuiltinProviders.OPENAI_ID, BuiltinProviders.CODEX_ID -> ProviderAuthModes.OPENAI_CHATGPT
             BuiltinProviders.XAI_ID -> ProviderAuthModes.XAI_GROK
             else -> null
         }

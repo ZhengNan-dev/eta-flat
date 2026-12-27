@@ -48,7 +48,6 @@ import androidx.compose.ui.graphics.luminance
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
 import io.github.mangi.eta.agent.overlay.toolDisplayName
-import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
@@ -133,7 +132,7 @@ internal fun ToolActivityRow(
     }
     if (
         message.toolName == AgentSubagentToolCatalog.TOOL_NAME ||
-        message.toolName == AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME
+        message.toolName == "handoff_to_executor"
     ) {
         val snapshot = remember(message.command, message.argumentsSummary, message.resultSummary, message.status) {
             SubagentActivitySnapshot.decode(message.command) ?: SubagentActivitySnapshot(

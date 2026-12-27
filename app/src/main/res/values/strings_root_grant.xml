@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="ui_permission_root_grant_all">Grant all with Root</string>
+  <string name="ui_permission_root_granting">Granting with Root…</string>
+  <string name="ui_permission_root_grant_summary">Uses Root to grant every permission below in one tap. Anything that cannot be granted this way will be listed for manual setup.</string>
+  <string name="ui_permission_root_grant_all_done">All permissions granted.</string>
+  <string name="ui_permission_root_grant_partial">Still not granted: %1$s. Tap those items to enable them manually.</string>
+  <string name="ui_permission_root_grant_failed">Root grant failed. Make sure Root is authorized, or enable permissions manually.</string>
+</resources>

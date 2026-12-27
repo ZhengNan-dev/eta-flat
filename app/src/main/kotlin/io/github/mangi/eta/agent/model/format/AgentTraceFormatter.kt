@@ -4,10 +4,9 @@ import androidx.annotation.StringRes
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.GeneratedImageActivityPayload
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
+import io.github.mangi.eta.agent.goal.AgentGoalToolCatalog
 import io.github.mangi.eta.agent.inspect.AppInspectToolCatalog
 import io.github.mangi.eta.agent.mcp.McpCatalogTools
-import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
-import io.github.mangi.eta.agent.orchestrator.OrchestratorPlanSpec
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
@@ -15,6 +14,8 @@ import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.agent.subagent.SubagentProfile
 import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
 import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
+import io.github.mangi.eta.agent.widget.WidgetActivityPayload
 import io.github.mangi.eta.core.AppStrings
 import java.net.URI
 import java.util.Locale
@@ -48,6 +49,7 @@ internal class AgentTraceFormatter {
             "image_search" -> AppStrings.get(R.string.trace_arg_image_search, "搜索图片")
             "fetch_url" -> summarizeFetchArguments(toolCall.argumentsJson)
             "open_uri" -> summarizeOpenUriArguments(toolCall.argumentsJson)
+            "app_functions" -> summarizeAppFunctionsArguments(toolCall.argumentsJson)
             in AgentTerminalToolCatalog.names -> summarizeTerminalArguments(toolCall.name, toolCall.argumentsJson)
             "run_command" -> AppStrings.get(R.string.trace_arg_run_command_android, "执行命令 · Android")
             "write_file" -> summarizeTextLength(
@@ -123,15 +125,22 @@ internal class AgentTraceFormatter {
             "open_system_panel" -> AppStrings.get(R.string.trace_arg_open_system_panel, "打开系统面板")
             "read_image" -> AppStrings.get(R.string.trace_arg_read_image, "查看图片")
             ImageGenToolCatalog.TOOL_NAME -> summarizeImageGenArguments(toolCall.argumentsJson)
+            AgentWidgetToolCatalog.TOOL_NAME -> AppStrings.get(R.string.trace_arg_generate_widget, "生成交互卡片")
             AgentTaskListToolCatalog.TOOL_NAME -> summarizeTaskListArguments(toolCall.argumentsJson)
+            AgentGoalToolCatalog.CREATE_TOOL_NAME ->
+                summarizeGoalArguments(R.string.tool_create_goal, "创建目标", toolCall.argumentsJson)
+            AgentGoalToolCatalog.GET_TOOL_NAME ->
+                AppStrings.get(R.string.tool_get_goal, "查看目标")
+            AgentGoalToolCatalog.UPDATE_TOOL_NAME ->
+                summarizeGoalArguments(R.string.tool_update_goal, "更新目标", toolCall.argumentsJson)
             AgentUserQuestionToolCatalog.TOOL_NAME -> summarizeUserQuestionArguments(toolCall.argumentsJson)
-            AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME -> summarizeOrchestratorHandoffArguments(toolCall.argumentsJson)
-            AgentOrchestratorToolCatalog.REPORT_TOOL_NAME -> AppStrings.get(R.string.tool_report_to_planner, "交回规划层")
+            "handoff_to_executor" -> summarizeHistoricalHandoffArguments(toolCall.argumentsJson)
+            "report_to_planner" -> AppStrings.get(R.string.tool_report_to_planner, "交回规划层")
             AgentSubagentToolCatalog.TOOL_NAME -> summarizeSubagentArguments(toolCall.argumentsJson)
             AgentSubagentToolCatalog.PROFILE_TOOL_NAME -> summarizeSubagentProfileArguments(toolCall.argumentsJson)
             AgentConversationToolCatalog.READ_HISTORY ->
-                AppStrings.get(R.string.trace_arg_read_history, "读取当前会话历史")
-            "memory_get", "character_memory_get", "memory_write", "character_memory_write" ->
+                AppStrings.get(R.string.trace_arg_read_history, "读取会话历史")
+            in AgentPersonalResultFormatter.MEMORY_AND_MIND_TOOLS ->
                 AgentPersonalResultFormatter.summarizeArguments(toolCall.name, toolCall.argumentsJson)
                     ?: AppStrings.get(R.string.trace_arg_memory_fallback, "记忆")
             "skills_list" -> AppStrings.get(R.string.trace_arg_skills_list, "查看技能列表")
@@ -188,21 +197,40 @@ internal class AgentTraceFormatter {
     fun displayCommand(toolCall: AgentModelClient.ToolCall): String? =
         if (toolCall.name == AgentSubagentToolCatalog.TOOL_NAME) {
             SubagentActivitySnapshot.initialFromArguments(toolCall.argumentsJson)?.encodeForWire()
-        } else if (toolCall.name == AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME) {
-            val spec = OrchestratorPlanSpec.fromArgumentsJson(toolCall.argumentsJson)
+        } else if (toolCall.name == "handoff_to_executor") {
+            // 历史双阶段编排交接记录：只读 goal/plan/steps 还原展示，不再有执行层。
+            val handoffArgs = runCatching { JSONObject(toolCall.argumentsJson) }.getOrNull()
+            val handoffGoal = handoffArgs?.optString("goal")?.trim()?.take(120)
+                ?.takeIf { it.isNotEmpty() }
+            val handoffPlan = handoffArgs?.optString("plan")?.trim()
+                ?.takeIf { it.isNotEmpty() }
             SubagentActivitySnapshot(
                 subagentType = "executor",
-                description = spec?.goal ?: AppStrings.get(R.string.tool_handoff_to_executor, "编排执行"),
-                prompt = spec?.toInspectorPromptSummary().orEmpty(),
+                description = if (handoffGoal != null && handoffPlan != null) {
+                    handoffGoal
+                } else {
+                    AppStrings.get(R.string.tool_handoff_to_executor, "编排执行")
+                },
+                prompt = if (handoffGoal != null && handoffPlan != null && handoffArgs != null) {
+                    historicalHandoffPromptSummary(handoffArgs, handoffGoal, handoffPlan)
+                } else {
+                    ""
+                },
                 status = SubagentActivitySnapshot.STATUS_RUNNING,
                 currentAction = "正在交接执行…",
             ).encodeForWire()
         } else if (toolCall.name == ImageGenToolCatalog.TOOL_NAME) {
             GeneratedImageActivityPayload.initialFromArguments(toolCall.argumentsJson)?.encode()
+        } else if (toolCall.name == AgentWidgetToolCatalog.TOOL_NAME) {
+            WidgetActivityPayload.initialFromArguments(toolCall.argumentsJson)?.encode()
         } else if (toolCall.name == AgentTaskListToolCatalog.TOOL_NAME) {
             TaskListSnapshot.fromArgumentsJson(toolCall.argumentsJson)?.encode()
         } else if (toolCall.name in AgentFileToolCatalog.names) {
             FileActivityPayload.initialFromArguments(toolCall.name, toolCall.argumentsJson)?.encodeForWire()
+        } else if (toolCall.name in AgentPersonalResultFormatter.EXPANDABLE_PREVIEW_TOOLS) {
+            AgentPersonalResultFormatter.formatExpandablePreview(toolCall.name, toolCall.argumentsJson)
+                ?.takeIf { it.isNotBlank() && it.length <= MAX_DISPLAY_COMMAND_CHARS }
+                ?.redactDisplaySecrets()
         } else if (toolCall.name in AgentTerminalToolCatalog.names || toolCall.name == "run_command") {
             runCatching {
                 JSONObject(toolCall.argumentsJson)
@@ -454,6 +482,7 @@ internal class AgentTraceFormatter {
             toolName
         }
         if (effectiveName == "web_search" || effectiveName == "fetch_url") return summarizeWebResult(effectiveName, json)
+        if (effectiveName == "app_functions") return summarizeAppFunctionsResult(json)
         // 终端 exit_code != 0 时 ok=false 但没有 code 字段，必须走专用分支保留退出码与输出
         if (effectiveName in AgentTerminalToolCatalog.names || effectiveName == "run_command") {
             return summarizeTerminalResult(effectiveName, json)
@@ -487,10 +516,12 @@ internal class AgentTraceFormatter {
                     AppStrings.get(R.string.trace_res_image_gen_done, "图片生成完成")
                 }
             }
-            AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME -> json?.let(::summarizeOrchestratorHandoffResult) ?: done
-            AgentOrchestratorToolCatalog.REPORT_TOOL_NAME -> AppStrings.get(R.string.trace_res_report_sent, "已交回规划层")
+            "handoff_to_executor" -> json?.let(::summarizeHistoricalHandoffResult) ?: done
+            AgentWidgetToolCatalog.TOOL_NAME -> AppStrings.get(R.string.trace_res_widget_generated, "交互卡片生成完成")
+            "report_to_planner" -> AppStrings.get(R.string.trace_res_report_sent, "已交回规划层")
             AgentSubagentToolCatalog.TOOL_NAME -> json?.let(::summarizeSubagentResult) ?: done
             AgentTaskListToolCatalog.TOOL_NAME -> json?.let(::summarizeTaskListResult) ?: done
+            in AgentGoalToolCatalog.names -> json?.let(::summarizeGoalResult) ?: done
             AgentUserQuestionToolCatalog.TOOL_NAME -> json?.let(::summarizeUserQuestionResult) ?: done
             AgentSubagentToolCatalog.PROFILE_TOOL_NAME -> json?.let(::summarizeSubagentProfileResult) ?: done
             AgentConversationToolCatalog.READ_HISTORY ->
@@ -643,6 +674,35 @@ internal class AgentTraceFormatter {
         }
     }
 
+    private fun summarizeGoalArguments(
+        @StringRes baseRes: Int,
+        fallback: String,
+        argumentsJson: String,
+    ): String {
+        val base = AppStrings.get(baseRes, fallback)
+        val args = runCatching { JSONObject(argumentsJson) }.getOrNull() ?: return base
+        val objective = args.optString("objective").trim()
+        val status = args.optString("status").trim()
+        val suffix = when {
+            objective.isNotEmpty() -> sanitizeSummaryValue(objective, 40)
+            status.isNotEmpty() -> status
+            else -> return base
+        }
+        return "$base · $suffix"
+    }
+
+    private fun summarizeGoalResult(json: JSONObject): String {
+        val goal = json.optJSONObject("goal")
+            ?: return AppStrings.get(R.string.trace_res_done, "完成")
+        val status = goal.optString("status").trim()
+        val objective = goal.optString("objective").trim()
+        return when {
+            status.isEmpty() -> AppStrings.get(R.string.trace_res_done, "完成")
+            objective.isEmpty() -> status
+            else -> "$status · ${sanitizeSummaryValue(objective, 40)}"
+        }
+    }
+
     private fun summarizeUserQuestionArguments(argumentsJson: String): String {
         val base = AppStrings.get(R.string.tool_ask_user_question, "询问用户方案")
         val spec = UserQuestionPromptSpec.fromArgumentsJson(argumentsJson) ?: return base
@@ -660,13 +720,53 @@ internal class AgentTraceFormatter {
         }
     }
 
-    private fun summarizeOrchestratorHandoffArguments(argumentsJson: String): String {
+    private fun summarizeHistoricalHandoffArguments(argumentsJson: String): String {
         val base = AppStrings.get(R.string.tool_handoff_to_executor, "编排执行")
-        val spec = OrchestratorPlanSpec.fromArgumentsJson(argumentsJson) ?: return base
-        return "$base · ${sanitizeSummaryValue(spec.goal, MAX_QUERY_SUMMARY_CHARS)}"
+        val args = runCatching { JSONObject(argumentsJson) }.getOrNull() ?: return base
+        if (args.optString("plan").isBlank()) return base
+        val goal = args.optString("goal").trim().take(120)
+            .takeIf { it.isNotEmpty() } ?: return base
+        return "$base · ${sanitizeSummaryValue(goal, MAX_QUERY_SUMMARY_CHARS)}"
     }
 
-    private fun summarizeOrchestratorHandoffResult(json: JSONObject): String {
+    /** 还原历史交接参数的检查器摘要（目标/步骤/方案/验收/回交条件）。 */
+    private fun historicalHandoffPromptSummary(
+        args: JSONObject,
+        goal: String,
+        plan: String,
+    ): String = buildString {
+        fun cleanList(key: String, limit: Int): List<String> {
+            val array = args.optJSONArray(key) ?: return emptyList()
+            return (0 until array.length())
+                .mapNotNull { array.optString(it)?.trim()?.takeIf(String::isNotEmpty) }
+                .take(limit)
+        }
+        val verification = args.optString("verification").trim().takeIf { it.isNotEmpty() }
+        val steps = cleanList("steps", 12).ifEmpty {
+            listOf(goal, verification?.let { "验收：$it" } ?: "核对执行结果并汇报")
+        }
+        appendLine("目标：$goal")
+        appendLine()
+        appendLine("步骤：")
+        steps.forEachIndexed { index, step ->
+            appendLine("${index + 1}. $step")
+        }
+        appendLine()
+        appendLine("方案：")
+        appendLine(plan)
+        verification?.let {
+            appendLine()
+            appendLine("验收：$it")
+        }
+        val replanConditions = cleanList("replan_conditions", 8)
+        if (replanConditions.isNotEmpty()) {
+            appendLine()
+            appendLine("回交条件：")
+            replanConditions.forEach { appendLine("- $it") }
+        }
+    }.trim()
+
+    private fun summarizeHistoricalHandoffResult(json: JSONObject): String {
         val status = json.optString("status").trim().lowercase()
         val toolCalls = json.optInt("tool_calls", 0)
         return when (status) {
@@ -927,9 +1027,6 @@ internal class AgentTraceFormatter {
                 }
                 isEmpty() -> add(AppStrings.get(R.string.trace_res_done, "完成"))
             }
-            if (json.optBoolean("truncated") || json.optBoolean("has_more")) {
-                add(AppStrings.get(R.string.trace_res_has_more, "还有更多"))
-            }
             if (json.optBoolean("partial") || json.optBoolean("scan_limited")) {
                 add(AppStrings.get(R.string.trace_res_partial_scope, "采集范围有限"))
             }
@@ -962,6 +1059,65 @@ internal class AgentTraceFormatter {
             joined
         }
         return "$header · $namesText"
+    }
+
+    /** AppFunctions 轨迹摘要只保留动作、包名、短函数名与计数，不暴露原始参数、返回值或第三方异常正文。 */
+    private fun summarizeAppFunctionsArguments(argumentsJson: String): String {
+        val json = runCatching { JSONObject(argumentsJson) }.getOrNull()
+        val action = json?.optString("action")?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val pkg = json?.optString("package_name")?.let(::sanitizeSummaryValue).orEmpty()
+        val shortFn = json?.optString("function_id")
+            ?.substringAfterLast('#')
+            ?.substringAfterLast('/')
+            ?.substringAfterLast('.')
+            ?.let(::sanitizeSummaryValue)
+            .orEmpty()
+        return when (action) {
+            "execute" -> {
+                val base = AppStrings.get(R.string.trace_arg_app_functions_execute, "调用 AppFunction")
+                val target = listOf(pkg, shortFn).filter(String::isNotBlank).joinToString("#")
+                if (target.isNotEmpty()) "$base · $target" else base
+            }
+            "list" -> {
+                val base = AppStrings.get(R.string.trace_arg_app_functions_list, "发现 AppFunctions")
+                if (pkg.isNotEmpty()) "$base · $pkg" else base
+            }
+            else -> AppStrings.get(R.string.tool_app_functions, "AppFunctions")
+        }
+    }
+
+    private fun summarizeAppFunctionsResult(json: JSONObject?): String {
+        val done = AppStrings.get(R.string.trace_res_done, "完成")
+        if (json == null) return done
+        if (!json.optBoolean("ok", true)) {
+            val code = json.optString("code").takeIf { it.matches(Regex("[A-Z][A-Z0-9_]{0,79}")) }
+            val failed = AppStrings.get(R.string.trace_res_failed, "失败")
+            return listOfNotNull(failed, code?.let { "code=$it" }).joinToString(" · ")
+        }
+        val action = json.optString("action")
+        if (action == "list") {
+            val returned = json.optInt("returned", -1)
+            return when {
+                returned == 0 -> AppStrings.get(R.string.trace_res_no_results, "未找到相关结果")
+                returned > 0 -> AppStrings.quantity(
+                    R.plurals.trace_res_app_functions_found,
+                    returned,
+                    "已发现 %1\$d 个 AppFunction",
+                    "已发现 %1\$d 个 AppFunction",
+                    returned,
+                )
+                else -> done
+            }
+        }
+        if (action == "execute") {
+            val shortFn = json.optString("function_id")
+                .substringAfterLast('#')
+                .substringAfterLast('/')
+                .substringAfterLast('.')
+                .let(::sanitizeSummaryValue)
+            return if (shortFn.isNotBlank()) "$done · $shortFn" else done
+        }
+        return done
     }
 
     private fun summarizeLaunchAppResult(json: JSONObject): String {

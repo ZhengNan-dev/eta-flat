@@ -64,6 +64,13 @@ class RichVideoParserTest {
         assertTrue(RichBlockParser.isDirectPlayableVideoSource("https://cdn.example.com/live/stream.m3u8?auth=ok#t=10"))
         assertTrue(RichBlockParser.isDirectPlayableVideoSource("http://cdn.example.com/movie.WEBM"))
 
+        // 抖音无扩展名播放接口必须卡内播放，不能跳转外部
+        assertTrue(RichBlockParser.isDirectPlayableVideoSource("https://aweme.snssdk.com/aweme/v1/play/?video_id=v123&ratio=720p"))
+        val douyinCard = RichBlockParser.parseVideoCard(
+            "{\"url\":\"https://aweme.snssdk.com/aweme/v1/play/?video_id=v123\",\"direct\":true,\"badge\":\"抖音\"}",
+        )
+        assertTrue(douyinCard!!.directPlayable)
+
         assertFalse(RichBlockParser.isDirectPlayableVideoSource("https://www.bilibili.com/video/BV1xx411c7mD"))
         assertFalse(RichBlockParser.isDirectPlayableVideoSource("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
         assertFalse(RichBlockParser.isDirectPlayableVideoSource(""))

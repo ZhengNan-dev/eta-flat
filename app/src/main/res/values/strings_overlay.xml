@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="overlay_peek_restore">%1$s. Tap to restore floating window</string>
+  <string name="overlay_tuck_edge">Dock to edge</string>
+  <string name="overlay_restore_top_capsule">Restore top capsule</string>
+</resources>

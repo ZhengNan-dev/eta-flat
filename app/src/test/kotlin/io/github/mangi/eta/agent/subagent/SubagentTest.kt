@@ -81,6 +81,49 @@ class SubagentTest {
         assertTrue("write_file" in coderTools)
         assertTrue("edit_file" in coderTools)
         assertTrue("terminal" in coderTools)
+
+        // 新增八个内置预设：名称齐全、只读型不给写/终端、执行型给写/终端。
+        assertEquals(
+            listOf(
+                "explore", "coder", "plan", "reviewer", "tester", "researcher",
+                "writer", "debugger", "ui-designer", "perf", "security",
+            ),
+            SubagentProfile.BUILTIN_PROFILES.map { it.name },
+        )
+        listOf(
+            SubagentProfile.REVIEWER,
+            SubagentProfile.RESEARCHER,
+            SubagentProfile.SECURITY,
+        ).forEach { profile ->
+            val tools = profile.filterTools(fullCatalog).toolNames()
+            assertFalse("${profile.name} 不应有 write_file", "write_file" in tools)
+            assertFalse("${profile.name} 不应有 edit_file", "edit_file" in tools)
+            assertFalse("${profile.name} 不应有 terminal", "terminal" in tools)
+            assertTrue(profile.builtin)
+            assertTrue(profile.summaryRes != null)
+        }
+        listOf(
+            SubagentProfile.TESTER,
+            SubagentProfile.WRITER,
+            SubagentProfile.DEBUGGER,
+            SubagentProfile.UI_DESIGNER,
+            SubagentProfile.PERF,
+        ).forEach { profile ->
+            val tools = profile.filterTools(fullCatalog).toolNames()
+            assertTrue("${profile.name} 应有 write_file", "write_file" in tools)
+            assertTrue("${profile.name} 应有 edit_file", "edit_file" in tools)
+            assertTrue("${profile.name} 应有 terminal", "terminal" in tools)
+            assertTrue(profile.builtin)
+            assertTrue(profile.summaryRes != null)
+        }
+        // 新预设经 resolve 按名命中内置定义，而不是生成临时专职。
+        assertEquals(
+            SubagentProfile.TYPE_UI_DESIGNER,
+            SubagentProfile.resolve(name = "ui-designer", catalog = SubagentProfile.BUILTIN_PROFILES).name,
+        )
+        assertTrue(
+            SubagentProfile.resolve(name = "security", catalog = SubagentProfile.BUILTIN_PROFILES).builtin,
+        )
     }
 
     @Test
@@ -634,6 +677,126 @@ class SubagentTest {
             server.stop(0)
             SubagentSessionStore.clearConversation(scopeKey)
         }
+    }
+
+
+    @Test
+    fun softCapBlocksAtLimitAndForcesStageSummary() {
+        val guard = SubagentToolGuard(
+            readOnly = true,
+            limits = SubagentLimits(readOnlyCap = 3, workerCap = 60, maxExtensions = 0),
+        )
+        repeat(3) { index ->
+            val decision = guard.beforeCall("read_file", """{"path":"/tmp/f$index.kt"}""")
+            assertTrue(decision is SubagentToolGuard.Decision.Allow)
+            guard.afterCall("read_file", """{"path":"/tmp/f$index.kt"}""", "same-result", ok = true)
+        }
+        val blocked = guard.beforeCall("read_file", """{"path":"/tmp/other.kt"}""")
+        assertTrue(blocked is SubagentToolGuard.Decision.Block)
+        assertTrue((blocked as SubagentToolGuard.Decision.Block).message.contains("【查到】"))
+        assertTrue(guard.isCapped)
+        // 拦截后连呼到顶强制收尾。
+        guard.beforeCall("read_file", """{"path":"/tmp/other.kt"}""")
+        val forced = guard.beforeCall("read_file", """{"path":"/tmp/other.kt"}""")
+        assertTrue((forced as SubagentToolGuard.Decision.Block).forceWrapUp)
+    }
+
+    @Test
+    fun softCapAutoExtendsWhenSegmentHasProgress() {
+        val guard = SubagentToolGuard(
+            readOnly = true,
+            limits = SubagentLimits(readOnlyCap = 5, workerCap = 60, maxExtensions = 1),
+        )
+        repeat(5) { index ->
+            assertTrue(
+                guard.beforeCall("grep_files", """{"pattern":"kw$index","path":"/tmp"}""")
+                    is SubagentToolGuard.Decision.Allow,
+            )
+            guard.afterCall("grep_files", "{}", "novel-result-$index", ok = true)
+        }
+        // 本段 5 次新结果 = 有进展，到顶自动续一截而非拦截。
+        assertTrue(
+            guard.beforeCall("grep_files", """{"pattern":"kw-next","path":"/tmp"}""")
+                is SubagentToolGuard.Decision.Allow,
+        )
+        assertEquals(1, guard.extensionCount)
+        assertFalse(guard.isCapped)
+    }
+
+    @Test
+    fun repeatQuerySameFileOrKeywordIsBlockedWithoutCounting() {
+        val guard = SubagentToolGuard(readOnly = false, limits = SubagentLimits())
+        assertTrue(
+            guard.beforeCall("grep_files", """{"pattern":"Foo Bar","path":"/tmp/a"}""")
+                is SubagentToolGuard.Decision.Allow,
+        )
+        val repeat = guard.beforeCall("grep_files", """{"pattern":"foo  bar","path":"/tmp/a"}""")
+        assertTrue(repeat is SubagentToolGuard.Decision.Block)
+        assertEquals("SUBAGENT_REPEAT_BLOCKED", (repeat as SubagentToolGuard.Decision.Block).code)
+        assertEquals(1, guard.executedCount)
+        // 写入后同一查询放行（文件已变）。
+        assertTrue(
+            guard.beforeCall("write_file", """{"path":"/tmp/a/x.kt","content":"1"}""")
+                is SubagentToolGuard.Decision.Allow,
+        )
+        guard.afterCall("write_file", "{}", "ok", ok = true)
+        assertTrue(
+            guard.beforeCall("grep_files", """{"pattern":"foo bar","path":"/tmp/a"}""")
+                is SubagentToolGuard.Decision.Allow,
+        )
+    }
+
+    @Test
+    fun backgroundRegistryDeliversToSteerOrQueuesForNextRun() {
+        SubagentBackgroundRegistry.resetForTest()
+        try {
+            // 无当前 run：排队，下一轮取走。
+            assertFalse(SubagentBackgroundRegistry.deliverResult("conv-1", "result-1"))
+            assertEquals(listOf("result-1"), SubagentBackgroundRegistry.drainPendingInjections("conv-1"))
+            assertTrue(SubagentBackgroundRegistry.drainPendingInjections("conv-1").isEmpty())
+            // 有当前 run：直接 steering 注入下一轮。
+            val steered = mutableListOf<String>()
+            SubagentBackgroundRegistry.setSteerTarget("conv-1") { text -> steered += text; true }
+            assertTrue(SubagentBackgroundRegistry.deliverResult("conv-1", "result-2"))
+            assertEquals(listOf("result-2"), steered)
+            // 手动转后台。
+            val handle = SubagentBackgroundRegistry.register(
+                conversationKey = "conv-1",
+                subagentId = "sub_9",
+                subagentType = "explore",
+                description = "查东西",
+                background = false,
+            )
+            assertTrue(SubagentBackgroundRegistry.requestBackground(handle.jobKey))
+            assertTrue(handle.backgroundRequested.get())
+            assertEquals(1, SubagentBackgroundRegistry.runningCount())
+            assertTrue(handle.tryAckBackground())
+            assertTrue(handle.complete("{}", null))
+            SubagentBackgroundRegistry.finish(handle.jobKey, "completed", null)
+            assertEquals(0, SubagentBackgroundRegistry.runningCount())
+        } finally {
+            SubagentBackgroundRegistry.resetForTest()
+        }
+    }
+
+    @Test
+    fun schemaExposesRunInBackgroundAndProfilesClassifyReadOnly() {
+        val schema = AgentSubagentToolCatalog.schema()
+        val properties = schema.getJSONObject("function")
+            .getJSONObject("parameters").getJSONObject("properties")
+        assertTrue(properties.has("run_in_background"))
+        assertEquals("boolean", properties.getJSONObject("run_in_background").getString("type"))
+        assertTrue(SubagentProfile.EXPLORE.isReadOnlyProfile())
+        assertTrue(SubagentProfile.REVIEWER.isReadOnlyProfile())
+        assertTrue(SubagentProfile.RESEARCHER.isReadOnlyProfile())
+        assertTrue(SubagentProfile.SECURITY.isReadOnlyProfile())
+        assertFalse(SubagentProfile.CODER.isReadOnlyProfile())
+        assertFalse(SubagentProfile.TESTER.isReadOnlyProfile())
+        assertTrue(SubagentConnectionClosed.isConnectionClosed("java.net.SocketException: Connection closed"))
+        assertFalse(SubagentConnectionClosed.isConnectionClosed("file not found"))
+        assertEquals(25, SubagentLimits().capFor(readOnly = true))
+        assertEquals(60, SubagentLimits().capFor(readOnly = false))
+        assertEquals(3, SubagentLimits.MAX_PARALLEL)
     }
 
     private fun JSONArray.toolNames(): Set<String> =

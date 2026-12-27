@@ -45,7 +45,7 @@ internal object AgentRuntimeRequestConfigResolver {
             subagentTools = entry.subagentTools,
             toolProfile = entry.toolProfile,
             skillGitHubTools = entry.skillGitHubTools,
-            orchestratorEnabled = entry.orchestratorEnabled,
+            ultraMode = entry.ultraMode,
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
             autoCompactionEnabled = runtimeConfig.autoCompactionEnabled && entry.autoCompactionEnabled,

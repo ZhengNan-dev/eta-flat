@@ -73,6 +73,38 @@ class ProviderReasoningTest {
     }
 
     @Test
+    fun ultraModeDoesNotOverrideManualReasoningEffort() {
+        val capabilities = ModelReasoningCapabilities(
+            supportedEfforts = listOf(ReasoningEffort.LOW, ReasoningEffort.HIGH, ReasoningEffort.MAX),
+            canDisable = true,
+            nativeUltra = true,
+        )
+        for (effort in listOf(ReasoningEffort.OFF, ReasoningEffort.LOW, ReasoningEffort.HIGH, ReasoningEffort.MAX)) {
+            val selected = config(ProviderSourceTypes.OPENAI, effort).copy(
+                reasoningCapabilities = capabilities,
+                ultraMode = true,
+            )
+            val expected = if (effort == ReasoningEffort.OFF) "none" else effort.wireValue
+            val chat = JSONObject()
+            ProviderReasoning.applyOpenAiCompatibleRequest(chat, selected)
+            assertEquals(expected, chat.getString("reasoning_effort"))
+            val responses = JSONObject()
+            ProviderReasoning.applyResponsesRequest(responses, selected)
+            assertEquals(expected, responses.getJSONObject("reasoning").getString("effort"))
+        }
+        val default = config(ProviderSourceTypes.OPENAI, ReasoningEffort.DEFAULT).copy(
+            reasoningCapabilities = capabilities,
+            ultraMode = true,
+        )
+        val chat = JSONObject()
+        ProviderReasoning.applyOpenAiCompatibleRequest(chat, default)
+        assertFalse(chat.has("reasoning_effort"))
+        val responses = JSONObject()
+        ProviderReasoning.applyResponsesRequest(responses, default)
+        assertFalse(responses.getJSONObject("reasoning").has("effort"))
+    }
+
+    @Test
     fun openAiNamedEffortOverridesAdvancedValue() {
         val request = JSONObject().put("reasoning_effort", "low")
 

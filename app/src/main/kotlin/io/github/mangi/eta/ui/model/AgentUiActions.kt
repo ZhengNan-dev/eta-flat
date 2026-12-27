@@ -9,7 +9,7 @@ sealed interface AgentHomeAction {
     data object CompactContext : AgentHomeAction
     data class ReasoningEffortChanged(val effort: ReasoningEffort) : AgentHomeAction
     data class ToolProfileSelected(val profileWireValue: String) : AgentHomeAction
-    data class OrchestratorModeChanged(val enabled: Boolean) : AgentHomeAction
+    data class UltraChanged(val enabled: Boolean) : AgentHomeAction
     data class ModelSelected(val modelId: String) : AgentHomeAction
     data class SubmitMessage(val text: String) : AgentHomeAction
     data class InterruptAndSubmitMessage(val text: String) : AgentHomeAction
@@ -17,6 +17,9 @@ sealed interface AgentHomeAction {
     data class RecallQueuedMessage(val id: String, val currentDraftText: String) : AgentHomeAction
     data class RemoveQueuedMessage(val id: String) : AgentHomeAction
     data object StopRun : AgentHomeAction
+    data object GoalPause : AgentHomeAction
+    data object GoalResume : AgentHomeAction
+    data object GoalClear : AgentHomeAction
     data class ImageAttached(val uri: String) : AgentHomeAction
     data class RemoveImage(val id: String) : AgentHomeAction
     data class FilesAttached(val uris: List<String>) : AgentHomeAction
@@ -45,6 +48,7 @@ sealed interface AgentHomeAction {
 
 sealed interface PermissionHealthAction {
     data class OpenItemAction(val itemId: String) : PermissionHealthAction
+    data object RootGrantAll : PermissionHealthAction
     data object NavigateBack : PermissionHealthAction
 }
 

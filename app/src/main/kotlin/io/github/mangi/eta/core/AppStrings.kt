@@ -26,6 +26,8 @@ internal object AppStrings {
         appContext = null
     }
 
+    fun contextOrNull(): Context? = appContext
+
     fun get(@StringRes resId: Int, fallback: String, vararg args: Any): String {
         val ctx = appContext
         if (ctx != null) {

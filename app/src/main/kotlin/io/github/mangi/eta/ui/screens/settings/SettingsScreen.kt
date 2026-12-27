@@ -3,34 +3,25 @@ package io.github.mangi.eta.ui.screens.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.Environment
-import android.provider.MediaStore
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -42,13 +33,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.BugReport
@@ -60,8 +49,7 @@ import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.ImportContacts
 import androidx.compose.material.icons.rounded.Info
@@ -81,7 +69,6 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SportsBar
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.SwipeUp
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Tune
@@ -99,17 +86,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.BuildConfig
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
@@ -118,27 +100,26 @@ import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.inspect.AppInspectConfig
 import io.github.mangi.eta.agent.inspect.AppInspectTier
+import io.github.mangi.eta.agent.voice.AssistantControlClient
 import io.github.mangi.eta.agent.voice.AssistantRoleHelper
 import io.github.mangi.eta.config.PowerAssistantTarget
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.CrashReportStore
 import io.github.mangi.eta.data.model.ExternalLinkConfirmMode
 import io.github.mangi.eta.data.model.ExternalLinkPreferences
+import io.github.mangi.eta.data.datastore.SettingsDataStore
+import io.github.mangi.eta.data.mind.MindMarkdownStructuredCodec
+import io.github.mangi.eta.data.mind.MindSettings
+import io.github.mangi.eta.data.mind.MindVaultRepository
+import io.github.mangi.eta.data.mind.MindVolume
 import io.github.mangi.eta.data.model.ReasoningEffort
+import io.github.mangi.eta.data.model.StartupConversationMode
 import io.github.mangi.eta.data.model.enabledModel
 import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
-import io.github.mangi.eta.data.update.AppLatestRelease
-import io.github.mangi.eta.data.update.AppUpdateChecker
-import io.github.mangi.eta.data.update.AppUpdateManager
-import io.github.mangi.eta.ui.components.AgentRoundBudgetDialog
-import io.github.mangi.eta.ui.components.AppUpdateDialog
-import io.github.mangi.eta.ui.components.formatRoundBudgetSummary
 import io.github.mangi.eta.data.update.EtaFlatLinks
-import io.github.mangi.eta.data.update.ManualUpdateCheckResult
 import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
-import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LanguagePreference
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
@@ -250,6 +231,7 @@ private fun SettingsIcon(
 private data class SettingsSystemStatus(
     val accessibilityGranted: Boolean = false,
     val accessibilityProtectionEnabled: Boolean = false,
+    val activeFocusCount: Int = 0,
 )
 
 @Volatile
@@ -288,7 +270,7 @@ private fun SettingsPageContent(
     val accessibilityProtectionEnabled = systemStatus.accessibilityProtectionEnabled
     var accessibilityProtectionPending by remember { mutableStateOf(false) }
 
-    // 关于组：版本信息、双网盘更新检查、反馈通道、交流群与赞赏支持。
+    // 关于组（Eta X）：版本信息、问题反馈、源代码与开源协议。
     val appVersionName = BuildConfig.VERSION_NAME
     val appVersionSummary = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
     val openUrl: (String) -> Unit = { url ->
@@ -307,47 +289,7 @@ private fun SettingsPageContent(
             ?.setPrimaryClip(ClipData.newPlainText(label, text))
         Toast.makeText(context.applicationContext, toastMsg, Toast.LENGTH_SHORT).show()
     }
-    AppUpdateManager.init(context)
-    val updateBadgeState by AppUpdateManager.stateFlow.collectAsStateWithLifecycle()
-    val checkingUpdate = updateBadgeState.isChecking
-    var availableUpdate by remember { mutableStateOf<AppLatestRelease?>(null) }
-    var retainedUpdate by remember { mutableStateOf<AppLatestRelease?>(null) }
-    if (availableUpdate != null) retainedUpdate = availableUpdate
     var showFeedbackDialog by remember { mutableStateOf(false) }
-    var showCommunityDialog by remember { mutableStateOf(false) }
-    var showDonateDialog by remember { mutableStateOf(false) }
-    val checkForUpdate: () -> Unit = {
-        val cachedRelease = updateBadgeState.availableRelease
-        if (cachedRelease != null && AppUpdateChecker.isNewer(
-                release = cachedRelease,
-                currentVersionName = appVersionName,
-                currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
-            )
-        ) {
-            availableUpdate = cachedRelease
-        } else if (!checkingUpdate) {
-            coroutineScope.launch {
-                when (
-                    val result = AppUpdateManager.checkManually(
-                        currentVersionName = appVersionName,
-                        currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
-                    )
-                ) {
-                    is ManualUpdateCheckResult.Available -> availableUpdate = result.release
-                    ManualUpdateCheckResult.UpToDate -> Toast.makeText(
-                        context.applicationContext,
-                        context.getString(R.string.ui_update_already_latest),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                    ManualUpdateCheckResult.Failed -> Toast.makeText(
-                        context.applicationContext,
-                        context.getString(R.string.ui_update_check_failed),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            }
-        }
-    }
 
     // Provider / Model 选中状态展示
     val initialProviders = remember { ProviderRepository.cachedProviders() }
@@ -358,6 +300,37 @@ private fun SettingsPageContent(
         .collectAsStateWithLifecycle(initialValue = initialProviderId)
     val selectedModelId by RuntimeConfigRepository.selectedModelIdFlow()
         .collectAsStateWithLifecycle(initialValue = initialModelId)
+    remember(context.applicationContext) {
+        SettingsDataStore.init(context.applicationContext)
+        true
+    }
+    val initialStartupMode = remember { SettingsDataStore.startupConversationModeOrDefault() }
+    val appearanceSettings by SettingsDataStore.appearanceSettingsFlow()
+        .collectAsStateWithLifecycle(initialValue = null)
+    val startupConversationMode = appearanceSettings?.startupConversationMode ?: initialStartupMode
+    val mindSettings by SettingsDataStore.mindSettingsFlow()
+        .collectAsStateWithLifecycle(initialValue = MindSettings())
+    val memoryEnabled by SettingsDataStore.memoryEnabledFlow()
+        .collectAsStateWithLifecycle(initialValue = true)
+    val mindEntryBadge: String? = when {
+        !mindSettings.enabled && !memoryEnabled ->
+            stringResource(R.string.mind_settings_summary_disabled)
+        mindSettings.enabled && systemStatus.activeFocusCount > 0 ->
+            stringResource(R.string.mind_settings_badge_tracking, systemStatus.activeFocusCount)
+        else -> null
+    }
+    val startupConversationModes = StartupConversationMode.entries
+    val startupConversationItems = listOf(
+        stringResource(R.string.settings_startup_conversation_new),
+        stringResource(R.string.settings_startup_conversation_resume),
+    )
+    val onStartupConversationModeSelect: (Int) -> Unit = { index ->
+        startupConversationModes.getOrNull(index)?.let { mode ->
+            coroutineScope.launch {
+                SettingsDataStore.updateAppearanceSettings { it.copy(startupConversationMode = mode) }
+            }
+        }
+    }
     val selectedProvider = remember(providers, selectedProviderId) {
         providers.find { it.id == selectedProviderId }
     }
@@ -411,10 +384,6 @@ private fun SettingsPageContent(
     var savedDefaultEffort by remember(agentPrefs) {
         mutableStateOf(Prefs.defaultReasoningEffort(agentPrefs))
     }
-    var roundBudget by remember(agentPrefs) {
-        mutableStateOf(Prefs.roundBudget(agentPrefs))
-    }
-    var showRoundBudgetDialog by remember { mutableStateOf(false) }
     DisposableEffect(agentPrefs) {
         val targetPrefs = agentPrefs ?: return@DisposableEffect onDispose {}
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, key ->
@@ -424,9 +393,6 @@ private fun SettingsPageContent(
                 }
                 Prefs.Keys.AGENT_DEFAULT_REASONING_EFFORT -> {
                     savedDefaultEffort = Prefs.defaultReasoningEffort(changedPrefs)
-                }
-                Prefs.Keys.AGENT_ROUND_BUDGET_JSON -> {
-                    roundBudget = Prefs.roundBudget(changedPrefs)
                 }
             }
         }
@@ -457,8 +423,6 @@ private fun SettingsPageContent(
     val defaultEffortTitle = stringResource(R.string.settings_default_reasoning_effort)
     val defaultEffortUnsupported = stringResource(R.string.conversation_title_settings_reasoning_unsupported)
     val defaultEffortEnabled = agentPrefs != null && defaultThinkingEnabled && effortOptions.size > 1
-    val roundBudgetTitle = stringResource(R.string.round_budget_title)
-    val roundBudgetSummary = formatRoundBudgetSummary(roundBudget)
     var powerAssistantTarget by remember(prefs) {
         mutableStateOf(prefs?.let(Prefs::powerAssistantTarget) ?: enhancementHistory.powerTarget())
     }
@@ -471,9 +435,18 @@ private fun SettingsPageContent(
     val refreshSystemStatuses: () -> Unit = {
         coroutineScope.launch {
             val snapshot = withContext(Dispatchers.IO) {
+                val activeFocusCount = runCatching {
+                    val focusSnap = MindVaultRepository.snapshot(context, MindVolume.FOCUS)
+                    MindMarkdownStructuredCodec.parse(focusSnap.content)
+                        .findSection(MindMarkdownStructuredCodec.FOCUS_SECTION_ACTIVE)
+                        ?.items
+                        ?.size
+                        ?: 0
+                }.getOrDefault(0)
                 SettingsSystemStatus(
                     accessibilityGranted = isAgentAccessibilityEnabled(context),
                     accessibilityProtectionEnabled = AccessibilityProtectionClient.isEnabled(context),
+                    activeFocusCount = activeFocusCount,
                 )
             }
             cachedSettingsSystemStatus = snapshot
@@ -547,6 +520,13 @@ private fun SettingsPageContent(
             ) {
                 powerAssistantTarget = target
                 enhancementHistory.recordCommittedTarget(target)
+                val autoConfigDefault = Prefs.Keys.BOOLEAN_DEFAULTS
+                    .getValue(Prefs.Keys.ASSISTANT_AUTO_CONFIG)
+                AssistantControlClient.syncSelection(
+                    context = context,
+                    target = target,
+                    autoConfig = targetPrefs.getBoolean(Prefs.Keys.ASSISTANT_AUTO_CONFIG, autoConfigDefault),
+                )
                 if (target != PowerAssistantTarget.OEM &&
                     !targetPrefs.getBoolean(Prefs.Keys.ASSISTANT_AUTO_CONFIG, false)
                 ) {
@@ -603,41 +583,8 @@ private fun SettingsPageContent(
     val flatListState = rememberLazyListState()
     val flatScope = rememberCoroutineScope()
 
-    val updateOverlay: @Composable () -> Unit = {
+    val aboutOverlay: @Composable () -> Unit = {
         val overlayBackdrop = currentGlassOverlayBackdrop()
-        val activeUpdate = availableUpdate ?: retainedUpdate
-        AppUpdateDialog(
-            show = availableUpdate != null,
-            release = activeUpdate,
-            currentVersionName = appVersionName,
-            isStartupPrompt = false,
-            backdrop = overlayBackdrop,
-            onDismiss = { availableUpdate = null },
-            onDismissFinished = { if (availableUpdate == null) retainedUpdate = null },
-            onIgnoreVersion = AppUpdateManager::dismissUpdate,
-            onOpenUrl = openUrl,
-            onCopyPasscode = copyToClipboard,
-        )
-
-        AgentRoundBudgetDialog(
-            show = showRoundBudgetDialog,
-            currentBudget = roundBudget,
-            backdrop = overlayBackdrop,
-            onDismiss = { showRoundBudgetDialog = false },
-            onSave = { updated ->
-                if (Prefs.setRoundBudget(updated, EtaApp.serviceInstance)) {
-                    roundBudget = updated
-                    showRoundBudgetDialog = false
-                } else {
-                    Toast.makeText(
-                        context.applicationContext,
-                        context.getString(R.string.settings_write_failed),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            },
-        )
-
         GlassDialog(
             show = showFeedbackDialog,
             backdrop = overlayBackdrop,
@@ -650,16 +597,8 @@ private fun SettingsPageContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TextButton(
-                    text = stringResource(R.string.about_feedback_txc),
-                    onClick = {
-                        showFeedbackDialog = false
-                        openUrl(EtaFlatLinks.FEEDBACK_FORM_URL)
-                    },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TextButton(
                     text = stringResource(R.string.about_feedback_github),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
                     onClick = {
                         showFeedbackDialog = false
                         openUrl(EtaFlatLinks.ISSUES_URL)
@@ -674,7 +613,7 @@ private fun SettingsPageContent(
                         text = stringResource(R.string.about_feedback_copy_diag),
                         onClick = {
                             copyToClipboard(
-                                "Eta Flat Diagnostics",
+                                "Eta X Diagnostics",
                                 CrashReportStore.buildDiagnosticBundleText(context),
                                 context.getString(R.string.about_feedback_diag_copied),
                             )
@@ -719,104 +658,6 @@ private fun SettingsPageContent(
             }
         }
 
-        GlassDialog(
-            show = showCommunityDialog,
-            backdrop = overlayBackdrop,
-            title = "${stringResource(R.string.about_community_title)} · ${EtaFlatLinks.QQ_GROUP_NAME}",
-            summary = stringResource(R.string.about_community_dialog_summary),
-            onDismissRequest = { showCommunityDialog = false },
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TextButton(
-                    text = stringResource(R.string.about_community_open_link),
-                    onClick = {
-                        showCommunityDialog = false
-                        openUrl(EtaFlatLinks.QQ_GROUP_JOIN_URL)
-                    },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TextButton(
-                    text = stringResource(R.string.about_community_copy_number),
-                    onClick = {
-                        copyToClipboard(
-                            "QQ Group",
-                            EtaFlatLinks.QQ_GROUP_NUMBER,
-                            context.getString(R.string.about_community_copied),
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TextButton(
-                    text = stringResource(R.string.action_cancel),
-                    onClick = { showCommunityDialog = false },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-
-        GlassDialog(
-            show = showDonateDialog,
-            backdrop = overlayBackdrop,
-            title = stringResource(R.string.about_donate_title),
-            summary = stringResource(R.string.about_donate_message),
-            onDismissRequest = { showDonateDialog = false },
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(216.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color.White)
-                        .border(0.5.dp, Color(0xFFE5E7EB), RoundedCornerShape(18.dp))
-                        .padding(10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_donate_qr),
-                        contentDescription = stringResource(R.string.about_donate_title),
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TextButton(
-                        text = stringResource(R.string.action_cancel),
-                        onClick = { showDonateDialog = false },
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        text = stringResource(R.string.about_donate_save_qr),
-                        onClick = {
-                            coroutineScope.launch {
-                                val saved = withContext(Dispatchers.IO) {
-                                    saveDonateQrToGallery(context.applicationContext)
-                                }
-                                Toast.makeText(
-                                    context.applicationContext,
-                                    context.getString(
-                                        if (saved) R.string.about_donate_saved else R.string.about_donate_save_failed,
-                                    ),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
     }
 
     val modelProviderTitle = stringResource(R.string.ui_model_provider_e8c7f5)
@@ -824,7 +665,10 @@ private fun SettingsPageContent(
     val tokenUsageSummary = stringResource(R.string.token_usage_settings_summary)
     val thinkingTitle = stringResource(R.string.ui_deep_thinking_enabled_by_default_c032d6)
     val autoCompactionTitle = stringResource(R.string.settings_auto_compaction)
+    val goalModeTitle = stringResource(R.string.settings_goal_mode)
+    val goalModeSummary = stringResource(R.string.settings_goal_mode_summary)
     val conversationTitleSettingsTitle = stringResource(R.string.conversation_title_settings_title)
+    val cardGenerationSettingsTitle = stringResource(R.string.card_generation_settings_title)
     val memoryTitle = stringResource(R.string.ui_memory_b55ff5)
     val skillsTitle = stringResource(R.string.route_skills)
     val pluginsTitle = stringResource(R.string.route_plugins)
@@ -832,6 +676,7 @@ private fun SettingsPageContent(
     val subagentsTitle = stringResource(R.string.ui_misc_route_subagents)
     val charactersTitle = stringResource(R.string.conversation_dock_characters)
     val scheduledTasksTitle = stringResource(R.string.route_scheduled_tasks)
+    val purgeTitle = stringResource(R.string.route_purge)
     val toolsListTitle = stringResource(R.string.settings_tools_list)
     val webToolsTitle = stringResource(R.string.web_tools_settings_title)
     val imageGenTitle = stringResource(R.string.image_gen_settings_title)
@@ -864,17 +709,11 @@ private fun SettingsPageContent(
     val enforceAccessibilityTitle = stringResource(R.string.ui_enforce_accessibility_55e838)
     val capabilityEnhancementsTitle = stringResource(R.string.capability_enhancements)
     val aboutVersionTitle = stringResource(R.string.ui_about_version_title)
-    val aboutUpdateTitle = stringResource(R.string.ui_about_update_title)
-    val aboutUpdateChecking = stringResource(R.string.ui_about_update_checking)
     val aboutFeedbackTitle = stringResource(R.string.ui_about_feedback_title)
     val aboutGithubTitle = stringResource(R.string.about_github_star_title)
     val aboutGithubHint = stringResource(R.string.about_github_star_hint)
     val aboutUpstreamTitle = stringResource(R.string.about_upstream_title)
     val aboutUpstreamSummary = stringResource(R.string.about_upstream_summary)
-    val aboutCommunityTitle = stringResource(R.string.about_community_title)
-    val aboutCommunitySummary = stringResource(R.string.about_community_summary)
-    val aboutDonateTitle = stringResource(R.string.about_donate_title)
-    val aboutDonateSummary = stringResource(R.string.about_donate_summary)
     val selfHelpDoctorTitle = stringResource(R.string.self_help_doctor_title)
     val selfHelpDoctorSummary = stringResource(R.string.self_help_doctor_summary)
 
@@ -940,17 +779,6 @@ private fun SettingsPageContent(
                             )
                         }
                     },
-                    SettingsRowSpec(
-                        listOf(roundBudgetTitle, roundBudgetSummary, "轮数", "预算", "上限", "编排", "循环", "rounds", "budget", "limit"),
-                    ) {
-                        ArrowPreference(
-                            title = roundBudgetTitle,
-                            summary = roundBudgetSummary,
-                            enabled = agentPrefs != null,
-                            startAction = { SettingsIcon(Icons.Rounded.Autorenew, enabled = agentPrefs != null) },
-                            onClick = { showRoundBudgetDialog = true },
-                        )
-                    },
                 ),
             ),
         )
@@ -959,6 +787,15 @@ private fun SettingsPageContent(
                 key = "section_conversation_memory",
                 title = stringResource(R.string.settings_conversation_memory),
                 rows = listOf(
+                    SettingsRowSpec(listOf(stringResource(R.string.settings_startup_conversation))) {
+                        GlassDropdownPreference(
+                            title = stringResource(R.string.settings_startup_conversation),
+                            items = startupConversationItems,
+                            selectedIndex = startupConversationModes.indexOf(startupConversationMode).coerceAtLeast(0),
+                            backdrop = currentGlassOverlayBackdrop(),
+                            onSelectedIndexChange = onStartupConversationModeSelect,
+                        )
+                    },
                     SettingsRowSpec(listOf(autoCompactionTitle)) {
                         SwitchPref(
                             context = context,
@@ -969,11 +806,46 @@ private fun SettingsPageContent(
                             history = enhancementHistory,
                         )
                     },
+                    SettingsRowSpec(listOf(goalModeTitle, goalModeSummary, "目标", "goal", "续跑")) {
+                        SwitchPref(
+                            context = context,
+                            prefs = agentPrefs,
+                            title = goalModeTitle,
+                            summary = goalModeSummary,
+                            key = Prefs.Keys.AGENT_GOAL_MODE_ENABLED,
+                            icon = Icons.Rounded.Flag,
+                            history = enhancementHistory,
+                        )
+                    },
                     SettingsRowSpec(listOf(conversationTitleSettingsTitle)) {
                         ArrowPreference(
                             title = conversationTitleSettingsTitle,
                             startAction = { SettingsIcon(Icons.Rounded.AutoAwesome) },
                             onClick = { onNavigate(AppRoute.ConversationTitleSettings) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(cardGenerationSettingsTitle, "卡片", "widget", "HTML")) {
+                        ArrowPreference(
+                            title = cardGenerationSettingsTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.Dashboard) },
+                            onClick = { onNavigate(AppRoute.CardGenerationSettings) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(stringResource(R.string.mind_studio_title), "mind", "主动智能", "心智")) {
+                        ArrowPreference(
+                            title = stringResource(R.string.mind_studio_title),
+                            summary = stringResource(R.string.mind_settings_entry_summary),
+                            startAction = { SettingsIcon(Icons.Rounded.Psychology) },
+                            endActions = {
+                                if (mindEntryBadge != null) {
+                                    Text(
+                                        text = mindEntryBadge,
+                                        fontSize = MiuixTheme.textStyles.body2.fontSize,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                    )
+                                }
+                            },
+                            onClick = { onNavigate(AppRoute.Memory) },
                         )
                     },
                     SettingsRowSpec(listOf(memoryTitle)) {
@@ -1031,6 +903,13 @@ private fun SettingsPageContent(
                             title = scheduledTasksTitle,
                             startAction = { SettingsIcon(Icons.Rounded.Schedule) },
                             onClick = { onNavigate(AppRoute.ScheduledTasks) },
+                        )
+                    },
+                    SettingsRowSpec(listOf(purgeTitle)) {
+                        ArrowPreference(
+                            title = purgeTitle,
+                            startAction = { SettingsIcon(Icons.Rounded.Security) },
+                            onClick = { onNavigate(AppRoute.Purge) },
                         )
                     },
                 ),
@@ -1207,6 +1086,15 @@ private fun SettingsPageContent(
                                     title = autoSetAssistantTitle,
                                     key = Prefs.Keys.ASSISTANT_AUTO_CONFIG,
                                     icon = Icons.Rounded.Settings,
+                                    onCommitted = { autoConfig ->
+                                        val currentTarget = prefs?.let(Prefs::powerAssistantTarget)
+                                            ?: powerAssistantTarget
+                                        AssistantControlClient.syncSelection(
+                                            context = context,
+                                            target = currentTarget,
+                                            autoConfig = autoConfig,
+                                        )
+                                    },
                                 )
                             },
                         )
@@ -1341,39 +1229,11 @@ private fun SettingsPageContent(
                             startAction = { SettingsIcon(Icons.Rounded.Info) },
                         )
                     },
-                    SettingsRowSpec(listOf(aboutUpdateTitle, aboutUpdateChecking)) {
-                        val badgeRelease = updateBadgeState.availableRelease
-                        ArrowPreference(
-                            title = aboutUpdateTitle,
-                            summary = when {
-                                checkingUpdate -> aboutUpdateChecking
-                                badgeRelease != null -> stringResource(R.string.ui_update_badge_new_version, badgeRelease.version)
-                                else -> null
-                            },
-                            startAction = {
-                                SettingsIcon(
-                                    icon = Icons.Rounded.SystemUpdate,
-                                    enabled = !checkingUpdate,
-                                    showBadge = updateBadgeState.showBadge,
-                                )
-                            },
-                            enabled = !checkingUpdate,
-                            onClick = checkForUpdate,
-                        )
-                    },
-                    SettingsRowSpec(listOf(aboutFeedbackTitle, "GitHub", "兔小巢", "日志", "反馈")) {
+                    SettingsRowSpec(listOf(aboutFeedbackTitle, "GitHub", "日志", "反馈")) {
                         ArrowPreference(
                             title = aboutFeedbackTitle,
                             startAction = { SettingsIcon(Icons.Rounded.BugReport) },
                             onClick = { showFeedbackDialog = true },
-                        )
-                    },
-                    SettingsRowSpec(listOf(aboutCommunityTitle, aboutCommunitySummary, EtaFlatLinks.QQ_GROUP_NUMBER)) {
-                        ArrowPreference(
-                            title = aboutCommunityTitle,
-                            summary = aboutCommunitySummary,
-                            startAction = { SettingsIcon(Icons.Rounded.Group) },
-                            onClick = { showCommunityDialog = true },
                         )
                     },
                     SettingsRowSpec(listOf(aboutGithubTitle, aboutGithubHint)) {
@@ -1389,15 +1249,7 @@ private fun SettingsPageContent(
                             title = aboutUpstreamTitle,
                             summary = aboutUpstreamSummary,
                             startAction = { SettingsIcon(Icons.Rounded.AutoAwesome) },
-                            onClick = { openUrl(EtaFlatLinks.UPSTREAM_REPO_URL) },
-                        )
-                    },
-                    SettingsRowSpec(listOf(aboutDonateTitle, aboutDonateSummary, "赞赏", "苏傩")) {
-                        ArrowPreference(
-                            title = aboutDonateTitle,
-                            summary = aboutDonateSummary,
-                            startAction = { SettingsIcon(Icons.Rounded.Favorite) },
-                            onClick = { showDonateDialog = true },
+                            onClick = { openUrl(EtaFlatLinks.LICENSE_URL) },
                         )
                     },
                 ),
@@ -1517,13 +1369,13 @@ private fun SettingsPageContent(
                     )
                 }
             }
-            updateOverlay()
+            aboutOverlay()
         }
     } else {
         ScaffoldPage(
             title = stringResource(R.string.ui_set_up_7debf9),
             onBack = onBack,
-            overlay = updateOverlay,
+            overlay = aboutOverlay,
             content = renderVisibleSections,
         )
     }
@@ -1540,6 +1392,7 @@ private fun SwitchPref(
     history: EnhancementSettingsHistory = remember(context.applicationContext) {
         EnhancementSettingsHistory(context)
     },
+    onCommitted: ((Boolean) -> Unit)? = null,
 ) {
     val enabled = prefs != null
     val default = Prefs.Keys.BOOLEAN_DEFAULTS[key] ?: true
@@ -1565,6 +1418,7 @@ private fun SwitchPref(
                 if (key in Prefs.Keys.LOCAL_AGENT_KEYS) {
                     Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
                 }
+                onCommitted?.invoke(value)
             } else {
                 Toast.makeText(
                     context.applicationContext,
@@ -1683,29 +1537,3 @@ private fun isAgentAccessibilityEnabled(context: Context): Boolean {
     ).orEmpty()
     return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
 }
-
-private fun saveDonateQrToGallery(context: Context): Boolean = runCatching {
-    val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.ic_donate_qr) ?: return false
-    val values = ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, "eta_flat_donate_qr.jpg")
-        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/EtaFlat")
-        put(MediaStore.Images.Media.IS_PENDING, 1)
-    }
-    val resolver = context.contentResolver
-    val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
-    try {
-        resolver.openOutputStream(uri)?.use { out ->
-            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out))
-        } ?: return false
-        values.clear()
-        values.put(MediaStore.Images.Media.IS_PENDING, 0)
-        resolver.update(uri, values, null, null)
-        true
-    } catch (t: Throwable) {
-        resolver.delete(uri, null, null)
-        throw t
-    } finally {
-        bitmap.recycle()
-    }
-}.getOrDefault(false)

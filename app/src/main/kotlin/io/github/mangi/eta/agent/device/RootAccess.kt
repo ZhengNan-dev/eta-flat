@@ -32,7 +32,6 @@ internal object RootAccess {
     private const val PREFERENCES = "eta_root_access"
     private const val AUTOMATIC_REQUEST_ATTEMPTED = "automatic_request_attempted"
     private const val LAST_GRANTED = "last_granted"
-    private const val RETRY_COOLDOWN_MS = 5_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutableState = MutableStateFlow(RootAccessState())
     val state: StateFlow<RootAccessState> = mutableState.asStateFlow()
@@ -54,6 +53,14 @@ internal object RootAccess {
     fun refresh(context: Context): Job = startProbe(context, explicit = false)
 
     fun request(context: Context): Job = startProbe(context, explicit = true)
+
+    /**
+     * 统一构造进入全局 mount namespace 的 su 参数序列（`-mm` 必须置于 `-c` 之前）。
+     * 现代 Root 实现直接切入 PID 1 挂载命名空间以消除应用数据隔离遮蔽；传统 POSIX su 下退化为幂等的 `-m` 组合。
+     */
+    fun command(script: String): List<String> = listOf("su", "-mm", "-c", script)
+
+    fun processBuilder(script: String): ProcessBuilder = ProcessBuilder(command(script))
 
     /**
      * 工具或 Runtime 启动阶段等待探测完成；若此前已授过权（last_granted=true）但本次探测处于临时失败态
@@ -129,7 +136,11 @@ internal object RootAccess {
                     return@launch
                 }
                 val result = runInterruptible {
-                    BoundedRootCommandExecutor(AndroidAgentLogger, rootAvailable = { true }).use {
+                    BoundedRootCommandExecutor(
+                        logger = AndroidAgentLogger,
+                        rootAvailable = { true },
+                        onRootDenied = {},
+                    ).use {
                         it.execute("id -u", timeoutMillis = 30_000L, maxOutputBytes = 256)
                     }
                 }
@@ -185,6 +196,7 @@ internal fun classifyRootProbeOutcome(
         result.errorCode == "ROOT_UNAVAILABLE" -> RootAccessStatus.UNAVAILABLE
         result.timedOut -> RootAccessStatus.TIMED_OUT
         result.errorCode == "ROOT_INPUT_FAILED" || result.errorCode == "ROOT_OUTPUT_FAILED" -> RootAccessStatus.UNAVAILABLE
+        result.rootGranted -> RootAccessStatus.UNAVAILABLE
         else -> RootAccessStatus.DENIED
     }
     // 临时不可用或超时不擦除历史授权，仅在确认被拒绝时清除 last_granted。

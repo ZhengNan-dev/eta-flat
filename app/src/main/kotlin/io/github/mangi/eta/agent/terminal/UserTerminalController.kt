@@ -264,9 +264,6 @@ internal class UserTerminalController(
         deadIds.forEach { closeSessionLocked(it) }
     }
 
-    private fun defaultCwd(environment: TerminalEnvironment): String =
-        if (environment.isLinux) LINUX_DEFAULT_CWD else DEFAULT_CWD
-
     private fun rootfsPath(environment: TerminalEnvironment): String? =
         linuxRootfsPathProvider?.invoke(environment) ?: linuxRootfsPath
 

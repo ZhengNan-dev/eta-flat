@@ -105,12 +105,8 @@ import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.Check
 import top.yukonga.miuix.kmp.icon.glass.Ok
-import top.yukonga.miuix.kmp.material.GlassDefaults
-import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -167,7 +163,7 @@ internal fun AgentTopBarChatHeader(
     val useLiquidGlassPill = isFlatMode &&
         appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
         pageBackdrop != null &&
-        isRuntimeShaderSupported()
+        runtimeShaderSupported
     val hasCustomBg = isFlatMode && chatBg.type != ChatBackgroundType.NONE
     val useFloatingTitleShadow = isFlatMode && !useLiquidGlassPill && chatBg.type == ChatBackgroundType.CUSTOM_IMAGE
     val headerTextShadow = if (useFloatingTitleShadow) {
@@ -185,13 +181,9 @@ internal fun AgentTopBarChatHeader(
             .glassPanel(
                 backdrop = pageBackdrop,
                 shape = liquidPillShape,
-                style = GlassDefaults.style(isDark),
-                material = GlassMaterials.puredThinGlass(isDark),
-                stroke = GlassEdgeStrokes.forTheme(
-                    isDark = isDark,
-                    light = GlassEdgeStrokes.SmallLight,
-                    dark = GlassEdgeStrokes.SmallDark,
-                ),
+                style = cachedGlassStyle(isDark),
+                material = cachedGlassMaterial(isDark),
+                stroke = cachedGlassStroke(isDark),
                 shadow = GlassShadows.Float,
                 shading = false,
             )
@@ -303,13 +295,9 @@ internal fun AgentTopBarChatHeader(
                         .glassPanel(
                             backdrop = pageBackdrop,
                             shape = liquidPillShape,
-                            style = GlassDefaults.style(isDark),
-                            material = GlassMaterials.puredThinGlass(isDark),
-                            stroke = GlassEdgeStrokes.forTheme(
-                                isDark = isDark,
-                                light = GlassEdgeStrokes.SmallLight,
-                                dark = GlassEdgeStrokes.SmallDark,
-                            ),
+                            style = cachedGlassStyle(isDark),
+                            material = cachedGlassMaterial(isDark),
+                            stroke = cachedGlassStroke(isDark),
                             shadow = GlassShadows.Float,
                             shading = false,
                         )
@@ -381,13 +369,9 @@ internal fun AgentTopBarChatHeader(
                     Modifier.glassPanel(
                         backdrop = pageBackdrop,
                         shape = pillShape,
-                        style = GlassDefaults.style(isDark),
-                        material = GlassMaterials.puredThinGlass(isDark),
-                        stroke = GlassEdgeStrokes.forTheme(
-                            isDark = isDark,
-                            light = GlassEdgeStrokes.SmallLight,
-                            dark = GlassEdgeStrokes.SmallDark,
-                        ),
+                        style = cachedGlassStyle(isDark),
+                        material = cachedGlassMaterial(isDark),
+                        stroke = cachedGlassStroke(isDark),
                         shadow = GlassShadows.Float,
                         shading = false,
                         fallback = Modifier

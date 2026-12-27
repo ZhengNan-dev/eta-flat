@@ -1,6 +1,7 @@
 package io.github.mangi.eta.agent.tool
 
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
 import io.github.mangi.eta.agent.roleplay.CharacterMemoryTools
 import org.json.JSONArray
@@ -17,6 +18,7 @@ class AgentToolRequirementsTest {
         val tools = catalog(root = true)
             .also { CharacterMemoryTools.appendSchemas(it) }
             .also { ImageGenToolCatalog.appendTo(it) }
+            .also { AgentWidgetToolCatalog.appendTo(it) }
         val executionOnly = setOf("input_text", "replace_text", "clear_text", "paste_text") +
             AgentConsolidatedTools.legacyToolNames
         assertEquals(AgentToolRequirements.toolNames - executionOnly, tools.names())
@@ -29,6 +31,7 @@ class AgentToolRequirementsTest {
     fun ordinaryCatalogDoesNotExposeCharacterMemoryTools() {
         assertTrue(catalog(root = true).names().none { it in CharacterMemoryTools.NAMES })
         assertTrue(catalog(root = true).names().none { it in ImageGenToolCatalog.names })
+        assertTrue(catalog(root = true).names().none { it in AgentWidgetToolCatalog.names })
     }
 
     @Test
@@ -102,11 +105,30 @@ class AgentToolRequirementsTest {
             .unavailableCode("search_bills"))
     }
 
+    @Test
+    fun nonColorOsNarrowsPersonalSearchMatchEnumToNameOnly() {
+        val nonColorOsCatalog = AgentToolCatalog.build(
+            terminalTools = true, browserTools = true, deviceDirectTools = true,
+            deviceSensitiveReadTools = true, deviceSensitiveActionTools = true,
+            skillGitHubDiscovery = true, skillGitHubInstall = true, memoryTools = true,
+            capabilities = AgentToolCapabilities(rootAvailable = true, colorOs = false),
+        )
+        val matchEnum = nonColorOsCatalog.properties("personal_search")
+            .getJSONObject("match")
+            .getJSONArray("enum")
+        assertEquals(listOf("name"), (0 until matchEnum.length()).map { matchEnum.getString(it) })
+        val colorOsMatchEnum = catalog(root = true).properties("personal_search")
+            .getJSONObject("match")
+            .getJSONArray("enum")
+        assertEquals(listOf("name", "content"), (0 until colorOsMatchEnum.length()).map { colorOsMatchEnum.getString(it) })
+    }
+
     private fun catalog(root: Boolean) = AgentToolCatalog.build(
         terminalTools = true, browserTools = true, deviceDirectTools = true,
         deviceSensitiveReadTools = true, deviceSensitiveActionTools = true,
         appInspectTools = true, appInspectAdvanced = true,
         skillGitHubDiscovery = true, skillGitHubInstall = true, memoryTools = true,
+        goalTools = true,
         capabilities = AgentToolCapabilities(rootAvailable = root),
     )
 

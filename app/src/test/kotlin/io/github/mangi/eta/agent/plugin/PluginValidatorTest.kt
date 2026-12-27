@@ -1,6 +1,5 @@
 package io.github.mangi.eta.agent.plugin.runtime
 
-import io.github.mangi.eta.agent.plugin.js.JsEvalResult
 import io.github.mangi.eta.agent.plugin.js.JsSyntaxResult
 import io.github.mangi.eta.agent.plugin.js.PluginJsEngine
 import io.github.mangi.eta.agent.plugin.js.PluginJsSession

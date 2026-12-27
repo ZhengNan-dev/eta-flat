@@ -1,5 +1,10 @@
 package io.github.mangi.eta.ui.components.pane
 
+import io.github.mangi.eta.ui.components.cachedGlassMaterial
+import io.github.mangi.eta.ui.components.runtimeShaderSupported
+import io.github.mangi.eta.ui.components.cachedGlassStroke
+import io.github.mangi.eta.ui.components.cachedGlassStyle
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -82,10 +87,8 @@ import top.yukonga.miuix.kmp.icon.glass.NewMessage
 import top.yukonga.miuix.kmp.icon.glass.Search
 import top.yukonga.miuix.kmp.icon.glass.SecurityStatus
 import top.yukonga.miuix.kmp.icon.glass.SettingsFill
-import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.StatusWarning
 import io.github.mangi.eta.ui.components.TopBarBackdrop
@@ -279,7 +282,7 @@ internal fun ConversationPaneBottomDock(
     val dockInsets = if (applyIme) safeDockInsets.union(WindowInsets.ime) else safeDockInsets
 
     val progressiveBlurEnabled = LocalAppearanceSettings.current.progressiveBlurEnabled
-    val activeBackdrop = if (isRuntimeShaderSupported()) backdrop else null
+    val activeBackdrop = if (runtimeShaderSupported) backdrop else null
     val progressiveBackdrop = if (progressiveBlurEnabled) activeBackdrop else null
 
     val bottomScrimBrush = remember(containerColor) {
@@ -297,7 +300,8 @@ internal fun ConversationPaneBottomDock(
                 backdrop = progressiveBackdrop,
                 shape = RectangleShape,
                 gradient = ProgressiveBlur.Bottom.copy(curve = 1.6f),
-                blurRadius = 56f,
+                // 原版 56，只微降到 50：降太多底栏颜色会透出壁纸原色。
+                blurRadius = 50f,
                 colors = BlurColors(
                     blendColors = listOf(
                         BlendColorEntry(containerColor.copy(alpha = 0.36f)),
@@ -400,9 +404,11 @@ internal fun ConversationPaneBottomDock(
                                     .glassPanel(
                                         backdrop = activeBackdrop,
                                         shape = pillShape,
-                                        style = GlassDefaults.style(isDark),
-                                        material = GlassTopAppBarDefaults.buttonMaterial(),
-                                        stroke = GlassTopAppBarDefaults.buttonStroke(),
+                                        style = cachedGlassStyle(isDark),
+                                        // 与气泡/输入框/顶栏胶囊同一套深浅色材质，
+                                        // 不用库默认 button 材质，避免颜色/模糊不一致。
+                                        material = cachedGlassMaterial(isDark),
+                                        stroke = cachedGlassStroke(isDark),
                                         shadow = GlassShadows.Regular,
                                         shading = false,
                                         fallback = Modifier

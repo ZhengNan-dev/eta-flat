@@ -1,19 +1,7 @@
 package io.github.mangi.eta.agent.runtime
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
-import android.content.res.Configuration
-import android.view.animation.OvershootInterpolator
-import io.github.mangi.eta.agent.overlay.OverlayCapsuleLayoutPolicy
-import io.github.mangi.eta.agent.overlay.OverlayCapsulePosition
-import io.github.mangi.eta.agent.overlay.OverlayDockEdge
-import io.github.mangi.eta.agent.overlay.OverlayNormalizedPosition
-import kotlin.math.roundToInt
-
 import android.content.Context
 import android.graphics.PixelFormat
-import android.graphics.Point
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.os.Handler
@@ -41,10 +29,19 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.overlay.AgentOverlayClearance
+import io.github.mangi.eta.agent.overlay.AgentOverlayDockGeometry
+import io.github.mangi.eta.agent.overlay.AgentOverlayDockStore
+import io.github.mangi.eta.agent.overlay.AgentOverlayPhase
 import io.github.mangi.eta.agent.overlay.AgentOverlayState
+import io.github.mangi.eta.agent.overlay.OverlayAnchor
+import io.github.mangi.eta.agent.overlay.OverlayCardMetrics
+import io.github.mangi.eta.agent.overlay.OverlayDockEdge
+import io.github.mangi.eta.agent.overlay.OverlayViewport
 import io.github.mangi.eta.agent.overlay.ui.AgentGestureOverlayLayer
 import io.github.mangi.eta.agent.overlay.ui.AgentOverlayCapsule
+import io.github.mangi.eta.agent.overlay.ui.AgentOverlayGestureEngine
 import io.github.mangi.eta.agent.overlay.ui.AgentOverlayGlow
+import io.github.mangi.eta.agent.overlay.ui.AgentOverlaySpatialState
 import io.github.mangi.eta.agent.overlay.ui.AgentResultCard
 import io.github.mangi.eta.agent.overlay.ui.ScreenCornerRadii
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
@@ -55,11 +52,17 @@ import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.app.AgentAppTheme
 import kotlin.concurrent.thread
+import kotlin.math.hypot
+import kotlin.math.max
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
 /**
- * 托管 Agent Runtime 运行期的系统浮窗（边缘氛围光、顶部状态胶囊与底部结果卡片），
- * 统一封装 WindowManager 窗口生命周期、分档尺寸伸缩、手势让路穿透及系统返回拦截。
+ * 托管 Agent Runtime 运行期的系统浮窗：
+ *
+ * 采用「常驻全屏视觉舞台 (`capsuleView`) + 零绘制隐形触控热区代理 (`touchProxyView`)」双层解耦架构：
+ * - 视觉渲染（边缘流光、顶中胶囊、侧边微缩画中画、贴边光刃耳标及展开画廊舞台）全程在尺寸恒定不变的全屏画布中完成，
+ *   拖拽、磁吸、展开与收起期间 **0 次窗口尺寸重排、0 次 Surface 缓冲区重建**，从根源消除跨进程 `relayoutWindow` 的闪跳与系统升降动画干扰；
+ * - 收起态的局部点按与拖拽由完全透明不绘制（`willNotDraw = true`）的小尺寸 `touchProxyView` 接收，窗口外 100% 触摸直通下层应用。
  */
 internal class AgentRuntimeOverlayHost(
     private val serviceContext: Context,
@@ -77,33 +80,78 @@ internal class AgentRuntimeOverlayHost(
 ) {
 
     private var windowManager: WindowManager? = null
-    private var glowView: ComposeView? = null
+    /** 常驻全屏视觉与展开态舞台窗口（尺寸恒定，收起态触摸穿透，展开态接收舞台交互）。 */
     internal var capsuleView: ComposeView? = null
+    /** 收起态专用的零绘制隐形触控热区代理窗口（仅覆盖胶囊/挂件局部区域）。 */
+    private var touchProxyView: View? = null
     internal var resultCardView: ComposeView? = null
-    private var glowParams: WindowManager.LayoutParams? = null
-    private var capsuleParams: WindowManager.LayoutParams? = null
+    private var stageParams: WindowManager.LayoutParams? = null
+    private var touchProxyParams: WindowManager.LayoutParams? = null
     private var resultCardParams: WindowManager.LayoutParams? = null
+    private var capsuleBack: Pair<OnBackInvokedDispatcher, OnBackInvokedCallback>? = null
     private var resultCardBack: Pair<OnBackInvokedDispatcher, OnBackInvokedCallback>? = null
+
+    private val dockStore = AgentOverlayDockStore(serviceContext)
+    private var hasUserCustomizedDock = false
+    private var isCollapsingStage = false
+    private var latestImeBottomPx = 0
 
     /** 窗口只投影当前手机控制者；各运行的状态保留在自己的记录中。 */
     private val state = mutableStateOf(AgentOverlayState.Initial)
     private val virtualDisplayState = mutableStateOf(VirtualDisplaySnapshot.Inactive)
     private val capsuleExpanded = mutableStateOf(false)
     private val capsuleSupplementFocusable = mutableStateOf(false)
-    /** Agent 手势穿过胶囊时为 true：窗口不可触摸，胶囊淡出让路。 */
+    /** Agent 手势穿过浮窗时为 true：临时放行触摸并淡出让路。 */
     private val capsuleYielded = mutableStateOf(false)
     private val restoreCapsule = Runnable { setCapsuleYielded(false) }
+    private val autoSideParkRunnable = Runnable { maybeAutoParkForVirtualDisplay() }
+
+    private val spatialState by lazy {
+        val loaded = dockStore.load()
+        hasUserCustomizedDock = loaded.userCustomized
+        AgentOverlaySpatialState(
+            initialViewport = queryOverlayViewport(),
+            initialAnchor = loaded.anchor,
+        )
+    }
+
+    private val gestureEngine by lazy {
+        AgentOverlayGestureEngine(
+            context = serviceContext,
+            spatialState = spatialState,
+            isVirtualDisplayActive = { virtualDisplayState.value.active },
+            shouldInterceptCollapsedTouch = {
+                !capsuleExpanded.value && !isCollapsingStage && !capsuleYielded.value
+            },
+            onInteractionStarted = ::cancelAutoSidePark,
+            onTouchProxySyncRequired = ::syncOverlayWindowFlagsAndProxy,
+            onExpandRequested = ::expandCapsule,
+            onUserAnchorCommitted = { anchor ->
+                hasUserCustomizedDock = true
+                dockStore.saveUserAnchor(anchor)
+            },
+        )
+    }
 
     private val clearanceHost = object : AgentOverlayClearance.Host {
         override fun capsuleTouchBounds(): Rect? {
-            val view = capsuleView?.takeIf { it.isAttachedToWindow } ?: return null
-            val location = IntArray(2).also(view::getLocationOnScreen)
+            if (capsuleView?.isAttachedToWindow != true) return null
+            if (capsuleYielded.value) return null
             val slop = dpToPx(CAPSULE_CLEARANCE_SLOP_DP)
+            if (capsuleExpanded.value) {
+                val vp = spatialState.viewport
+                return Rect(0, 0, vp.widthPx, vp.heightPx)
+            }
+            // 松手飞行或收起回落途中，全屏舞台与触控代理均处于 FLAG_NOT_TOUCHABLE，无需阻塞等待。
+            if (isCollapsingStage || gestureEngine.isAnimatingFlight) {
+                return null
+            }
+            val compact = spatialState.compactBounds
             return Rect(
-                location[0] - slop,
-                location[1] - slop,
-                location[0] + view.width + slop,
-                location[1] + view.height + slop,
+                compact.x - slop,
+                compact.y - slop,
+                compact.x + compact.width + slop,
+                compact.y + compact.height + slop,
             )
         }
 
@@ -120,7 +168,21 @@ internal class AgentRuntimeOverlayHost(
     var overlayState: AgentOverlayState
         get() = state.value
         set(value) {
+            val previousPhase = state.value.phase
             state.value = value
+            // 任务进入暂停（如等待用户人工介入）时，若浮窗正贴边半隐，自动轻轻探出微缩挂件提醒用户。
+            if (value.phase == AgentOverlayPhase.PAUSED && previousPhase != AgentOverlayPhase.PAUSED) {
+                val currentAnchor = spatialState.anchor
+                if (currentAnchor is OverlayAnchor.EdgePeek && capsuleView != null && !gestureEngine.isDragging) {
+                    gestureEngine.animateFlightToAnchor(
+                        targetAnchor = OverlayAnchor.SideMini(
+                            edge = currentAnchor.edge,
+                            verticalFraction = currentAnchor.verticalFraction,
+                        ),
+                        isWindowAttached = true,
+                    )
+                }
+            }
         }
 
     val virtualDisplayActive: Boolean
@@ -132,13 +194,6 @@ internal class AgentRuntimeOverlayHost(
     val isResultCardVisible: Boolean
         get() = resultCardView != null
 
-    private val capsuleDockEdge = mutableStateOf(OverlayDockEdge.NONE)
-    private val capsuleExpandUpward = mutableStateOf(false)
-    private var collapsedAnchorPos: OverlayCapsulePosition? = null
-    private var dragStartPos: OverlayCapsulePosition? = null
-    private var dragLatestWindowPos: OverlayCapsulePosition? = null
-    private var settleAnimator: ValueAnimator? = null
-
     fun attach() {
         AgentOverlayClearance.attach(clearanceHost)
     }
@@ -146,21 +201,72 @@ internal class AgentRuntimeOverlayHost(
     fun detachAndDestroy() {
         AgentOverlayClearance.detach(clearanceHost)
         removeAllWindows()
+        gestureEngine.destroy()
+    }
+
+    fun onConfigurationChanged() {
+        if (capsuleView == null && resultCardView == null) return
+        val wm = windowManager ?: return
+        refreshViewportAndRelayout(animateShift = false)
+        capsuleView?.let { stage ->
+            val lp = stageParams ?: return@let
+            val vp = spatialState.viewport
+            if (lp.width != vp.widthPx || lp.height != vp.heightPx) {
+                lp.width = vp.widthPx
+                lp.height = vp.heightPx
+                updateViewLayoutSafely(wm, stage, lp, "runtime_stage_config_update_failed")
+            }
+        }
+        resultCardView?.let { view ->
+            val lp = resultCardLayoutParams()
+            resultCardParams = lp
+            updateViewLayoutSafely(wm, view, lp, "runtime_result_config_update_failed")
+        }
     }
 
     fun updateVirtualDisplay(snapshot: VirtualDisplaySnapshot): Boolean {
         val wasActive = virtualDisplayState.value.active
         virtualDisplayState.value = snapshot
         if (wasActive != snapshot.active) {
-            if (!snapshot.active) VirtualDisplayController.setStageExpanded(false)
-            updateCapsuleWindowBounds()
+            if (!snapshot.active) {
+                VirtualDisplayController.setStageExpanded(false)
+                cancelAutoSidePark()
+            }
+            if (capsuleView != null && !gestureEngine.isDragging) {
+                if (capsuleExpanded.value || isCollapsingStage) {
+                    val updatedRect = AgentOverlayDockGeometry.resolveAnchorRect(
+                        anchor = spatialState.anchor,
+                        viewport = spatialState.viewport,
+                        metrics = spatialState.metrics,
+                        virtualDisplayActive = snapshot.active,
+                    )
+                    spatialState.collapsedRect = updatedRect
+                    spatialState.compactBounds = AgentOverlayDockGeometry.resolveCompactWindowBounds(
+                        cardRect = updatedRect,
+                        anchor = spatialState.anchor,
+                        viewport = spatialState.viewport,
+                        metrics = spatialState.metrics,
+                    )
+                    syncOverlayWindowFlagsAndProxy()
+                } else {
+                    gestureEngine.animateFlightToAnchor(
+                        targetAnchor = spatialState.anchor,
+                        isWindowAttached = true,
+                    )
+                }
+                if (snapshot.active) scheduleAutoSideParkIfEligible()
+            } else {
+                spatialState.snapToAnchor(spatialState.anchor, snapshot.active)
+            }
             return true
         }
         return false
     }
 
     fun resetExpansion() {
+        isCollapsingStage = false
         capsuleExpanded.value = false
+        setCapsuleInputMode(focusable = false)
     }
 
     fun setKeepScreenOn(enabled: Boolean) {
@@ -174,8 +280,20 @@ internal class AgentRuntimeOverlayHost(
         val wm = overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
         windowManager = wm
 
-        // ── 氛围光窗口：全屏触摸穿透，彩虹光圈（后台虚拟屏运行时隐藏流光，仅承载全屏破壁动画） ─
-        val glow = createOverlayComposeView {
+        val loaded = dockStore.load()
+        hasUserCustomizedDock = loaded.userCustomized
+        val initialVp = queryOverlayViewport()
+        spatialState.viewport = initialVp
+        spatialState.metrics = OverlayCardMetrics.fromDensity(initialVp.density)
+        val startAnchor = when (val current = if (hasUserCustomizedDock) loaded.anchor else spatialState.anchor) {
+            is OverlayAnchor.EdgePeek -> OverlayAnchor.SideMini(current.edge, current.verticalFraction)
+            else -> current
+        }
+        spatialState.snapToAnchor(startAnchor, virtualDisplayState.value.active)
+
+        // ── 1. 常驻全屏视觉舞台：统一渲染边缘流光与多态浮窗，尺寸永不改变，彻底告别扩缩窗跳帧 ──
+        val stage = createOverlayComposeView {
+            val controlRunId = currentDisplayedRun()?.runId
             Box(modifier = Modifier.fillMaxSize()) {
                 AgentOverlayGlow(
                     state = state.value,
@@ -183,80 +301,74 @@ internal class AgentRuntimeOverlayHost(
                     virtualDisplay = virtualDisplayState.value,
                 )
                 AgentGestureOverlayLayer()
+                AgentOverlayCapsule(
+                    state = state.value,
+                    spatialState = spatialState,
+                    expanded = capsuleExpanded.value,
+                    yielded = capsuleYielded.value,
+                    onToggleExpanded = ::toggleCapsule,
+                    onCollapse = ::collapseCapsule,
+                    onTuckToEdge = ::tuckExpandedStageToEdge,
+                    onRestoreTopCapsule = ::restoreExpandedStageToTopCapsule,
+                    onCollapsedSettled = ::onCapsuleCollapsedSettled,
+                    onPause = {
+                        VirtualDisplayController.setUserControlling(false)
+                        onPause(controlRunId)
+                    },
+                    onResume = {
+                        VirtualDisplayController.setUserControlling(false)
+                        onResume()
+                    },
+                    onStop = { onStop(controlRunId) },
+                    onSupplementModeChange = ::setCapsuleInputMode,
+                    onSupplement = { onSupplement(controlRunId, it) },
+                    virtualDisplay = virtualDisplayState.value,
+                    onTakeOverVirtualDisplay = {
+                        VirtualDisplayController.setUserControlling(true)
+                        onPause(controlRunId)
+                    },
+                    onResumeVirtualDisplay = {
+                        VirtualDisplayController.setUserControlling(false)
+                        onResume()
+                    },
+                    onFullscreenVirtualDisplay = ::requestFullscreenVirtualDisplay,
+                    onTapVirtualCanvas = { nx, ny, longPress ->
+                        VirtualDisplayController.dispatchUserTapOnCanvas(nx, ny, longPress)
+                    },
+                    onSwipeVirtualCanvas = { sx, sy, ex, ey, durationMs ->
+                        VirtualDisplayController.dispatchUserSwipeOnCanvas(sx, sy, ex, ey, durationMs)
+                    },
+                )
             }
         }
-        val glowLp = glowLayoutParams()
-        runCatching { wm.addView(glow, glowLp) }.onFailure { throwable ->
-            AndroidAgentLogger.warnThrottled("runtime_glow_add_view_failed") {
-                "Agent runtime glow addView failed: type=${throwable.safeLogType()}"
-            }
-        }
-        glowView = glow
-        glowParams = glowLp
-
-        val initialPos = loadOrDefaultCapsulePosition(
-            wm = wm,
-            windowWidthPx = dpToPx(if (virtualDisplayState.value.active) CAPSULE_STAGE_WINDOW_WIDTH_DP else CAPSULE_WINDOW_WIDTH_DP),
-        )
-        collapsedAnchorPos = initialPos
-        capsuleDockEdge.value = initialPos.dockEdge
-        capsuleExpandUpward.value = false
-
-        // ── 状态胶囊窗口：支持自由拖动、贴左右边缘半隐停靠与自适应上下展开 ──────────────
-        val capsule = createOverlayComposeView {
-            val controlRunId = currentDisplayedRun()?.runId
-            AgentOverlayCapsule(
-                state = state.value,
-                expanded = capsuleExpanded.value,
-                yielded = capsuleYielded.value,
-                onToggleExpanded = ::toggleCapsule,
-                onCollapsedSettled = ::onCapsuleCollapsedSettled,
-                onPause = {
-                    VirtualDisplayController.setUserControlling(false)
-                    onPause(controlRunId)
-                },
-                onResume = {
-                    VirtualDisplayController.setUserControlling(false)
-                    onResume()
-                },
-                onStop = { onStop(controlRunId) },
-                onSupplementModeChange = ::setCapsuleInputMode,
-                onSupplement = { onSupplement(controlRunId, it) },
-                virtualDisplay = virtualDisplayState.value,
-                onTakeOverVirtualDisplay = {
-                    VirtualDisplayController.setUserControlling(true)
-                    onPause(controlRunId)
-                },
-                onResumeVirtualDisplay = {
-                    VirtualDisplayController.setUserControlling(false)
-                    onResume()
-                },
-                onFullscreenVirtualDisplay = ::requestFullscreenVirtualDisplay,
-                onTapVirtualCanvas = { nx, ny, longPress ->
-                    VirtualDisplayController.dispatchUserTapOnCanvas(nx, ny, longPress)
-                },
-                onSwipeVirtualCanvas = { sx, sy, ex, ey, durationMs ->
-                    VirtualDisplayController.dispatchUserSwipeOnCanvas(sx, sy, ex, ey, durationMs)
-                },
-                dockEdge = capsuleDockEdge.value,
-                expandUpward = capsuleExpandUpward.value,
-                onDragStart = ::onCapsuleDragStart,
-                onDragTotal = ::onCapsuleDragTotal,
-                onDragEnd = ::onCapsuleDragEnd,
-                onUndock = ::undockCapsule,
-                onResetPosition = ::resetCapsulePosition,
-            )
-        }
-        val capsuleLp = capsuleLayoutParams(initialPos)
-        capsule.keepScreenOn = isKeepScreenOn()
-        runCatching { wm.addView(capsule, capsuleLp) }.onFailure { throwable ->
+        installGlobalInsetsMonitor(stage)
+        val stageLp = buildFullscreenStageLayoutParams()
+        stage.keepScreenOn = isKeepScreenOn()
+        runCatching { wm.addView(stage, stageLp) }.onFailure { throwable ->
             AndroidAgentLogger.warnThrottled("runtime_capsule_add_view_failed") {
-                "Agent runtime capsule addView failed: type=${throwable.safeLogType()}"
+                "Agent runtime fullscreen stage addView failed: type=${throwable.safeLogType()}"
             }
             return
         }
-        capsuleView = capsule
-        capsuleParams = capsuleLp
+        capsuleView = stage
+        stageParams = stageLp
+
+        // ── 2. 零绘制隐形触控热区代理：仅覆盖收起态卡片局部范围，透明无画面，移位与缩放对肉眼完全不可见 ──
+        val proxy = createInvisibleTouchProxyView()
+        gestureEngine.installOn(proxy)
+        val proxyLp = buildTouchProxyLayoutParams()
+        runCatching { wm.addView(proxy, proxyLp) }.onFailure { throwable ->
+            AndroidAgentLogger.warnThrottled("runtime_touch_proxy_add_view_failed") {
+                "Agent runtime touch proxy addView failed: type=${throwable.safeLogType()}"
+            }
+        }
+        touchProxyView = proxy
+        touchProxyParams = proxyLp
+        updateTouchProxyGestureExclusion(proxy)
+
+        if (virtualDisplayState.value.active) {
+            scheduleAutoSideParkIfEligible()
+        }
     }
 
     fun showResultCard(): Boolean {
@@ -297,557 +409,346 @@ internal class AgentRuntimeOverlayHost(
 
     fun setCapsuleInputMode(focusable: Boolean) {
         capsuleSupplementFocusable.value = focusable
-        if (capsuleExpanded.value) updateCapsuleWindowBounds(expanding = true)
-        val wm = windowManager ?: return
-        val capsule = capsuleView ?: return
-        val lp = capsuleParams ?: return
-        val nextFlags = if (focusable) {
-            lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        val stage = capsuleView
+        if (focusable && stage != null) {
+            registerCapsuleBack(stage)
         } else {
-            lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            unregisterCapsuleBack()
         }
-        if (lp.flags == nextFlags) return
-        lp.flags = nextFlags
-        runCatching { wm.updateViewLayout(capsule, lp) }.onFailure { throwable ->
-            AndroidAgentLogger.warnThrottled("runtime_capsule_focus_update_failed") {
-                "Agent runtime capsule focus update failed: type=${throwable.safeLogType()}"
-            }
+        syncOverlayWindowFlagsAndProxy()
+        if (focusable) {
+            stage?.requestFocus()
         }
     }
 
     fun removeAmbientWindows() {
-        settleAnimator?.cancel()
-        settleAnimator = null
+        cancelAutoSidePark()
+        gestureEngine.cancelActiveMotion()
+        isCollapsingStage = false
         mainHandler.removeCallbacks(restoreCapsule)
         capsuleYielded.value = false
-        capsuleExpandUpward.value = false
+        unregisterCapsuleBack()
         capsuleView?.keepScreenOn = false
-        capsuleView?.let { view -> runCatching { windowManager?.removeView(view) } }
-        glowView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        removeViewSafely(touchProxyView)
+        removeViewSafely(capsuleView)
+        touchProxyView = null
         capsuleView = null
-        glowView = null
-        capsuleParams = null
-        glowParams = null
+        touchProxyParams = null
+        stageParams = null
     }
 
     fun removeAllWindows() {
-        settleAnimator?.cancel()
-        settleAnimator = null
-        mainHandler.removeCallbacks(restoreCapsule)
-        capsuleYielded.value = false
-        capsuleExpandUpward.value = false
-        capsuleView?.keepScreenOn = false
         unregisterResultCardBack()
-        resultCardView?.let { view -> runCatching { windowManager?.removeView(view) } }
-        capsuleView?.let { view -> runCatching { windowManager?.removeView(view) } }
-        glowView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        removeViewSafely(resultCardView)
         resultCardView = null
-        capsuleView = null
-        glowView = null
         resultCardParams = null
-        capsuleParams = null
-        glowParams = null
+        removeAmbientWindows()
         windowManager = null
     }
 
-    /**
-     * 让路时同步切换触摸穿透：标志位立刻生效保证手势不被截走，视觉过渡交给胶囊内的动画。
-     * 恢复时先淡入再收回触摸，两者顺序无关紧要，因为恢复发生在手势结束之后。
-     */
     private fun setCapsuleYielded(yielded: Boolean) {
         if (!yielded) mainHandler.removeCallbacks(restoreCapsule)
         capsuleYielded.value = yielded
-        val wm = windowManager ?: return
-        val capsule = capsuleView ?: return
-        val lp = capsuleParams ?: return
-        val nextFlags = if (yielded) {
-            lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        } else {
-            lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-        }
-        if (lp.flags == nextFlags) return
-        lp.flags = nextFlags
-        runCatching { wm.updateViewLayout(capsule, lp) }.onFailure { throwable ->
-            AndroidAgentLogger.warnThrottled("runtime_capsule_clearance_failed") {
-                "Agent runtime capsule clearance update failed: type=${throwable.safeLogType()}"
-            }
-        }
+        syncOverlayWindowFlagsAndProxy()
     }
 
     private fun toggleCapsule() {
-        settleAnimator?.cancel()
-        settleAnimator = null
-        if (capsuleDockEdge.value != OverlayDockEdge.NONE) {
-            undockCapsule(animate = false)
+        if (capsuleExpanded.value) collapseCapsule() else expandCapsule()
+    }
+
+    private fun expandCapsule() {
+        if (capsuleExpanded.value) return
+        cancelAutoSidePark()
+        gestureEngine.cancelActiveMotion()
+        isCollapsingStage = false
+        val current = spatialState.anchor
+        if (current is OverlayAnchor.EdgePeek) {
+            val restored = OverlayAnchor.SideMini(current.edge, current.verticalFraction)
+            spatialState.stageOriginAnchor = restored
+            spatialState.snapToAnchor(restored, virtualDisplayState.value.active)
+        } else {
+            spatialState.stageOriginAnchor = current
+            spatialState.snapToAnchor(current, virtualDisplayState.value.active)
         }
-        val expand = !capsuleExpanded.value
-        VirtualDisplayController.setStageExpanded(expand && virtualDisplayState.value.active)
-        // 先把窗口扩到展开档再开始动画；收起由胶囊在动画结束后回调 onCollapsedSettled 缩窗。
-        if (expand) {
-            val wm = windowManager
-            val lp = capsuleParams
-            if (wm != null && lp != null) {
-                val anchor = collapsedAnchorPos ?: OverlayCapsulePosition(lp.x, lp.y, OverlayDockEdge.NONE)
-                collapsedAnchorPos = anchor
-                val bounds = screenBoundsAndInsets(wm)
-                val collapsedH = dpToPx(CAPSULE_COLLAPSED_HEIGHT_DP)
-                val expandedH = dpToPx(targetExpandedHeightDp())
-                val expandedW = dpToPx(targetFullWidthDp())
-                val upward = OverlayCapsuleLayoutPolicy.shouldExpandUpward(
-                    anchorYPx = anchor.yPx,
-                    collapsedHeightPx = collapsedH,
-                    expandedHeightPx = expandedH,
-                    screenHeightPx = bounds.widthHeightSecond,
-                    bottomInsetPx = bounds.bottomInset,
-                )
-                capsuleExpandUpward.value = upward
-                lp.x = anchor.xPx.coerceIn(0, (bounds.widthHeightFirst - expandedW).coerceAtLeast(0))
-                lp.y = OverlayCapsuleLayoutPolicy.expandedWindowTopY(
-                    anchorYPx = anchor.yPx,
-                    collapsedHeightPx = collapsedH,
-                    expandedHeightPx = expandedH,
-                    screenHeightPx = bounds.widthHeightSecond,
-                    topInsetPx = bounds.topInset,
-                    bottomInsetPx = bounds.bottomInset,
-                    expandUpward = upward,
-                )
-            }
-            updateCapsuleWindowBounds(expanding = true)
+        VirtualDisplayController.setStageExpanded(virtualDisplayState.value.active)
+        capsuleExpanded.value = true
+        syncOverlayWindowFlagsAndProxy()
+    }
+
+    private fun collapseCapsule() {
+        if (!capsuleExpanded.value) return
+        isCollapsingStage = true
+        if (capsuleSupplementFocusable.value) {
+            setCapsuleInputMode(focusable = false)
         }
-        capsuleExpanded.value = expand
+        capsuleExpanded.value = false
+        syncOverlayWindowFlagsAndProxy()
+    }
+
+    /** 展开态点击"贴边收起"：舞台沿弹簧轨迹直接缩小飞入屏幕边缘化为光刃耳标。 */
+    private fun tuckExpandedStageToEdge() {
+        cancelAutoSidePark()
+        val targetPeek = when (val current = spatialState.anchor) {
+            OverlayAnchor.TopCenter -> OverlayAnchor.EdgePeek(
+                edge = OverlayDockEdge.RIGHT,
+                verticalFraction = AgentOverlayDockGeometry.DEFAULT_SIDE_VERTICAL_FRACTION,
+            )
+            is OverlayAnchor.SideMini -> OverlayAnchor.EdgePeek(
+                edge = current.edge,
+                verticalFraction = current.verticalFraction,
+            )
+            is OverlayAnchor.EdgePeek -> current
+        }
+        hasUserCustomizedDock = true
+        dockStore.saveUserAnchor(targetPeek)
+        spatialState.snapToAnchor(targetPeek, virtualDisplayState.value.active)
+        if (capsuleExpanded.value) {
+            collapseCapsule()
+        } else {
+            syncOverlayWindowFlagsAndProxy()
+        }
+    }
+
+    /** 侧边缩小态展开面板点击"恢复顶部胶囊"：舞台沿弹簧轨迹飞回顶部中央舒展为原文字胶囊。 */
+    private fun restoreExpandedStageToTopCapsule() {
+        cancelAutoSidePark()
+        hasUserCustomizedDock = true
+        dockStore.saveUserAnchor(OverlayAnchor.TopCenter)
+        spatialState.snapToAnchor(OverlayAnchor.TopCenter, virtualDisplayState.value.active)
+        if (capsuleExpanded.value) {
+            collapseCapsule()
+        } else {
+            syncOverlayWindowFlagsAndProxy()
+        }
     }
 
     private fun onCapsuleCollapsedSettled() {
         if (!capsuleExpanded.value) {
+            isCollapsingStage = false
             VirtualDisplayController.setStageExpanded(false)
-            capsuleExpandUpward.value = false
-            val lp = capsuleParams
-            val anchor = collapsedAnchorPos
-            if (lp != null && anchor != null && capsuleDockEdge.value == OverlayDockEdge.NONE) {
-                lp.x = anchor.xPx
-                lp.y = anchor.yPx
-            }
-            updateCapsuleWindowBounds(expanding = false)
+            syncOverlayWindowFlagsAndProxy()
         }
     }
 
-    private fun updateCapsuleWindowBounds(expanding: Boolean = capsuleExpanded.value) {
-        if (capsuleDockEdge.value != OverlayDockEdge.NONE && !expanding) {
-            setCapsuleWindowSize(CAPSULE_DOCKED_WIDTH_DP, CAPSULE_DOCKED_HEIGHT_DP)
-            return
-        }
-        val vdActive = virtualDisplayState.value.active
-        val focusable = capsuleSupplementFocusable.value
-        val widthDp = if (vdActive) {
-            CAPSULE_STAGE_WINDOW_WIDTH_DP
-        } else {
-            CAPSULE_WINDOW_WIDTH_DP
-        }
-        val heightDp = when {
-            focusable && expanding -> CAPSULE_SUPPLEMENT_HEIGHT_DP
-            expanding && vdActive -> CAPSULE_STAGE_HEIGHT_DP
-            expanding -> CAPSULE_CONTROLS_HEIGHT_DP
-            else -> CAPSULE_COLLAPSED_HEIGHT_DP
-        }
-        val wm = windowManager
-        val lp = capsuleParams
-        if (wm != null && lp != null) {
-            val bounds = screenBoundsAndInsets(wm)
-            val targetW = dpToPx(widthDp)
-            val targetH = dpToPx(heightDp)
-            lp.x = lp.x.coerceIn(0, (bounds.widthHeightFirst - targetW).coerceAtLeast(0))
-            lp.y = lp.y.coerceIn(
-                bounds.topInset,
-                (bounds.widthHeightSecond - bounds.bottomInset - targetH).coerceAtLeast(bounds.topInset),
-            )
-            if (!expanding && capsuleDockEdge.value == OverlayDockEdge.NONE) {
-                collapsedAnchorPos = OverlayCapsulePosition(lp.x, lp.y, OverlayDockEdge.NONE)
-            }
-        }
-        setCapsuleWindowSize(widthDp, heightDp)
+    private fun scheduleAutoSideParkIfEligible() {
+        cancelAutoSidePark()
+        if (hasUserCustomizedDock) return
+        if (spatialState.anchor !is OverlayAnchor.TopCenter) return
+        mainHandler.postDelayed(autoSideParkRunnable, AUTO_SIDE_PARK_DELAY_MS)
     }
 
-    private fun setCapsuleWindowSize(widthDp: Int, heightDp: Int) {
-        val wm = windowManager ?: return
-        val capsule = capsuleView ?: return
-        val lp = capsuleParams ?: return
-        val width = dpToPx(widthDp)
-        val height = dpToPx(heightDp)
-        val sizeSame = lp.width == width && lp.height == height
-        lp.width = width
-        lp.height = height
-        runCatching {
-            if (!sizeSame || capsuleView != null) {
-                wm.updateViewLayout(capsule, lp)
-            }
-        }.onFailure { throwable ->
-            AndroidAgentLogger.warnThrottled("runtime_capsule_resize_failed") {
-                "Agent runtime capsule resize failed: type=${throwable.safeLogType()}"
-            }
-        }
+    private fun cancelAutoSidePark() {
+        mainHandler.removeCallbacks(autoSideParkRunnable)
     }
 
-    private fun onCapsuleDragStart() {
-        val wm = windowManager ?: return
-        val lp = capsuleParams ?: return
-        settleAnimator?.cancel()
-        settleAnimator = null
-        if (capsuleDockEdge.value != OverlayDockEdge.NONE) {
-            val bounds = screenBoundsAndInsets(wm)
-            val fullW = dpToPx(targetFullWidthDp())
-            val collapsedH = dpToPx(CAPSULE_COLLAPSED_HEIGHT_DP)
-            val startX = if (capsuleDockEdge.value == OverlayDockEdge.LEFT) {
-                0
+    private fun maybeAutoParkForVirtualDisplay() {
+        if (capsuleView == null || !virtualDisplayState.value.active) return
+        if (hasUserCustomizedDock || capsuleExpanded.value || gestureEngine.isDragging || isCollapsingStage) return
+        if (spatialState.anchor !is OverlayAnchor.TopCenter) return
+        gestureEngine.animateFlightToAnchor(
+            targetAnchor = AgentOverlayDockGeometry.defaultSideAnchor(),
+            isWindowAttached = true,
+        )
+    }
+
+    private fun installGlobalInsetsMonitor(fullScreenView: View) {
+        fullScreenView.setOnApplyWindowInsetsListener { _, windowInsets ->
+            val imePx = windowInsets.getInsets(WindowInsets.Type.ime()).bottom.coerceAtLeast(0)
+            if (imePx != latestImeBottomPx) {
+                latestImeBottomPx = imePx
+                refreshViewportAndRelayout(animateShift = true)
             } else {
-                (bounds.widthHeightFirst - fullW).coerceAtLeast(0)
-            }
-            val startY = lp.y.coerceIn(
-                bounds.topInset,
-                (bounds.widthHeightSecond - bounds.bottomInset - collapsedH).coerceAtLeast(bounds.topInset),
-            )
-            capsuleDockEdge.value = OverlayDockEdge.NONE
-            lp.x = startX
-            lp.y = startY
-            lp.width = fullW
-            lp.height = collapsedH
-            capsuleView?.let { runCatching { wm.updateViewLayout(it, lp) } }
-            val startPos = OverlayCapsulePosition(startX, startY, OverlayDockEdge.NONE)
-            dragStartPos = startPos
-            dragLatestWindowPos = startPos
-        } else {
-            val startPos = OverlayCapsulePosition(lp.x, lp.y, OverlayDockEdge.NONE)
-            dragStartPos = startPos
-            dragLatestWindowPos = startPos
-        }
-    }
-
-    private fun onCapsuleDragTotal(totalDx: Float, totalDy: Float) {
-        val wm = windowManager ?: return
-        val capsule = capsuleView ?: return
-        val lp = capsuleParams ?: return
-        val start = dragStartPos ?: return
-        val bounds = screenBoundsAndInsets(wm)
-        val winW = dpToPx(targetFullWidthDp())
-        val winH = if (capsuleExpanded.value) dpToPx(targetExpandedHeightDp()) else dpToPx(CAPSULE_COLLAPSED_HEIGHT_DP)
-        val overshoot = if (capsuleExpanded.value) 0 else dpToPx(CAPSULE_DOCK_TRIGGER_DP + 24)
-        val clamped = OverlayCapsuleLayoutPolicy.clampDragPosition(
-            rawXPx = start.xPx + totalDx.roundToInt(),
-            rawYPx = start.yPx + totalDy.roundToInt(),
-            screenWidthPx = bounds.widthHeightFirst,
-            screenHeightPx = bounds.widthHeightSecond,
-            topInsetPx = bounds.topInset,
-            bottomInsetPx = bounds.bottomInset,
-            windowWidthPx = winW,
-            windowHeightPx = winH,
-            allowEdgeOvershootPx = overshoot,
-        )
-        dragLatestWindowPos = clamped
-        if (lp.x != clamped.xPx || lp.y != clamped.yPx) {
-            lp.x = clamped.xPx
-            lp.y = clamped.yPx
-            runCatching { wm.updateViewLayout(capsule, lp) }
-        }
-    }
-
-    private fun onCapsuleDragEnd() {
-        val wm = windowManager ?: return
-        val lp = capsuleParams ?: return
-        val current = dragLatestWindowPos ?: OverlayCapsulePosition(lp.x, lp.y, OverlayDockEdge.NONE)
-        dragStartPos = null
-        dragLatestWindowPos = null
-
-        val bounds = screenBoundsAndInsets(wm)
-        val fullW = dpToPx(targetFullWidthDp())
-        val collapsedH = dpToPx(CAPSULE_COLLAPSED_HEIGHT_DP)
-        val dockW = dpToPx(CAPSULE_DOCKED_WIDTH_DP)
-        val dockH = dpToPx(CAPSULE_DOCKED_HEIGHT_DP)
-
-        if (capsuleExpanded.value) {
-            val expandedH = dpToPx(targetExpandedHeightDp())
-            val settled = OverlayCapsuleLayoutPolicy.clampDragPosition(
-                rawXPx = current.xPx,
-                rawYPx = current.yPx,
-                screenWidthPx = bounds.widthHeightFirst,
-                screenHeightPx = bounds.widthHeightSecond,
-                topInsetPx = bounds.topInset,
-                bottomInsetPx = bounds.bottomInset,
-                windowWidthPx = fullW,
-                windowHeightPx = expandedH,
-                allowEdgeOvershootPx = 0,
-            )
-            val anchorY = if (capsuleExpandUpward.value) {
-                (settled.yPx + expandedH - collapsedH).coerceIn(
-                    bounds.topInset,
-                    (bounds.widthHeightSecond - bounds.bottomInset - collapsedH).coerceAtLeast(bounds.topInset),
-                )
-            } else {
-                settled.yPx
-            }
-            val collapsedAnchor = OverlayCapsulePosition(settled.xPx, anchorY, OverlayDockEdge.NONE)
-            collapsedAnchorPos = collapsedAnchor
-            persistCapsulePosition(collapsedAnchor, bounds)
-            animateCapsuleWindow(settled.xPx, settled.yPx, durationMs = 180L)
-            return
-        }
-
-        val settled = OverlayCapsuleLayoutPolicy.settlePosition(
-            rawXPx = current.xPx,
-            rawYPx = current.yPx,
-            screenWidthPx = bounds.widthHeightFirst,
-            screenHeightPx = bounds.widthHeightSecond,
-            topInsetPx = bounds.topInset,
-            bottomInsetPx = bounds.bottomInset,
-            windowWidthPx = fullW,
-            collapsedHeightPx = collapsedH,
-            dockWindowWidthPx = dockW,
-            dockHeightPx = dockH,
-            dockTriggerPx = dpToPx(CAPSULE_DOCK_TRIGGER_DP),
-            canDock = true,
-        )
-        collapsedAnchorPos = settled
-        persistCapsulePosition(settled, bounds)
-        if (settled.dockEdge != OverlayDockEdge.NONE) {
-            val animSlideX = if (settled.dockEdge == OverlayDockEdge.LEFT) {
-                -(fullW - dockW)
-            } else {
-                bounds.widthHeightFirst - dockW
-            }
-            animateCapsuleWindow(animSlideX, settled.yPx, durationMs = 180L) {
-                capsuleDockEdge.value = settled.dockEdge
-                val activeLp = capsuleParams ?: return@animateCapsuleWindow
-                activeLp.x = settled.xPx
-                activeLp.y = settled.yPx
-                activeLp.width = dockW
-                activeLp.height = dockH
-                capsuleView?.let { view -> runCatching { windowManager?.updateViewLayout(view, activeLp) } }
-            }
-        } else {
-            capsuleDockEdge.value = OverlayDockEdge.NONE
-            animateCapsuleWindow(settled.xPx, settled.yPx, durationMs = 220L)
-        }
-    }
-
-    private fun undockCapsule(animate: Boolean = true) {
-        val wm = windowManager ?: return
-        val lp = capsuleParams ?: return
-        if (capsuleDockEdge.value == OverlayDockEdge.NONE) return
-        settleAnimator?.cancel()
-        settleAnimator = null
-        val bounds = screenBoundsAndInsets(wm)
-        val fullW = dpToPx(targetFullWidthDp())
-        val collapsedH = dpToPx(CAPSULE_COLLAPSED_HEIGHT_DP)
-        val restored = OverlayCapsuleLayoutPolicy.undockPosition(
-            dockedPosition = OverlayCapsulePosition(lp.x, lp.y, capsuleDockEdge.value),
-            screenWidthPx = bounds.widthHeightFirst,
-            screenHeightPx = bounds.widthHeightSecond,
-            topInsetPx = bounds.topInset,
-            bottomInsetPx = bounds.bottomInset,
-            windowWidthPx = fullW,
-            collapsedHeightPx = collapsedH,
-            edgeMarginPx = dpToPx(12),
-        )
-        val edgeStartX = if (capsuleDockEdge.value == OverlayDockEdge.LEFT) {
-            0
-        } else {
-            (bounds.widthHeightFirst - fullW).coerceAtLeast(0)
-        }
-        capsuleDockEdge.value = OverlayDockEdge.NONE
-        collapsedAnchorPos = restored
-        persistCapsulePosition(restored, bounds)
-        lp.width = fullW
-        lp.height = collapsedH
-        if (animate) {
-            lp.x = edgeStartX
-            lp.y = restored.yPx
-            capsuleView?.let { view -> runCatching { wm.updateViewLayout(view, lp) } }
-            animateCapsuleWindow(restored.xPx, restored.yPx, durationMs = 210L)
-        } else {
-            lp.x = restored.xPx
-            lp.y = restored.yPx
-            capsuleView?.let { view -> runCatching { wm.updateViewLayout(view, lp) } }
-        }
-    }
-
-    private fun resetCapsulePosition() {
-        val wm = windowManager ?: return
-        val lp = capsuleParams ?: return
-        settleAnimator?.cancel()
-        settleAnimator = null
-        capsulePositionPrefs().edit().remove(orientationPrefKey()).apply()
-        if (capsuleExpanded.value) {
-            VirtualDisplayController.setStageExpanded(false)
-            capsuleExpanded.value = false
-            capsuleExpandUpward.value = false
-        }
-        val bounds = screenBoundsAndInsets(wm)
-        val fullW = dpToPx(targetFullWidthDp())
-        val collapsedH = dpToPx(CAPSULE_COLLAPSED_HEIGHT_DP)
-        val def = OverlayCapsuleLayoutPolicy.defaultPosition(
-            screenWidthPx = bounds.widthHeightFirst,
-            screenHeightPx = bounds.widthHeightSecond,
-            topInsetPx = bounds.topInset,
-            bottomInsetPx = bounds.bottomInset,
-            windowWidthPx = fullW,
-        )
-        capsuleDockEdge.value = OverlayDockEdge.NONE
-        collapsedAnchorPos = def
-        lp.width = fullW
-        lp.height = collapsedH
-        capsuleView?.let { view -> runCatching { wm.updateViewLayout(view, lp) } }
-        animateCapsuleWindow(def.xPx, def.yPx, durationMs = 240L)
-    }
-
-    private fun animateCapsuleWindow(
-        targetX: Int,
-        targetY: Int,
-        durationMs: Long,
-        onFinished: () -> Unit = {},
-    ) {
-        val wm = windowManager ?: return
-        val capsule = capsuleView ?: return
-        val lp = capsuleParams ?: return
-        val startX = lp.x
-        val startY = lp.y
-        if (startX == targetX && startY == targetY) {
-            onFinished()
-            return
-        }
-        settleAnimator?.cancel()
-        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = durationMs
-            interpolator = OvershootInterpolator(0.5f)
-            addUpdateListener { anim ->
-                val f = anim.animatedValue as Float
-                lp.x = (startX + (targetX - startX) * f).roundToInt()
-                lp.y = (startY + (targetY - startY) * f).roundToInt()
-                runCatching { wm.updateViewLayout(capsule, lp) }
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                private var cancelled = false
-                override fun onAnimationCancel(animation: Animator) {
-                    cancelled = true
+                val nextVp = buildViewportFromWindowInsets(windowInsets)
+                if (nextVp != spatialState.viewport) {
+                    refreshViewportAndRelayout(animateShift = false)
                 }
-                override fun onAnimationEnd(animation: Animator) {
-                    if (settleAnimator === animation) settleAnimator = null
-                    if (!cancelled) onFinished()
-                }
-            })
+            }
+            windowInsets
         }
-        settleAnimator = animator
-        animator.start()
     }
 
-    private data class ScreenBoundsInfo(
-        val widthHeightFirst: Int,
-        val widthHeightSecond: Int,
-        val topInset: Int,
-        val bottomInset: Int,
-    )
-
-    private fun screenBoundsAndInsets(wm: WindowManager): ScreenBoundsInfo {
-        val metrics = wm.currentWindowMetrics
-        val bounds = metrics.bounds
-        val width = bounds.width().takeIf { it > 0 } ?: serviceContext.resources.displayMetrics.widthPixels
-        val height = bounds.height().takeIf { it > 0 } ?: serviceContext.resources.displayMetrics.heightPixels
-        val top = metrics.windowInsets
-            .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout())
-            .top
-            .takeIf { it > 0 } ?: dpToPx(28)
-        val bottom = metrics.windowInsets
-            .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout())
-            .bottom
-            .takeIf { it > 0 } ?: dpToPx(20)
-        return ScreenBoundsInfo(width, height, top, bottom)
-    }
-
-    private fun targetFullWidthDp(): Int =
-        if (virtualDisplayState.value.active) CAPSULE_STAGE_WINDOW_WIDTH_DP else CAPSULE_WINDOW_WIDTH_DP
-
-    private fun targetExpandedHeightDp(): Int = when {
-        capsuleSupplementFocusable.value -> CAPSULE_SUPPLEMENT_HEIGHT_DP
-        virtualDisplayState.value.active -> CAPSULE_STAGE_HEIGHT_DP
-        else -> CAPSULE_CONTROLS_HEIGHT_DP
-    }
-
-    private fun capsulePositionPrefs() =
-        serviceContext.getSharedPreferences(CAPSULE_PREFS_NAME, Context.MODE_PRIVATE)
-
-    private fun orientationPrefKey(): String =
-        if (serviceContext.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            "pos_landscape"
+    private fun refreshViewportAndRelayout(animateShift: Boolean) {
+        val nextVp = queryOverlayViewport()
+        val prevVp = spatialState.viewport
+        if (nextVp == prevVp) return
+        spatialState.viewport = nextVp
+        spatialState.metrics = OverlayCardMetrics.fromDensity(nextVp.density)
+        if (gestureEngine.isDragging) return
+        if (capsuleExpanded.value || isCollapsingStage) {
+            val updatedCollapsed = AgentOverlayDockGeometry.resolveAnchorRect(
+                anchor = spatialState.anchor,
+                viewport = nextVp,
+                metrics = spatialState.metrics,
+                virtualDisplayActive = virtualDisplayState.value.active,
+            )
+            spatialState.collapsedRect = updatedCollapsed
+            spatialState.compactBounds = AgentOverlayDockGeometry.resolveCompactWindowBounds(
+                cardRect = updatedCollapsed,
+                anchor = spatialState.anchor,
+                viewport = nextVp,
+                metrics = spatialState.metrics,
+            )
+            syncOverlayWindowFlagsAndProxy()
+            return
+        }
+        val targetRect = AgentOverlayDockGeometry.resolveAnchorRect(
+            anchor = spatialState.anchor,
+            viewport = nextVp,
+            metrics = spatialState.metrics,
+            virtualDisplayActive = virtualDisplayState.value.active,
+        )
+        if (animateShift && capsuleView != null &&
+            hypot(targetRect.left - spatialState.collapsedRect.left, targetRect.top - spatialState.collapsedRect.top) > 2f
+        ) {
+            gestureEngine.animateFlightToAnchor(
+                targetAnchor = spatialState.anchor,
+                isWindowAttached = true,
+            )
         } else {
-            "pos_portrait"
+            gestureEngine.cancelActiveMotion()
+            spatialState.snapToAnchor(spatialState.anchor, virtualDisplayState.value.active)
+            syncOverlayWindowFlagsAndProxy()
+        }
+    }
+
+    /**
+     * 同步常驻全屏舞台的触摸标志位与隐形触控代理的位置：
+     * - `capsuleView` 的 `(x, y, width, height)` 永远不动，仅在展开/收起时翻转 `FLAG_NOT_TOUCHABLE` 位；
+     * - 手指拖拽期间不触碰任何窗口布局（零 IPC）；稳态落定后仅移动零绘制隐形 `touchProxyView`。
+     */
+    private fun syncOverlayWindowFlagsAndProxy() {
+        val wm = windowManager ?: return
+
+        // 1. 仅翻转全屏舞台的触摸/焦点标志位，绝不修改宽高或坐标，避免触发任何 Surface 重建。
+        val stage = capsuleView
+        val stageLp = stageParams
+        if (stage != null && stageLp != null) {
+            val stageTouchable = capsuleExpanded.value && !capsuleYielded.value
+            val stageFocusable = stageTouchable && capsuleSupplementFocusable.value
+            var nextStageFlags = BASE_FULLSCREEN_STAGE_FLAGS
+            if (!stageFocusable) {
+                nextStageFlags = nextStageFlags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            }
+            if (!stageTouchable) {
+                nextStageFlags = nextStageFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            }
+            if (stageLp.flags != nextStageFlags) {
+                stageLp.flags = nextStageFlags
+                updateViewLayoutSafely(wm, stage, stageLp, "runtime_stage_flags_update_failed")
+            }
         }
 
-    private fun loadOrDefaultCapsulePosition(
+        // 2. 手指正在拖动隐形代理时不更新其窗口框，保持手势输入通道连续无抖动。
+        if (gestureEngine.isDragging) return
+
+        val proxy = touchProxyView
+        val proxyLp = touchProxyParams
+        if (proxy != null && proxyLp != null) {
+            val compact = AgentOverlayDockGeometry.resolveCompactWindowBounds(
+                cardRect = spatialState.collapsedRect,
+                anchor = spatialState.anchor,
+                viewport = spatialState.viewport,
+                metrics = spatialState.metrics,
+            )
+            spatialState.compactBounds = compact
+            val proxyTouchable = !capsuleExpanded.value &&
+                !isCollapsingStage &&
+                !gestureEngine.isAnimatingFlight &&
+                !capsuleYielded.value
+            var nextProxyFlags = BASE_TOUCH_PROXY_FLAGS
+            if (!proxyTouchable) {
+                nextProxyFlags = nextProxyFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            }
+            if (proxyLp.x != compact.x || proxyLp.y != compact.y ||
+                proxyLp.width != compact.width || proxyLp.height != compact.height ||
+                proxyLp.flags != nextProxyFlags
+            ) {
+                proxyLp.x = compact.x
+                proxyLp.y = compact.y
+                proxyLp.width = compact.width
+                proxyLp.height = compact.height
+                proxyLp.flags = nextProxyFlags
+                updateViewLayoutSafely(wm, proxy, proxyLp, "runtime_touch_proxy_update_failed")
+                updateTouchProxyGestureExclusion(proxy)
+            }
+        }
+    }
+
+    private fun createInvisibleTouchProxyView(): View =
+        object : View(overlayContext()) {
+            init {
+                setWillNotDraw(true)
+            }
+
+            override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+                super.onLayout(changed, left, top, right, bottom)
+                updateTouchProxyGestureExclusion(this)
+            }
+        }
+
+    /** 贴边态下为紧凑小热区排除系统边缘返回手势，确保向内拉出和轻点不被全面屏返回吞掉。 */
+    private fun updateTouchProxyGestureExclusion(proxy: View) {
+        if (!proxy.isAttachedToWindow) return
+        val w = proxy.width
+        val h = proxy.height
+        if (w > 0 && h > 0 && spatialState.anchor is OverlayAnchor.EdgePeek) {
+            proxy.systemGestureExclusionRects = listOf(Rect(0, 0, w, h))
+        } else if (proxy.systemGestureExclusionRects.isNotEmpty()) {
+            proxy.systemGestureExclusionRects = emptyList()
+        }
+    }
+
+    private fun updateViewLayoutSafely(
         wm: WindowManager,
-        windowWidthPx: Int,
-    ): OverlayCapsulePosition {
-        val bounds = screenBoundsAndInsets(wm)
-        val collapsedH = dpToPx(CAPSULE_COLLAPSED_HEIGHT_DP)
-        val dockW = dpToPx(CAPSULE_DOCKED_WIDTH_DP)
-        val dockH = dpToPx(CAPSULE_DOCKED_HEIGHT_DP)
-        val raw = capsulePositionPrefs().getString(orientationPrefKey(), null)
-        if (!raw.isNullOrBlank()) {
-            val parts = raw.split('|')
-            if (parts.size == 3) {
-                val xf = parts[0].toFloatOrNull()
-                val yf = parts[1].toFloatOrNull()
-                val edge = runCatching { OverlayDockEdge.valueOf(parts[2]) }.getOrNull()
-                if (xf != null && yf != null && edge != null) {
-                    return OverlayCapsuleLayoutPolicy.fromNormalized(
-                        normalized = OverlayNormalizedPosition(xf, yf, edge),
-                        screenWidthPx = bounds.widthHeightFirst,
-                        screenHeightPx = bounds.widthHeightSecond,
-                        topInsetPx = bounds.topInset,
-                        bottomInsetPx = bounds.bottomInset,
-                        windowWidthPx = windowWidthPx,
-                        collapsedHeightPx = collapsedH,
-                        dockWindowWidthPx = dockW,
-                        dockHeightPx = dockH,
-                    )
-                }
+        view: View,
+        lp: WindowManager.LayoutParams,
+        logKey: String,
+    ) {
+        runCatching { wm.updateViewLayout(view, lp) }.onFailure { throwable ->
+            AndroidAgentLogger.warnThrottled(logKey) {
+                "Agent runtime overlay layout update failed: type=${throwable.safeLogType()}"
             }
         }
-        return OverlayCapsuleLayoutPolicy.defaultPosition(
-            screenWidthPx = bounds.widthHeightFirst,
-            screenHeightPx = bounds.widthHeightSecond,
-            topInsetPx = bounds.topInset,
-            bottomInsetPx = bounds.bottomInset,
-            windowWidthPx = windowWidthPx,
-        )
     }
 
-    private fun persistCapsulePosition(
-        position: OverlayCapsulePosition,
-        bounds: ScreenBoundsInfo,
-    ) {
-        val normalized = OverlayCapsuleLayoutPolicy.toNormalized(
-            position = position,
-            screenWidthPx = bounds.widthHeightFirst,
-            screenHeightPx = bounds.widthHeightSecond,
-            topInsetPx = bounds.topInset,
-            bottomInsetPx = bounds.bottomInset,
-            windowWidthPx = dpToPx(targetFullWidthDp()),
-            collapsedHeightPx = dpToPx(CAPSULE_COLLAPSED_HEIGHT_DP),
-        )
-        capsulePositionPrefs().edit()
-            .putString(orientationPrefKey(), "${normalized.xFraction}|${normalized.yFraction}|${normalized.dockEdge.name}")
-            .apply()
+    private fun removeViewSafely(view: View?) {
+        if (view == null) return
+        val wm = windowManager ?: return
+        try {
+            wm.removeView(view)
+        } catch (failure: RuntimeException) {
+            AndroidAgentLogger.debug { "Agent runtime overlay view already detached: type=${failure.safeLogType()}" }
+        }
     }
 
     private fun requestFullscreenVirtualDisplay() {
+        isCollapsingStage = false
         capsuleExpanded.value = false
+        setCapsuleInputMode(focusable = false)
         VirtualDisplayController.setStageExpanded(false)
         thread(name = "eta-vd-fullscreen-handoff", isDaemon = true) {
             VirtualDisplayController.handoffToMainDisplay(serviceContext)
         }
     }
 
-    /**
-     * 结果卡片是任务结束后的停留界面，系统返回应先关闭它，而不是退回底下的应用。
-     * 窗口需可获焦才能收到返回；卡片外仍是 FLAG_NOT_TOUCH_MODAL，触摸照常穿透到下层。
-     */
+    private fun registerCapsuleBack(view: View) {
+        unregisterCapsuleBack()
+        val dispatcher = view.findOnBackInvokedDispatcher() ?: return
+        val callback = OnBackInvokedCallback { collapseCapsule() }
+        dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
+        capsuleBack = dispatcher to callback
+    }
+
+    private fun unregisterCapsuleBack() {
+        val (dispatcher, callback) = capsuleBack ?: return
+        capsuleBack = null
+        try {
+            dispatcher.unregisterOnBackInvokedCallback(callback)
+        } catch (_: RuntimeException) {
+            // 窗口脱离期间系统可能已先行清理回调。
+        }
+    }
+
     private fun registerResultCardBack(view: View) {
         unregisterResultCardBack()
         val dispatcher = view.findOnBackInvokedDispatcher() ?: run {
@@ -863,7 +764,11 @@ internal class AgentRuntimeOverlayHost(
     private fun unregisterResultCardBack() {
         val (dispatcher, callback) = resultCardBack ?: return
         resultCardBack = null
-        runCatching { dispatcher.unregisterOnBackInvokedCallback(callback) }
+        try {
+            dispatcher.unregisterOnBackInvokedCallback(callback)
+        } catch (_: RuntimeException) {
+            // 窗口脱离期间系统可能已先行清理回调。
+        }
     }
 
     private fun createOverlayComposeView(content: @Composable () -> Unit): ComposeView =
@@ -888,40 +793,93 @@ internal class AgentRuntimeOverlayHost(
             }
         }
 
-    /**
-     * 胶囊窗口使用固定宽度与分档高度，动画只在窗口内进行。
-     * WRAP_CONTENT 会让每一帧的尺寸变化都触发 WindowManager 重新布局整个窗口，这是卡顿的来源；
-     * 但窗口内透明区域同样会吞掉触摸（包括 Agent 自己注入的点击），所以高度只在需要时扩大。
-     */
-    private fun capsuleLayoutParams(initialPos: OverlayCapsulePosition): WindowManager.LayoutParams {
-        val isDocked = initialPos.dockEdge != OverlayDockEdge.NONE
-        val widthDp = if (isDocked) CAPSULE_DOCKED_WIDTH_DP else targetFullWidthDp()
-        val heightDp = if (isDocked) CAPSULE_DOCKED_HEIGHT_DP else CAPSULE_COLLAPSED_HEIGHT_DP
+    private fun buildFullscreenStageLayoutParams(): WindowManager.LayoutParams {
+        val vp = spatialState.viewport
         return WindowManager.LayoutParams(
-            dpToPx(widthDp),
-            dpToPx(heightDp),
+            vp.widthPx,
+            vp.heightPx,
             overlayType(),
-            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+            BASE_FULLSCREEN_STAGE_FLAGS or
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = initialPos.xPx
-            y = initialPos.yPx
+            x = 0
+            y = 0
             windowAnimations = 0
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            setFitInsetsTypes(0)
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
     }
 
-    private fun statusBarHeightPx(): Int {
-        val metrics = (overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
-            ?.currentWindowMetrics ?: return dpToPx(28)
-        return metrics.windowInsets
-            .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout())
-            .top
-            .takeIf { it > 0 } ?: dpToPx(28)
+    private fun buildTouchProxyLayoutParams(): WindowManager.LayoutParams {
+        val compact = spatialState.compactBounds
+        return WindowManager.LayoutParams(
+            compact.width,
+            compact.height,
+            overlayType(),
+            BASE_TOUCH_PROXY_FLAGS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = compact.x
+            y = compact.y
+            windowAnimations = 0
+            setFitInsetsTypes(0)
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+    }
+
+    private fun queryOverlayViewport(): OverlayViewport {
+        val density = serviceContext.resources.displayMetrics.density.coerceAtLeast(1f)
+        val wm = (overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+            ?: windowManager
+        val metrics = wm?.currentWindowMetrics
+        if (metrics == null) {
+            val dm = serviceContext.resources.displayMetrics
+            return OverlayViewport(
+                widthPx = dm.widthPixels.coerceAtLeast(1),
+                heightPx = dm.heightPixels.coerceAtLeast(1),
+                safeTopPx = dpToPx(28),
+                safeBottomPx = dpToPx(24),
+                imeBottomPx = latestImeBottomPx,
+                density = density,
+            )
+        }
+        return buildViewportFromWindowInsets(
+            windowInsets = metrics.windowInsets,
+            bounds = metrics.bounds,
+            density = density,
+        )
+    }
+
+    private fun buildViewportFromWindowInsets(
+        windowInsets: WindowInsets,
+        bounds: Rect? = (overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+            ?.currentWindowMetrics?.bounds,
+        density: Float = serviceContext.resources.displayMetrics.density.coerceAtLeast(1f),
+    ): OverlayViewport {
+        val dm = serviceContext.resources.displayMetrics
+        val width = bounds?.width()?.takeIf { it > 0 } ?: dm.widthPixels.coerceAtLeast(1)
+        val height = bounds?.height()?.takeIf { it > 0 } ?: dm.heightPixels.coerceAtLeast(1)
+        val sysBars = windowInsets.getInsetsIgnoringVisibility(
+            WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout(),
+        )
+        val navBars = windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
+        val ime = windowInsets.getInsets(WindowInsets.Type.ime()).bottom
+        val effectiveIme = max(latestImeBottomPx, ime).coerceAtLeast(0)
+        return OverlayViewport(
+            widthPx = width,
+            heightPx = height,
+            safeTopPx = sysBars.top.takeIf { it > 0 } ?: dpToPx(28),
+            safeBottomPx = max(navBars.bottom, sysBars.bottom).coerceAtLeast(dpToPx(16)),
+            safeLeftPx = max(navBars.left, sysBars.left).coerceAtLeast(0),
+            safeRightPx = max(navBars.right, sysBars.right).coerceAtLeast(0),
+            imeBottomPx = effectiveIme,
+            density = density,
+        )
     }
 
     private fun resultCardLayoutParams(): WindowManager.LayoutParams =
@@ -934,7 +892,6 @@ internal class AgentRuntimeOverlayHost(
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            // 半屏底部居中，窗口外触摸穿透
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             x = 0
             y = 0
@@ -942,8 +899,6 @@ internal class AgentRuntimeOverlayHost(
         }
 
     private fun overlayType(): Int =
-        // 无障碍服务可用时用 TYPE_ACCESSIBILITY_OVERLAY（免 SYSTEM_ALERT_WINDOW 权限，且截图
-        // filterValidWindows 可过滤）；需用无障碍服务 context 创建，否则 BadTokenException
         if (AgentAccessibilityService.current() != null) {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
         } else {
@@ -953,42 +908,6 @@ internal class AgentRuntimeOverlayHost(
     private fun overlayContext(): Context =
         AgentAccessibilityService.current() ?: serviceContext
 
-    @Suppress("DEPRECATION")
-    private fun glowLayoutParams(): WindowManager.LayoutParams {
-        // 真实屏幕高度（含状态栏 + 导航栏），MATCH_PARENT 在部分设备不含系统栏
-        val realHeight = runCatching {
-            val point = Point()
-            @Suppress("DEPRECATION")
-            windowManager?.defaultDisplay?.getRealSize(point)
-            point.y
-        }.getOrDefault(WindowManager.LayoutParams.MATCH_PARENT)
-        return WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            realHeight,
-            overlayType(),
-            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            // 全屏覆盖（含状态栏/导航栏），触摸穿透不拦截页面操作；
-            // TYPE_ACCESSIBILITY_OVERLAY 让 takeScreenshotOfWindow 过滤掉，对 Agent 透明
-            gravity = Gravity.TOP or Gravity.START
-            x = 0
-            y = 0
-            // 非应用窗口默认按系统栏与挖孔收缩窗口框，光带画出的圆角就会整体下移，和物理屏幕角错位。
-            // 显式不避让任何 inset，窗口原点才与屏幕原点重合，Display 上报的圆角半径才对得上。
-            setFitInsetsTypes(0)
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        }
-    }
-
-    /**
-     * 屏幕四角的物理圆角半径。光效窗口覆盖整屏，直接取 Display 上报的值；
-     * 部分 ROM 不上报时用 0，兜底按常见大圆角机型估一个保守值，宁可略小也不让光带越出屏幕。
-     */
     private fun screenCornerRadii(): ScreenCornerRadii {
         val display = (overlayContext().getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
             ?.getDisplay(Display.DEFAULT_DISPLAY)
@@ -1004,24 +923,27 @@ internal class AgentRuntimeOverlayHost(
     }
 
     private fun resultCardWindowHeightPx(): Int =
-        (serviceContext.resources.displayMetrics.heightPixels * RESULT_CARD_HEIGHT_RATIO).toInt()
+        (queryOverlayViewport().heightPx * RESULT_CARD_HEIGHT_RATIO).toInt()
 
     private fun dpToPx(dp: Int): Int =
         (dp * serviceContext.resources.displayMetrics.density).toInt()
 
     private companion object {
+        const val BASE_FULLSCREEN_STAGE_FLAGS =
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+
+        const val BASE_TOUCH_PROXY_FLAGS =
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+
         const val RESULT_CARD_HEIGHT_RATIO = 0.5f
-        const val CAPSULE_WINDOW_WIDTH_DP = 272
-        const val CAPSULE_STAGE_WINDOW_WIDTH_DP = 324
-        const val CAPSULE_COLLAPSED_HEIGHT_DP = 68
-        const val CAPSULE_CONTROLS_HEIGHT_DP = 124
-        const val CAPSULE_STAGE_HEIGHT_DP = 524
-        const val CAPSULE_SUPPLEMENT_HEIGHT_DP = 260
-        const val CAPSULE_DOCKED_WIDTH_DP = 36
-        const val CAPSULE_DOCKED_HEIGHT_DP = 76
-        const val CAPSULE_DOCK_TRIGGER_DP = 48
-        const val CAPSULE_PREFS_NAME = "eta_overlay_capsule_pos"
-        /** 注入点击只是一个点，目标控件常贴着胶囊边缘，判定范围向外多留一点。 */
+        const val AUTO_SIDE_PARK_DELAY_MS = 1_600L
+        /** 注入点击只是一个点，目标控件常贴着浮窗边缘，判定范围向外多留一点。 */
         const val CAPSULE_CLEARANCE_SLOP_DP = 8
         const val FALLBACK_SCREEN_CORNER_DP = 28
     }

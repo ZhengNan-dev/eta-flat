@@ -2,6 +2,8 @@ package io.github.mangi.eta.ui.state
 
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
+import io.github.mangi.eta.agent.widget.WidgetActivityPayload
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.CompactionOutcome
@@ -102,6 +104,77 @@ class AgentRunMessageProjectorTest {
         assertFalse(resumed.filterIsInstance<AgentMessageUi>().first().isStreaming)
         assertEquals(SystemNoticeCode.ModelRetry, resumed.filterIsInstance<SystemNoticeMessageUi>().single().code)
         assertTrue(projector.resetForReplay("retry-run", resumed).isEmpty())
+    }
+
+    @Test
+    fun consecutiveRetriesMergeIntoSingleNodeAndRecoverOnResponse() {
+        var clock = 10_000L
+        val projector = AgentRunMessageProjector(nowElapsedRealtime = { 1_000L }, nowEpochMs = { clock })
+        val runId = "merge-run"
+        var messages: List<AgentChatMessageUi> = listOf(UserMessageUi("u1", "开始"))
+
+        messages = projector.applyEvent(
+            runId,
+            AgentEvent.ModelRetryScheduled(2, 1, 8, 2_000, "MODEL_TIMEOUT"),
+            messages,
+        )
+        val first = messages.filterIsInstance<SystemNoticeMessageUi>().single()
+        assertTrue(first.running)
+        assertEquals(1, first.retryInfo?.attempt)
+        assertEquals(8, first.retryInfo?.maxAttempts)
+        assertEquals(10_000L, first.retryInfo?.scheduledAtEpochMs)
+        assertFalse(first.retryInfo?.recovered ?: true)
+
+        // 中途收到响应头但流再次断开，attempt 递增时仍合并为同一条节点。
+        clock = 12_000L
+        messages = projector.applyEvent(runId, AgentEvent.ProviderResponseStarted(3, 200), messages)
+        assertTrue(messages.filterIsInstance<SystemNoticeMessageUi>().single().retryInfo?.recovered == true)
+
+        clock = 15_000L
+        messages = projector.applyEvent(
+            runId,
+            AgentEvent.ModelRetryScheduled(3, 2, 8, 4_000, "STREAM_INCOMPLETE"),
+            messages,
+        )
+        val merged = messages.filterIsInstance<SystemNoticeMessageUi>()
+        assertEquals(1, merged.size)
+        assertEquals("assistant-$runId-retry-3", merged.single().id)
+        assertTrue(merged.single().running)
+        assertEquals(2, merged.single().retryInfo?.attempt)
+        assertEquals("STREAM_INCOMPLETE", merged.single().retryInfo?.reasonCode)
+        assertEquals(15_000L, merged.single().retryInfo?.scheduledAtEpochMs)
+
+        // 成功收到响应后转为静默已恢复态。
+        messages = projector.applyEvent(runId, AgentEvent.ProviderResponseStarted(4, 200), messages)
+        val recovered = messages.filterIsInstance<SystemNoticeMessageUi>().single()
+        assertFalse(recovered.running)
+        assertTrue(recovered.retryInfo?.recovered == true)
+        assertEquals(2, recovered.retryInfo?.attempt)
+
+        // 工具调用之后的新一轮重试独立记录，不吞掉之前已恢复的节点。
+        messages = messages + ToolActivityMessageUi(
+            id = "$runId-tool-4-call-1",
+            toolName = "read_file",
+            status = ToolActivityStatusUi.Success,
+            argumentsSummary = "a.kt",
+        )
+        messages = projector.applyEvent(
+            runId,
+            AgentEvent.ModelRetryScheduled(5, 1, 8, 2_000, "HTTP_429"),
+            messages,
+        )
+        val notices = messages.filterIsInstance<SystemNoticeMessageUi>()
+        assertEquals(2, notices.size)
+        assertTrue(notices[0].retryInfo?.recovered == true)
+        assertEquals(2, notices[0].retryInfo?.attempt)
+        assertTrue(notices[1].running)
+        assertEquals(1, notices[1].retryInfo?.attempt)
+
+        // 运行失败只停止 pulsing，不误标为“已恢复”。
+        messages = projector.applyEvent(runId, AgentEvent.RunFailed("boom"), messages)
+        val afterFail = messages.filterIsInstance<SystemNoticeMessageUi>()
+        assertFalse(afterFail[1].running)
+        assertFalse(afterFail[1].retryInfo?.recovered ?: true)
     }
 
     @Test
@@ -894,6 +967,78 @@ class AgentRunMessageProjectorTest {
     }
 
     @Test
+    fun widgetToolFinishValidatesPayloadAndSuppressedEmptyResultKeepsShortAssistant() {
+        val projector = AgentRunMessageProjector { 1_000L }
+        val runId = "run-widget"
+        val initial = WidgetActivityPayload(title = "卡片", brief = "需求").encode()
+        val valid = WidgetActivityPayload(
+            title = "卡片",
+            brief = "需求",
+            html = "<div>ok</div>",
+            model = "m",
+        ).encode()
+        var messages: List<AgentChatMessageUi> = listOf(UserMessageUi("user-$runId", "画卡片"))
+        messages = projector.applyEvent(
+            runId,
+            AgentEvent.ToolStarted(
+                round = 1,
+                toolCallId = "call-w",
+                name = AgentWidgetToolCatalog.TOOL_NAME,
+                argsPreview = "生成交互卡片",
+                command = initial,
+            ),
+            messages,
+        )
+        messages = projector.finishTool(
+            runId,
+            AgentEvent.ToolFinished(
+                round = 1,
+                toolCallId = "call-w",
+                name = AgentWidgetToolCatalog.TOOL_NAME,
+                resultSummary = "交互卡片生成完成",
+                imageCount = 0,
+                imageBytes = 0,
+                success = true,
+                command = "{\"version\":1",
+            ),
+            messages,
+        )
+        val corrupt = messages.last() as ToolActivityMessageUi
+        assertEquals(initial, corrupt.command)
+        assertEquals(ToolActivityStatusUi.Success, corrupt.status)
+
+        messages = projector.finishTool(
+            runId,
+            AgentEvent.ToolFinished(
+                round = 1,
+                toolCallId = "call-w",
+                name = AgentWidgetToolCatalog.TOOL_NAME,
+                resultSummary = "交互卡片生成完成",
+                imageCount = 0,
+                imageBytes = 0,
+                success = true,
+                command = valid,
+            ),
+            messages,
+        )
+        assertEquals(valid, (messages.last() as ToolActivityMessageUi).command)
+
+        val withAssistant = messages + AgentMessageUi(
+            id = "assistant-$runId-1-0",
+            content = "完成",
+            isStreaming = true,
+        )
+        val finalized = AgentRunMessageProjector.applyResult(runId, withAssistant, "", null)
+        val assistant = finalized.filterIsInstance<AgentMessageUi>().single()
+        assertEquals("完成", assistant.content)
+        assertFalse(assistant.isStreaming)
+
+        val suppressed = AgentRunMessageProjector.applyResult(runId, messages, "", null)
+        assertEquals(messages.size, suppressed.size)
+        assertTrue(suppressed.none { it is SystemNoticeMessageUi })
+    }
+
+    @Test
     fun projectEventTracksLiveUsageAcrossToolStepsAndClearsStaleBubbleUsage() {
         val projector = AgentRunMessageProjector { 1_000L }
         val runId = "run-live"
@@ -1019,5 +1164,58 @@ class AgentRunMessageProjectorTest {
         )
         assertEquals(22_000, continuousNext.liveTurnUsage?.usage?.inputTokens)
         assertEquals(4, continuousNext.liveTurnUsage?.usage?.stepCount)
+    }
+
+    @Test
+    fun skipsBlankThinkingCreationAndDropsBlankFinalizedThinkingWhilePreservingInternalWhitespace() {
+        val projector = AgentRunMessageProjector { 1_000L }
+        val streamingAnswer = projector.appendTextDelta("run", 1, 0, "正在回答", emptyList())
+        val settledAnswer = projector.finalizeTextBlock("run", 1, 0, null, streamingAnswer)
+
+        // 完整的纯空白思考生命周期（Start → Delta(" \n") → End）不创建思考块、不触发列表变更，且正确清理计时状态。
+        var now = 1_000L
+        val timedProjector = AgentRunMessageProjector { now }
+        val started = timedProjector.applyEvent(
+            "run",
+            AgentEvent.AssistantBlockStart(1, AgentEvent.AssistantBlockKind.THINKING, 2, startedAtEpochMs = 1_000L),
+            settledAnswer,
+        )
+        assertSame(settledAnswer, started)
+        val blankDelta = timedProjector.applyEvent(
+            "run",
+            AgentEvent.AssistantBlockDelta(1, AgentEvent.AssistantBlockKind.THINKING, 2, deltaChars = 2, delta = " \n"),
+            started,
+        )
+        assertSame(settledAnswer, blankDelta)
+        val endedBlank = timedProjector.applyEvent(
+            "run",
+            AgentEvent.AssistantBlockEnd(1, AgentEvent.AssistantBlockKind.THINKING, 2, contentChars = 2),
+            blankDelta,
+        )
+        assertSame(settledAnswer, endedBlank)
+        now = 9_000L
+        // 若后续同索引新建块，起始时间已清理，不会沿用早先空白块的旧时间戳。
+        val fresh = timedProjector.appendReasoningDelta("run", 1, 2, "真实思考", settledAnswer)
+        assertEquals(0, fresh.filterIsInstance<ThinkingMessageUi>().single().elapsedSeconds)
+
+        val afterLeadingBlank = projector.appendReasoningDelta("run", 1, 1, " \n", streamingAnswer)
+        assertSame(streamingAnswer, afterLeadingBlank)
+        assertTrue((afterLeadingBlank.single() as AgentMessageUi).isStreaming)
+
+        // 兜底补录纯空白思考时不生成空壳思考块。
+        val afterBlankFallback = projector.ensureCompletedThinking("run", 1, "   ", streamingAnswer)
+        assertSame(streamingAnswer, afterBlankFallback)
+
+        // 一旦建块，内部空格与换行原样保留。
+        var messages = projector.appendReasoningDelta("run", 1, 1, "第一行", streamingAnswer)
+        messages = projector.appendReasoningDelta("run", 1, 1, " ", messages)
+        messages = projector.appendReasoningDelta("run", 1, 1, "\n", messages)
+        messages = projector.appendReasoningDelta("run", 1, 1, "第二行", messages)
+        val thinking = messages.filterIsInstance<ThinkingMessageUi>().single()
+        assertEquals("第一行 \n第二行", thinking.content)
+
+        // 若终态权威内容被替换为空白，则移除该思考块而非保留空壳。
+        val cleared = projector.finalizeThinkingBlock("run", 1, 1, "   ", messages)
+        assertTrue(cleared.filterIsInstance<ThinkingMessageUi>().isEmpty())
     }
 }

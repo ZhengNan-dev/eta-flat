@@ -149,7 +149,7 @@ internal fun FlatSettingsGroupCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = rememberFlatChatPalette()
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()

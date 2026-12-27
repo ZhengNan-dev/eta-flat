@@ -1,6 +1,11 @@
 package io.github.mangi.eta.ui.components.chat
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
@@ -49,10 +54,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,13 +84,13 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -93,10 +103,16 @@ import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
 import io.github.mangi.eta.agent.question.FormattedUserQuestionReply
 import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
+import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
+import io.github.mangi.eta.agent.goal.GoalSnapshot
+import io.github.mangi.eta.agent.goal.GoalStatus
+import io.github.mangi.eta.agent.goal.GoalStore
 import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
 import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
+import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.CrashReportStore
 import io.github.mangi.eta.data.model.ChatBackgroundType
 import io.github.mangi.eta.data.model.ChatChromeStyle
@@ -104,9 +120,10 @@ import io.github.mangi.eta.data.model.EmptyStateSuggestionMode
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.ConversationBranchBoundary
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.app.LocalChatContentBackdrop
 import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
 import io.github.mangi.eta.ui.components.plugin.PluginInstallConfirmCard
-import io.github.mangi.eta.ui.components.rememberCompositeGlassBackdrop
+import io.github.mangi.eta.ui.components.runtimeShaderSupported
 import io.github.mangi.eta.ui.state.AgentConversationRevisionReducer
 import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.FlatScrollToBottomButton
@@ -129,8 +146,16 @@ import io.github.mangi.eta.ui.model.LiveTurnUsageUi
 import io.github.mangi.eta.ui.model.MessageEditUiState
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
+import io.github.mangi.eta.ui.model.ProactiveConversationLeadUi
+import io.github.mangi.eta.ui.model.ProactiveDispatchUi
+import io.github.mangi.eta.ui.model.ProactiveHomeCallbacks
 import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.model.QuotedMessageUi
+import io.github.mangi.eta.ui.components.chat.composer.ComposerOverflowDockLayout
+import io.github.mangi.eta.ui.components.chat.composer.ComposerPopupOverlay
+import io.github.mangi.eta.ui.model.ComposerCallbacks
+import io.github.mangi.eta.ui.model.ComposerUiState
+import io.github.mangi.eta.ui.model.QuietDeskFocusOverviewUi
 import io.github.mangi.eta.ui.model.SessionStatsPrefixState
 import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
@@ -147,7 +172,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShadows
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -169,9 +193,13 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import kotlin.math.exp
 import kotlin.math.min
 import io.github.mangi.eta.ui.components.CharacterAvatar
+import io.github.mangi.eta.ui.components.EtaMascotLogo
+import java.util.Calendar
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
+import io.github.mangi.eta.ui.components.rememberCompositeBackdrop
+import io.github.mangi.eta.ui.components.chatBubbleGlass
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import androidx.compose.runtime.getValue
@@ -204,8 +232,8 @@ internal fun AgentChatBody(
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
-    orchestratorEnabled: Boolean = false,
-    onOrchestratorEnabledChange: (Boolean) -> Unit = {},
+    ultraEnabled: Boolean = false,
+    onUltraChange: (Boolean) -> Unit = {},
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -215,6 +243,9 @@ internal fun AgentChatBody(
     onSteerQueuedMessage: (String) -> Unit = {},
     onRecallQueuedMessage: (String, String) -> Unit = { _, _ -> },
     onRemoveQueuedMessage: (String) -> Unit = {},
+    onGoalPause: () -> Unit = {},
+    onGoalResume: () -> Unit = {},
+    onGoalClear: () -> Unit = {},
     onStop: () -> Unit,
     onAttachImage: (String) -> Unit,
     onRemoveImage: (String) -> Unit,
@@ -235,6 +266,7 @@ internal fun AgentChatBody(
     onOpenSuggestionSettings: () -> Unit = {},
     onRunTraceClick: () -> Unit,
     onOpenBrowser: () -> Unit,
+    conversationKey: String? = null,
     hasEarlierMessages: Boolean = false,
     messageStartIndex: Int = 0,
     earlierStatsPrefix: SessionStatsPrefixState = SessionStatsPrefixState.Empty,
@@ -242,6 +274,10 @@ internal fun AgentChatBody(
     historyLoadState: ConversationHistoryLoadState = ConversationHistoryLoadState.Idle,
     onLoadEarlierMessages: () -> Unit = {},
     onHistoryViewportChanged: (Boolean) -> Unit = {},
+    proactiveLead: ProactiveConversationLeadUi? = null,
+    quietDeskDispatches: List<ProactiveDispatchUi> = emptyList(),
+    focusOverview: QuietDeskFocusOverviewUi = QuietDeskFocusOverviewUi(),
+    proactiveCallbacks: ProactiveHomeCallbacks = ProactiveHomeCallbacks.Empty,
     isDrawerOpen: Boolean = false,
     topInset: Dp = 0.dp,
     pendingPluginInstall: PendingPluginInstall? = null,
@@ -252,6 +288,8 @@ internal fun AgentChatBody(
     onRunPluginMessageAction: (PluginMessageActionEntry, String, String, String) -> Unit = { _, _, _, _ -> },
     emptyContent: (@Composable (Modifier) -> Unit)? = null,
     inputPlaceholderOverride: String? = null,
+    composerState: ComposerUiState = ComposerUiState(),
+    composerCallbacks: ComposerCallbacks = ComposerCallbacks.Empty,
     modifier: Modifier = Modifier,
 ) {
     val visibleMessages = remember(messages, messageEdit?.targetMessageId, messageEdit?.preserveFollowingMessages) {
@@ -262,17 +300,25 @@ internal fun AgentChatBody(
             message is AgentMessageUi && message.content.isBlank()
         }
     }
-    val initialScrollIndex = remember {
-        visibleMessages.toTimelineEntries().size + if (hasEarlierMessages) 1 else 0
+    // 流式 delta 只改正文内容时结构签名不变，下面依赖结构（id/类型/工具名/
+    // 流式标记）的全表投影可直接复用，不必每 delta 重扫整份消息列表。
+    val messageStructureKey = remember(visibleMessages) {
+        visibleMessages.messageStructureKey()
     }
-    val scrollState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
+    val conversationCompositionKey = chatConversationCompositionKey(conversationKey)
+    val startsAtTopForProactive = proactiveLead != null &&
+        !isStreaming &&
+        !hasEarlierMessages &&
+        visibleMessages.none { it is UserMessageUi }
     val keyboard = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
     val imeBottomPx = WindowInsets.ime.getBottom(density)
     val isKeyboardVisible = imeBottomPx > 0
     val browserSnapshot = LocalAgentBrowserSession.current?.snapshots?.collectAsStateWithLifecycle()?.value
         ?: BrowserSessionSnapshot()
-    val contextUsage = remember(messages, earlierStatsPrefix, liveTurnUsage, modelPickerState.selectedModel) {
+    // 流式 delta 只改正文时统计签名不变，避免每帧对全表重跑统计折叠与子代理命令解析。
+    val sessionStatsKey = remember(messages) { messages.sessionStatsKey() }
+    val contextUsage = remember(sessionStatsKey, earlierStatsPrefix, liveTurnUsage, modelPickerState.selectedModel) {
         latestContextUsage(
             messages = messages,
             selectedModel = modelPickerState.selectedModel,
@@ -281,7 +327,7 @@ internal fun AgentChatBody(
         )
     }
     val currentBrowserMessageId = remember(
-        visibleMessages,
+        messageStructureKey,
         browserSnapshot.available,
         browserSnapshot.lastAgentRunId,
         browserSnapshot.lastAgentToolCallId,
@@ -300,7 +346,9 @@ internal fun AgentChatBody(
         }
     }
     var sentFromKeyboard by remember { mutableStateOf(false) }
-    var keepBottomAnchored by rememberSaveable { mutableStateOf(true) }
+    var keepBottomAnchored by rememberSaveable(conversationCompositionKey) {
+        mutableStateOf(!startsAtTopForProactive)
+    }
     var localDraftText by remember { mutableStateOf<String?>(null) }
     var localDraftVersion by remember { mutableIntStateOf(0) }
     LaunchedEffect(inputSyncVersion) {
@@ -338,10 +386,10 @@ internal fun AgentChatBody(
         }
     }
 
-    val lastUserMessageIndex = remember(visibleMessages) {
+    val lastUserMessageIndex = remember(messageStructureKey) {
         visibleMessages.indexOfLast { it is UserMessageUi }
     }
-    val answeredQuestionMessageIds = remember(visibleMessages, lastUserMessageIndex) {
+    val answeredQuestionMessageIds = remember(messageStructureKey, lastUserMessageIndex) {
         if (lastUserMessageIndex <= 0) {
             emptySet()
         } else {
@@ -359,9 +407,11 @@ internal fun AgentChatBody(
         var actionSheetTarget by remember { mutableStateOf<MessageActionSheetTarget?>(null) }
         CompositionLocalProvider(LocalRichMarkdownHost provides richMarkdownHost) {
             AgentChatScaffold(
+                conversationKey = conversationKey,
+                conversationCompositionKey = conversationCompositionKey,
+                startsAtTopForProactive = startsAtTopForProactive,
                 visibleMessages = visibleMessages,
                 hasMessages = visibleMessages.isNotEmpty() || hasEarlierMessages,
-                scrollState = scrollState,
                 input = localDraftText ?: input,
                 modelPickerState = modelPickerState,
                 isCompacting = isCompacting,
@@ -401,11 +451,14 @@ internal fun AgentChatBody(
                 },
                 onRecallQueuedMessage = onRecallQueuedMessage,
                 onRemoveQueuedMessage = onRemoveQueuedMessage,
+                onGoalPause = onGoalPause,
+                onGoalResume = onGoalResume,
+                onGoalClear = onGoalClear,
                 onReasoningEffortChange = onReasoningEffortChange,
                 toolProfile = toolProfile,
                 onToolProfileSelected = onToolProfileSelected,
-                orchestratorEnabled = orchestratorEnabled,
-                onOrchestratorEnabledChange = onOrchestratorEnabledChange,
+                ultraEnabled = ultraEnabled,
+                onUltraChange = onUltraChange,
                 onCompactContext = onCompactContext,
                 canCompactContext = canCompactContext,
                 onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
@@ -444,6 +497,10 @@ internal fun AgentChatBody(
                 historyLoadState = historyLoadState,
                 onLoadEarlierMessages = onLoadEarlierMessages,
                 onHistoryViewportChanged = onHistoryViewportChanged,
+                proactiveLead = proactiveLead,
+                quietDeskDispatches = quietDeskDispatches,
+                focusOverview = focusOverview,
+                proactiveCallbacks = proactiveCallbacks,
                 topInset = topInset,
                 pendingPluginInstall = pendingPluginInstall,
                 pendingPluginInstallBusy = pendingPluginInstallBusy,
@@ -451,6 +508,8 @@ internal fun AgentChatBody(
                 onDismissPluginInstall = onDismissPluginInstall,
                 emptyContent = emptyContent,
                 inputPlaceholderOverride = inputPlaceholderOverride,
+                composerState = composerState,
+                composerCallbacks = composerCallbacks,
                 modifier = modifier,
             )
         }
@@ -471,9 +530,11 @@ internal fun AgentChatBody(
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 private fun AgentChatScaffold(
+    conversationKey: String?,
+    conversationCompositionKey: String,
+    startsAtTopForProactive: Boolean,
     visibleMessages: List<AgentChatMessageUi>,
     hasMessages: Boolean,
-    scrollState: LazyListState,
     input: String,
     modelPickerState: AgentModelPickerUiState,
     isCompacting: Boolean,
@@ -498,11 +559,14 @@ private fun AgentChatScaffold(
     onSteerQueuedMessage: (String) -> Unit,
     onRecallQueuedMessage: (String, String) -> Unit,
     onRemoveQueuedMessage: (String) -> Unit,
+    onGoalPause: () -> Unit = {},
+    onGoalResume: () -> Unit = {},
+    onGoalClear: () -> Unit = {},
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
-    orchestratorEnabled: Boolean = false,
-    onOrchestratorEnabledChange: (Boolean) -> Unit = {},
+    ultraEnabled: Boolean = false,
+    onUltraChange: (Boolean) -> Unit = {},
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -536,6 +600,10 @@ private fun AgentChatScaffold(
     historyLoadState: ConversationHistoryLoadState,
     onLoadEarlierMessages: () -> Unit,
     onHistoryViewportChanged: (Boolean) -> Unit,
+    proactiveLead: ProactiveConversationLeadUi?,
+    quietDeskDispatches: List<ProactiveDispatchUi>,
+    focusOverview: QuietDeskFocusOverviewUi,
+    proactiveCallbacks: ProactiveHomeCallbacks,
     topInset: Dp,
     pendingPluginInstall: PendingPluginInstall? = null,
     pendingPluginInstallBusy: Boolean = false,
@@ -545,35 +613,85 @@ private fun AgentChatScaffold(
     onRunPluginMessageAction: (PluginMessageActionEntry, String, String, String) -> Unit = { _, _, _, _ -> },
     emptyContent: (@Composable (Modifier) -> Unit)? = null,
     inputPlaceholderOverride: String? = null,
+    composerState: ComposerUiState = ComposerUiState(),
+    composerCallbacks: ComposerCallbacks = ComposerCallbacks.Empty,
     modifier: Modifier = Modifier,
 ) {
     val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
     val appearance = LocalAppearanceSettings.current
     val useLiquidGlass = flatShell &&
         appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
-        isRuntimeShaderSupported()
+        runtimeShaderSupported
     val wallpaperBackdrop = LocalChatWallpaperBackdrop.current
+    // 消息层只录消息列表本身（单层 capture，内部不再嵌套 capture）；
+    // 输入框/侧栏组合采样壁纸层 + 消息层。miuix 会跳过祖先 capture /
+    // 正在录制的 layer，之前复合录制层里再嵌一层消息 capture，外层
+    // 录到的只有背景、根本没有文字。无自定义背景时以页面底色兜底。
     val liquidFallbackColor = if (appearance.chatBackground.type == ChatBackgroundType.NONE) {
         rememberFlatChatPalette().pageBackground
     } else {
         Color.Transparent
     }
-    val (chatBackdrop, chatCaptureModifier) = when {
-        useLiquidGlass -> rememberCompositeGlassBackdrop(wallpaperBackdrop, liquidFallbackColor)
-        !flatShell -> rememberGlassBackdrop() to Modifier
-        else -> null to Modifier
+    val externalChatBackdrop = LocalChatContentBackdrop.current
+    val ownChatBackdrop = when {
+        useLiquidGlass && externalChatBackdrop == null -> rememberGlassBackdrop(liquidFallbackColor)
+        !flatShell -> rememberGlassBackdrop()
+        else -> null
     }
-    val bodyCaptureModifier = when {
-        useLiquidGlass -> chatCaptureModifier
-        !flatShell -> Modifier.captureGlassBackdrop(chatBackdrop)
-        else -> Modifier
+    val chatBackdrop = externalChatBackdrop ?: ownChatBackdrop
+    val bodyCaptureModifier = if (chatBackdrop != null && (externalChatBackdrop != null || useLiquidGlass || !flatShell)) {
+        Modifier.captureGlassBackdrop(chatBackdrop)
+    } else {
+        Modifier
     }
+    val compositeInputBackdrop: Backdrop? =
+        rememberCompositeBackdrop(wallpaperBackdrop, chatBackdrop)
+    val inputGlassBackdrop: Backdrop? = if (useLiquidGlass) compositeInputBackdrop else chatBackdrop
+    // 补全浮层与底部栏共用同一份 insets，锚点高度由输入栏实测回传（上游 ComposerOverflowDockLayout）。
+    val bottomBarInsets = rememberFloatingBottomBarInsets(
+        baseInsets = WindowInsets.navigationBars,
+        fixedBottomPadding = 10.dp,
+    )
+    var inputBarHeightPx by remember { mutableIntStateOf(0) }
+    val taskListSnapshotCache = remember { TaskListSnapshotDecodeCache() }
     val activeTaskSnapshot = remember(visibleMessages, isStreaming) {
-        if (!isStreaming) null else extractCurrentTurnTaskListSnapshot(visibleMessages)
+        if (!isStreaming) null else extractCurrentTurnTaskListSnapshot(visibleMessages, taskListSnapshotCache)
     }
-
+    // 目标条状态直读 GoalStore（与工具执行/续跑判定同一份）：prefs 监听覆盖暂停/清除/
+    // 工具写入，消息数与流式状态变化时再兜底刷新一遍。complete 的目标不展示。
+    val goalContext = LocalContext.current
+    var goalSnapshot by remember(conversationKey) {
+        mutableStateOf(GoalStore.get(goalContext, conversationKey))
+    }
+    LaunchedEffect(conversationKey, visibleMessages.size, isStreaming) {
+        goalSnapshot = GoalStore.get(goalContext, conversationKey)
+    }
+    DisposableEffect(conversationKey) {
+        val prefs = Prefs.localAgentPreferences()
+        val goalKey = conversationKey?.let { GoalStore.keyFor(it) }
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == goalKey || key == Prefs.Keys.AGENT_GOAL_MODE_ENABLED) {
+                goalSnapshot = GoalStore.get(goalContext, conversationKey)
+            }
+        }
+        prefs?.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs?.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val visibleGoal = goalSnapshot?.takeIf {
+        GoalStore.isEnabled() && it.status != GoalStatus.COMPLETE
+    }
+    val latestTaskSnapshot = remember(visibleMessages) {
+        extractLatestTaskListSnapshot(visibleMessages, taskListSnapshotCache)
+    }
+    ComposerOverflowDockLayout(
+        imeAvoidanceEnabled = !isDrawerOpen,
+        bottomBarInsets = bottomBarInsets,
+        anchorHeightPx = { inputBarHeightPx },
+        topSafeInset = topInset,
+        modifier = modifier,
+        stageContent = {
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(
             left = 0.dp,
@@ -583,13 +701,21 @@ private fun AgentChatScaffold(
         ),
         bottomBar = {
             AgentChatBottomBar(
+                conversationKey = conversationKey,
                 input = input,
                 imeAvoidanceEnabled = !isDrawerOpen,
                 isCompacting = isCompacting,
                 contextUsage = contextUsage,
+                currentProviderId = modelPickerState.selectedModel?.providerId,
                 showContextUsage = hasMessages,
+                hasMessages = hasMessages,
                 isStreaming = isStreaming,
                 activeTaskSnapshot = activeTaskSnapshot,
+                goalSnapshot = visibleGoal,
+                goalTaskSnapshot = latestTaskSnapshot,
+                onGoalPause = onGoalPause,
+                onGoalResume = onGoalResume,
+                onGoalClear = onGoalClear,
                 reasoningEffort = reasoningEffort,
                 availableReasoningEfforts = availableReasoningEfforts,
                 pendingImages = pendingImages,
@@ -599,7 +725,7 @@ private fun AgentChatScaffold(
                 focusInputOnSync = focusInputOnSync,
                 messageEdit = messageEdit,
                 quotedMessage = quotedMessage,
-                glassBackdrop = chatBackdrop,
+                glassBackdrop = inputGlassBackdrop,
                 onSubmit = onSubmit,
                 onInterruptAndSubmit = onInterruptAndSubmit,
                 onSteerQueuedMessage = onSteerQueuedMessage,
@@ -608,8 +734,8 @@ private fun AgentChatScaffold(
                 onReasoningEffortChange = onReasoningEffortChange,
                 toolProfile = toolProfile,
                 onToolProfileSelected = onToolProfileSelected,
-                orchestratorEnabled = orchestratorEnabled,
-                onOrchestratorEnabledChange = onOrchestratorEnabledChange,
+                ultraEnabled = ultraEnabled,
+                onUltraChange = onUltraChange,
                 onCompactContext = onCompactContext,
                 canCompactContext = canCompactContext,
                 onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
@@ -626,17 +752,98 @@ private fun AgentChatScaffold(
                 pendingPluginInstallBusy = pendingPluginInstallBusy,
                 onConfirmPluginInstall = onConfirmPluginInstall,
                 onDismissPluginInstall = onDismissPluginInstall,
+                composerState = composerState,
+                composerCallbacks = composerCallbacks,
+                onInputBarHeightChanged = { inputBarHeightPx = it },
+                bottomBarInsetsOverride = bottomBarInsets,
                 placeholderOverride = inputPlaceholderOverride,
             )
         },
     ) { innerPadding ->
         val bottomPadding = innerPadding.calculateBottomPadding()
+        val density = LocalDensity.current
+        val exitDriftPx = with(density) { 20.dp.roundToPx() }
+        val enterDriftPx = with(density) { 24.dp.roundToPx() }
+        val emptyEnterDriftPx = with(density) { 10.dp.roundToPx() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .then(bodyCaptureModifier),
         ) {
-            if (!hasMessages) {
+            AnimatedContent(
+                targetState = hasMessages,
+                transitionSpec = {
+                    if (targetState) {
+                        // 空态 -> 首条对话：徽标与问候柔和上抬淡出，首条消息自下轻盈上浮承接。
+                        (fadeIn(
+                            animationSpec = tween(
+                                durationMillis = 280,
+                                delayMillis = 60,
+                                easing = EmptyChatContentEnterEasing,
+                            ),
+                        ) + slideInVertically(
+                            animationSpec = tween(
+                                durationMillis = 300,
+                                delayMillis = 60,
+                                easing = EmptyChatContentEnterEasing,
+                            ),
+                            initialOffsetY = { enterDriftPx },
+                        )).togetherWith(
+                            fadeOut(
+                                animationSpec = tween(
+                                    durationMillis = 220,
+                                    easing = FastOutLinearInEasing,
+                                ),
+                            ) + slideOutVertically(
+                                animationSpec = tween(
+                                    durationMillis = 240,
+                                    easing = FastOutLinearInEasing,
+                                ),
+                                targetOffsetY = { -exitDriftPx },
+                            ) + scaleOut(
+                                animationSpec = tween(
+                                    durationMillis = 240,
+                                    easing = FastOutLinearInEasing,
+                                ),
+                                targetScale = 0.94f,
+                            ),
+                        ).using(SizeTransform(clip = false))
+                    } else {
+                        // 对话 -> 空态（新建对话）：消息轻淡退场，静案徽标与问候柔缓浮现。
+                        (fadeIn(
+                            animationSpec = tween(
+                                durationMillis = 260,
+                                delayMillis = 40,
+                                easing = EmptyChatContentEnterEasing,
+                            ),
+                        ) + slideInVertically(
+                            animationSpec = tween(
+                                durationMillis = 280,
+                                delayMillis = 40,
+                                easing = EmptyChatContentEnterEasing,
+                            ),
+                            initialOffsetY = { emptyEnterDriftPx },
+                        ) + scaleIn(
+                            animationSpec = tween(
+                                durationMillis = 280,
+                                delayMillis = 40,
+                                easing = EmptyChatContentEnterEasing,
+                            ),
+                            initialScale = 0.95f,
+                        )).togetherWith(
+                            fadeOut(
+                                animationSpec = tween(
+                                    durationMillis = 160,
+                                    easing = FastOutLinearInEasing,
+                                ),
+                            ),
+                        ).using(SizeTransform(clip = false))
+                    }
+                },
+                label = "empty_to_chat_transition",
+                modifier = Modifier.fillMaxSize(),
+            ) { showingMessages ->
+            if (!showingMessages) {
                 val emptyModifier = Modifier
                     .fillMaxSize()
                     .padding(top = topInset, bottom = bottomPadding)
@@ -648,10 +855,28 @@ private fun AgentChatScaffold(
                         onSuggestionClick = onSuggestionClick,
                         onSuggestionPrefill = onSuggestionPrefill,
                         onOpenSuggestionSettings = onOpenSuggestionSettings,
+                        quietDeskDispatches = quietDeskDispatches,
+                        focusOverview = focusOverview,
+                        proactiveCallbacks = proactiveCallbacks,
                         modifier = emptyModifier,
                     )
                 }
             } else {
+                // 仅对消息流作用域施加会话 key：切换历史会话时重建 LazyListState 与流式
+                // Markdown 缓存；从首页草稿发送首条消息时外层 AnimatedContent 不被销毁。
+                key(conversationCompositionKey) {
+                val initialScrollIndex = remember {
+                    if (startsAtTopForProactive) {
+                        0
+                    } else {
+                        visibleMessages.toTimelineEntries().size +
+                            (if (hasEarlierMessages) 1 else 0) +
+                            (if (proactiveLead != null) 1 else 0)
+                    }
+                }
+                val scrollState = rememberLazyListState(
+                    initialFirstVisibleItemIndex = initialScrollIndex,
+                )
                 AgentConversationMessages(
                     visibleMessages = visibleMessages,
                     scrollState = scrollState,
@@ -681,11 +906,24 @@ private fun AgentChatScaffold(
                     historyLoadState = historyLoadState,
                     onLoadEarlierMessages = onLoadEarlierMessages,
                     onHistoryViewportChanged = onHistoryViewportChanged,
+                    proactiveLead = proactiveLead,
+                    proactiveCallbacks = proactiveCallbacks,
                     modifier = Modifier.fillMaxSize(),
                 )
+                }
+            }
             }
         }
     }
+        },
+        overlayContent = {
+            ComposerPopupOverlay(
+                state = composerState.popup,
+                callbacks = composerCallbacks,
+                backdrop = inputGlassBackdrop,
+            )
+        },
+    )
 }
 
 @Composable
@@ -722,12 +960,17 @@ internal fun AgentConversationMessages(
     historyLoadState: ConversationHistoryLoadState = ConversationHistoryLoadState.Idle,
     onLoadEarlierMessages: () -> Unit = {},
     onHistoryViewportChanged: (Boolean) -> Unit = {},
+    proactiveLead: ProactiveConversationLeadUi? = null,
+    proactiveCallbacks: ProactiveHomeCallbacks = ProactiveHomeCallbacks.Empty,
     modifier: Modifier = Modifier,
 ) {
     // 上一版条目只作复用比对，不参与组合观察。
     val timelineCache = remember { TimelineEntriesCache() }
     val timelineEntries = remember(visibleMessages) {
         visibleMessages.toTimelineEntries(previous = timelineCache.entries)
+    }
+    val messageStructureKey = remember(visibleMessages) {
+        visibleMessages.messageStructureKey()
     }
     SideEffect { timelineCache.entries = timelineEntries }
     val activeWorkProcessKey = if (isStreaming) {
@@ -737,17 +980,17 @@ internal fun AgentConversationMessages(
     }
     // 复制按钮只出现在每轮对话的最终结果上，中间步骤的过渡文本不提供复制入口。
     // 流式进行中当前这一轮尚未收尾，此时的“最后一条正文”只是中间步骤，不标记。
-    val finalResultMessageIds = remember(visibleMessages, isStreaming) {
+    val finalResultMessageIds = remember(messageStructureKey, isStreaming) {
         resolveFinalResultMessageIds(visibleMessages, isStreaming = isStreaming)
     }
-    val branchMessageIds = remember(visibleMessages, isStreaming) {
+    val branchMessageIds = remember(messageStructureKey, isStreaming) {
         ConversationBranchBoundary.eligibleMessageIds(visibleMessages.branchMessageOutline(), running = isStreaming)
     }
     // 流式消息的渲染会话按 id 提升到列表层持有：item 滚出视口被 LazyColumn 销毁后，
     // 滑回时复用同一解析会话与打字机进度，避免整段内容重新解析并重放显现动画。
     val streamingMarkdownCache = remember { StreamingMarkdownStateCache() }
     val streamingMarkdownStates = streamingMarkdownCache.states
-    val streamingMessageIds = remember(visibleMessages) {
+    val streamingMessageIds = remember(messageStructureKey) {
         visibleMessages.mapNotNullTo(mutableSetOf()) { message ->
             when (message) {
                 is AgentMessageUi -> message.id.takeIf { message.isStreaming }
@@ -765,7 +1008,20 @@ internal fun AgentConversationMessages(
             }
     }
     val earlierMessagesItemCount = if (hasEarlierMessages) 1 else 0
-    val bottomItemIndex = timelineEntries.size + earlierMessagesItemCount
+    val proactiveHeaderItemCount = if (!assistantOverlay && proactiveLead != null) 1 else 0
+    val bottomItemIndex = timelineEntries.size + earlierMessagesItemCount + proactiveHeaderItemCount
+    val openingProactiveReplyId = remember(visibleMessages, proactiveLead, isStreaming, hasEarlierMessages, assistantOverlay) {
+        if (assistantOverlay || proactiveLead == null || hasEarlierMessages) {
+            null
+        } else {
+            val openingSegment = visibleMessages.takeWhile { it !is UserMessageUi }
+            val openingAgentReply = openingSegment.filterIsInstance<AgentMessageUi>().lastOrNull()
+            openingAgentReply?.takeIf { !it.isStreaming }?.id
+        }
+    }
+    var showProactiveSheet by remember { mutableStateOf(false) }
+    var sheetIncludeOrigin by remember { mutableStateOf(true) }
+    var sheetBriefSlug by remember { mutableStateOf<String?>(null) }
     val isUserDragging by scrollState.interactionSource.collectIsDraggedAsState()
     val isAtBottom by remember(scrollState) {
         derivedStateOf { !scrollState.canScrollForward }
@@ -776,6 +1032,16 @@ internal fun AgentConversationMessages(
         }
     }
     val densityScale = LocalDensity.current.density
+    // 键盘弹起/输入框展开使 bottomInset 变大时，若正锚定底部则跟随上抬，
+    // 否则最后一行会被输入框和键盘遮住（跟底逻辑此前只在流式输出时生效）。
+    var previousBottomInset by remember { mutableStateOf(bottomInset) }
+    LaunchedEffect(bottomInset, keepBottomAnchored, isUserDragging) {
+        val grew = bottomInset > previousBottomInset
+        previousBottomInset = bottomInset
+        if (grew && keepBottomAnchored && !isUserDragging && isListMeasured) {
+            scrollState.requestScrollToItem(bottomItemIndex)
+        }
+    }
     val coroutineScope = rememberCoroutineScope()
     var expandSuppressVersion by remember { mutableIntStateOf(0) }
     var suppressAutoReanchor by remember { mutableStateOf(false) }
@@ -1007,23 +1273,16 @@ internal fun AgentConversationMessages(
         appearance.chatBackground.type != ChatBackgroundType.NONE
     val useLiquidGlass = flatShell && !assistantOverlay &&
         appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
-        isRuntimeShaderSupported()
+        runtimeShaderSupported
     val wallpaperBackdrop = LocalChatWallpaperBackdrop.current
-    val messagesFallbackColor = if (appearance.chatBackground.type == ChatBackgroundType.NONE) {
-        rememberFlatChatPalette().pageBackground
-    } else {
-        Color.Transparent
-    }
-    val (messagesBackdrop, messagesCaptureModifier) = when {
-        useLiquidGlass -> rememberCompositeGlassBackdrop(wallpaperBackdrop, messagesFallbackColor)
-        !assistantOverlay && !flatShell -> rememberGlassBackdrop() to Modifier
-        else -> null to Modifier
-    }
-    val listCaptureModifier = when {
-        useLiquidGlass -> messagesCaptureModifier
-        !assistantOverlay && !flatShell -> Modifier.captureGlassBackdrop(messagesBackdrop)
-        else -> Modifier
-    }
+    // 液态玻璃下消息列表已被外层消息层 capture 录制，这里不能再嵌一层
+    // capture，否则输入框/侧栏采到的只有背景没有文字；回到底部按钮改采
+    // 壁纸层。非扁平壳无外层 capture，保留列表自身 capture 供按钮采样。
+    val messagesBackdrop = if (!assistantOverlay && !flatShell) rememberGlassBackdrop() else null
+    val listCaptureModifier = Modifier.captureGlassBackdrop(messagesBackdrop)
+    val scrollButtonBackdrop = if (useLiquidGlass) wallpaperBackdrop else messagesBackdrop
+    // 边缘渐隐画刷缓存：尺寸/inset 不变时滚动绘制不再每帧新建渐变对象。
+    val edgeFadeBrushCache = remember { EdgeFadeBrushCache() }
     val edgeFadeModifier = if (hasCustomBg && !useLiquidGlass) {
         Modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -1036,20 +1295,45 @@ internal fun AgentConversationMessages(
                 val bottomEnd = ((h - bottomInset.toPx() + 6.dp.toPx()) / h).coerceIn(topEnd, 1f)
                 val bottomStart = ((h - bottomInset.toPx() - 16.dp.toPx()) / h).coerceIn(topEnd, bottomEnd)
                 drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to if (topEnd > 0f) Color.Transparent else Color.Black,
-                        topStart to if (topEnd > 0f) Color.Transparent else Color.Black,
-                        topEnd to Color.Black,
-                        bottomStart to Color.Black,
-                        bottomEnd to Color.Transparent,
-                        1f to Color.Transparent,
-                    ),
+                    brush = edgeFadeBrushCache.brush(topStart, topEnd, bottomStart, bottomEnd),
                     blendMode = BlendMode.DstIn,
                 )
             }
     } else {
         Modifier
     }
+    // 菜单回调只随结构集合变化而重建，流式增量期间保持同一实例，
+    // 未变化的消息项才能跳过重组（判定逻辑与原逐项 lambda 一致）。
+    val onOpenMessageMenu: ((AgentChatMessageUi) -> Unit)? =
+        remember(
+            assistantOverlay,
+            onOpenMessageActionSheet,
+            finalResultMessageIds,
+            branchMessageIds,
+            messageActionsEnabled,
+        ) {
+            if (assistantOverlay) {
+                null
+            } else {
+                { targetMsg: AgentChatMessageUi ->
+                    val showActions = targetMsg.id in finalResultMessageIds ||
+                        (targetMsg is AgentMessageUi && targetMsg.characterEditable)
+                    val showBranch = targetMsg.id in branchMessageIds
+                    onOpenMessageActionSheet(
+                        MessageActionSheetTarget(
+                            message = targetMsg,
+                            canEdit = targetMsg is UserMessageUi ||
+                                (targetMsg is AgentMessageUi && targetMsg.characterEditable),
+                            canRegenerate = targetMsg is AgentMessageUi && showActions,
+                            canBranch = targetMsg is AgentMessageUi && showBranch,
+                            canDelete = targetMsg is UserMessageUi ||
+                                (targetMsg is AgentMessageUi && showActions),
+                            actionsEnabled = messageActionsEnabled,
+                        ),
+                    )
+                }
+            }
+        }
     CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem) {
         Box(modifier = modifier.clipToBounds()) {
             LazyColumn(
@@ -1069,11 +1353,23 @@ internal fun AgentConversationMessages(
                 overscrollEffect = null,
             ) {
                 if (hasEarlierMessages) {
-                    item(key = ChatHistoryBoundaryKey) {
+                    item(key = ChatHistoryBoundaryKey, contentType = "history-boundary") {
                         AgentHistoryLoadStatus(
                             state = historyLoadState,
                             enabled = editTargetMessageId == null,
                             onRetry = historyPaging.retry,
+                        )
+                    }
+                }
+                if (!assistantOverlay && proactiveLead != null) {
+                    item(key = "proactive_origin_marker") {
+                        ProactiveOriginMarker(
+                            lead = proactiveLead,
+                            onClick = {
+                                sheetIncludeOrigin = true
+                                sheetBriefSlug = proactiveLead.briefSlug
+                                showProactiveSheet = true
+                            },
                         )
                     }
                 }
@@ -1082,70 +1378,70 @@ internal fun AgentConversationMessages(
                     key = { _, it -> it.key },
                     contentType = { _, it -> it.contentType() },
                 ) { index, entry ->
-                    val itemModifier = Modifier.animateItem(
-                        fadeInSpec = tween(durationMillis = 180),
-                        placementSpec = null,
-                        // 历史轮次被编辑、删除或重新生成时必须立即退出；退出动画会让已从
-                        // 状态中裁掉的旧消息继续绘制，并与同位置的新流式消息短暂重叠。
-                        fadeOutSpec = null,
-                    )
+                    // remember 后 modifier 实例稳定，未变化项可跳过重组；
+                    // 动画规格与原来完全一致。
+                    val itemModifier = remember {
+                        Modifier.animateItem(
+                            fadeInSpec = ChatItemFadeInSpec,
+                            placementSpec = null,
+                            // 历史轮次被编辑、删除或重新生成时必须立即退出；退出动画会让已从
+                            // 状态中裁掉的旧消息继续绘制，并与同位置的新流式消息短暂重叠。
+                            fadeOutSpec = null,
+                        )
+                    }
                     when (entry) {
                         is AgentTimelineEntry.Message -> {
                             val message = entry.message
                             val mergeTopWithWorkProcess = message is AgentMessageUi &&
                                 timelineEntries.getOrNull(index - 1) is AgentTimelineEntry.WorkProcess
-                            val messageShowActions = !assistantOverlay && (
-                                message.id in finalResultMessageIds ||
-                                    (message is AgentMessageUi && message.characterEditable)
-                                )
+                            val messageShowActions = !assistantOverlay &&
+                                message.id != openingProactiveReplyId && (
+                                    message.id in finalResultMessageIds ||
+                                        (message is AgentMessageUi && message.characterEditable)
+                                    )
                             val messageShowBranch = !assistantOverlay && message.id in branchMessageIds
-                            ChatMessageItem(
-                                message = message,
-                                assistantOverlay = assistantOverlay,
-                                mergeTopWithWorkProcess = mergeTopWithWorkProcess,
-                                retainedStreamingState = (message as? AgentMessageUi)
-                                    ?.let { streamingMarkdownStates[it.id] },
-                                onSuggestionClick = onSuggestionClick,
-                                onRunTraceClick = onRunTraceClick,
-                                onOpenBrowser = onOpenBrowser,
-                                showBrowserShortcut = message is ToolActivityMessageUi &&
-                                    message.toolName == "browser_use" &&
-                                    message.id == currentBrowserMessageId,
-                                showCopyAction = message !is AgentMessageUi ||
-                                    message.characterEditable || message.id in finalResultMessageIds,
-                                showMessageActions = messageShowActions,
-                                messageActionsEnabled = messageActionsEnabled,
-                                showBranchAction = messageShowBranch,
-                                onBranchMessage = onBranchMessage,
-                                isEditing = message.id == editTargetMessageId,
-                                onEditMessage = onEditMessage,
-                                onDeleteMessage = onDeleteMessage,
-                                onRegenerateMessage = onRegenerateMessage,
-                                onSelectReplyCandidate = onSelectReplyCandidate,
-                                onEditGeneratedImage = if (!assistantOverlay) onEditGeneratedImage else null,
-                                onSubmitUserQuestionReply = if (!assistantOverlay) onSubmitUserQuestionReply else null,
-                                answeredQuestionMessageIds = answeredQuestionMessageIds,
-                                onQuoteSelectedText = if (!assistantOverlay) onQuoteSelectedText else null,
-                                onOpenMessageMenu = if (!assistantOverlay) {
-                                    { targetMsg ->
-                                        onOpenMessageActionSheet(
-                                            MessageActionSheetTarget(
-                                                message = targetMsg,
-                                                canEdit = targetMsg is UserMessageUi ||
-                                                    (targetMsg is AgentMessageUi && targetMsg.characterEditable),
-                                                canRegenerate = targetMsg is AgentMessageUi && messageShowActions,
-                                                canBranch = targetMsg is AgentMessageUi && messageShowBranch,
-                                                canDelete = targetMsg is UserMessageUi ||
-                                                    (targetMsg is AgentMessageUi && messageShowActions),
-                                                actionsEnabled = messageActionsEnabled,
-                                            ),
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
-                                modifier = itemModifier,
-                            )
+                            Column(modifier = itemModifier) {
+                                ChatMessageItem(
+                                    message = message,
+                                    assistantOverlay = assistantOverlay,
+                                    mergeTopWithWorkProcess = mergeTopWithWorkProcess,
+                                    retainedStreamingState = (message as? AgentMessageUi)
+                                        ?.let { streamingMarkdownStates[it.id] },
+                                    onSuggestionClick = onSuggestionClick,
+                                    onRunTraceClick = onRunTraceClick,
+                                    onOpenBrowser = onOpenBrowser,
+                                    showBrowserShortcut = message is ToolActivityMessageUi &&
+                                        message.toolName == "browser_use" &&
+                                        message.id == currentBrowserMessageId,
+                                    showCopyAction = message !is AgentMessageUi ||
+                                        message.characterEditable || message.id in finalResultMessageIds,
+                                    showMessageActions = messageShowActions,
+                                    messageActionsEnabled = messageActionsEnabled,
+                                    showBranchAction = messageShowBranch,
+                                    onBranchMessage = onBranchMessage,
+                                    isEditing = message.id == editTargetMessageId,
+                                    onEditMessage = onEditMessage,
+                                    onDeleteMessage = onDeleteMessage,
+                                    onRegenerateMessage = onRegenerateMessage,
+                                    onSelectReplyCandidate = onSelectReplyCandidate,
+                                    onEditGeneratedImage = if (!assistantOverlay) onEditGeneratedImage else null,
+                                    onSubmitUserQuestionReply = if (!assistantOverlay) onSubmitUserQuestionReply else null,
+                                    answeredQuestionMessageIds = answeredQuestionMessageIds,
+                                    onQuoteSelectedText = if (!assistantOverlay) onQuoteSelectedText else null,
+                                    onOpenMessageMenu = onOpenMessageMenu,
+                                    )
+                                if (!assistantOverlay && proactiveLead != null && message.id == openingProactiveReplyId) {
+                                    ProactiveLeadActionBlock(
+                                        lead = proactiveLead,
+                                        callbacks = proactiveCallbacks,
+                                        onOpenBrief = { slug ->
+                                            sheetIncludeOrigin = false
+                                            sheetBriefSlug = slug
+                                            showProactiveSheet = true
+                                        },
+                                    )
+                                }
+                            }
                         }
 
                         is AgentTimelineEntry.WorkProcess -> {
@@ -1165,7 +1461,7 @@ internal fun AgentConversationMessages(
                         }
                     }
                 }
-                item(key = ChatBottomSentinelKey) {
+                item(key = ChatBottomSentinelKey, contentType = "bottom-sentinel") {
                     Spacer(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1252,7 +1548,7 @@ internal fun AgentConversationMessages(
                     // 淡入淡出期间离屏层需通过 outsets 扩出阴影边界，避免 GlassShadows.Regular 被裁出方形四边。
                     GlassIconButton(
                         onClick = scrollToBottom,
-                        backdrop = messagesBackdrop,
+                        backdrop = scrollButtonBackdrop,
                         shadow = shadow,
                         size = 40.dp,
                         modifier = if (flatShell) {
@@ -1278,6 +1574,16 @@ internal fun AgentConversationMessages(
                         )
                     }
                 }
+            }
+            if (!assistantOverlay && proactiveLead != null) {
+                ProactiveOriginAndBriefSheet(
+                    show = showProactiveSheet,
+                    originSummary = if (sheetIncludeOrigin) proactiveLead.originSummary else "",
+                    briefSlug = sheetBriefSlug,
+                    loadBrief = proactiveCallbacks.onLoadBrief,
+                    exportBrief = proactiveCallbacks.onExportBriefToWorkspace,
+                    onDismiss = { showProactiveSheet = false },
+                )
             }
         }
     }
@@ -1328,6 +1634,40 @@ internal fun smoothBottomFollowStep(
     return min(distancePx, min(easedStep.coerceAtLeast(BOTTOM_FOLLOW_MIN_STEP_PX), speedLimitedStep))
 }
 
+private class EdgeFadeBrushCache {
+    private var lastTopStart = Float.NaN
+    private var lastTopEnd = Float.NaN
+    private var lastBottomStart = Float.NaN
+    private var lastBottomEnd = Float.NaN
+    private var cached: Brush? = null
+
+    fun brush(topStart: Float, topEnd: Float, bottomStart: Float, bottomEnd: Float): Brush {
+        val existing = cached
+        if (existing != null &&
+            lastTopStart == topStart && lastTopEnd == topEnd &&
+            lastBottomStart == bottomStart && lastBottomEnd == bottomEnd
+        ) {
+            return existing
+        }
+        val created = Brush.verticalGradient(
+            0f to if (topEnd > 0f) Color.Transparent else Color.Black,
+            topStart to if (topEnd > 0f) Color.Transparent else Color.Black,
+            topEnd to Color.Black,
+            bottomStart to Color.Black,
+            bottomEnd to Color.Transparent,
+            1f to Color.Transparent,
+        )
+        lastTopStart = topStart
+        lastTopEnd = topEnd
+        lastBottomStart = bottomStart
+        lastBottomEnd = bottomEnd
+        cached = created
+        return created
+    }
+}
+
+private val ChatItemFadeInSpec = tween<Float>(durationMillis = 180)
+
 internal sealed interface AgentTimelineEntry {
     val key: String
 
@@ -1354,10 +1694,21 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
         .filterIsInstance<AgentTimelineEntry.WorkProcess>()
         .flatMap { entry -> entry.messages.asSequence().map { it.id to entry } }
         .toMap()
+    // 流式增量每帧重建时间线：未变化消息复用上一版条目实例，
+    // 避免整表重新分配包装对象并让列表项可直接跳过重组。
+    val previousMessageById = previous.asSequence()
+        .filterIsInstance<AgentTimelineEntry.Message>()
+        .associateBy { it.message.id }
     val workMessages = mutableListOf<AgentChatMessageUi>()
 
     fun flushWorkProcess() {
         if (workMessages.isEmpty()) return
+        // 纯重试记录没有相邻的思考/工具步骤时直接独立渲染，避免出现空壳“已完成分析”标题。
+        if (workMessages.all { it is SystemNoticeMessageUi && it.code == SystemNoticeCode.ModelRetry }) {
+            workMessages.forEach { add(AgentTimelineEntry.Message(it)) }
+            workMessages.clear()
+            return
+        }
         // 历史页可能从同一工作过程的中间开始；前插补齐后保留已显示分组的身份和滚动锚点。
         val messageIds = workMessages.mapTo(HashSet()) { it.id }
         val previousEntry = workMessages.firstNotNullOfOrNull { previousWorkByMessageId[it.id] }
@@ -1372,11 +1723,16 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
     }
 
     this@toTimelineEntries.forEach { message ->
+        if (message is ThinkingMessageUi && !message.isVisible) {
+            return@forEach
+        }
         if (message.isWorkProcessMessage()) {
             workMessages += message
         } else {
             flushWorkProcess()
-            add(AgentTimelineEntry.Message(message))
+            val reusableMessage = previousMessageById[message.id]
+                ?.takeIf { it.message === message }
+            add(reusableMessage ?: AgentTimelineEntry.Message(message))
         }
     }
     flushWorkProcess()
@@ -1384,7 +1740,20 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
 
 private fun AgentTimelineEntry.contentType(): Any = when (this) {
     is AgentTimelineEntry.WorkProcess -> AgentTimelineEntry.WorkProcess::class
-    is AgentTimelineEntry.Message -> message::class
+    is AgentTimelineEntry.Message -> when (val message = message) {
+        is ToolActivityMessageUi -> when (message.toolName) {
+            ImageGenToolCatalog.TOOL_NAME -> "chat-item:imagegen"
+            AgentWidgetToolCatalog.TOOL_NAME -> "chat-item:widget"
+            AgentUserQuestionToolCatalog.TOOL_NAME -> "chat-item:user-question"
+            else -> "chat-item:tool-activity"
+        }
+        is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) {
+            "chat-item:compaction"
+        } else {
+            "chat-item:notice"
+        }
+        else -> message::class
+    }
 }
 
 private fun AgentChatMessageUi.isWorkProcessMessage(): Boolean =
@@ -1392,7 +1761,86 @@ private fun AgentChatMessageUi.isWorkProcessMessage(): Boolean =
         this is ToolSummaryMessageUi ||
         (this is ToolActivityMessageUi &&
             toolName != ImageGenToolCatalog.TOOL_NAME &&
-            toolName != AgentUserQuestionToolCatalog.TOOL_NAME)
+            toolName != AgentWidgetToolCatalog.TOOL_NAME &&
+            toolName != AgentUserQuestionToolCatalog.TOOL_NAME) ||
+        (this is SystemNoticeMessageUi && code == SystemNoticeCode.ModelRetry)
+
+/**
+ * 消息列表结构签名：只混入 id、类型、工具名、流式标记、系统通知码与
+ * 正文是否为空，不含正文内容。流式输出每 delta 只改正文时签名不变，
+ * 依赖结构的投影（已答问题/最终结果/分支资格/流式 id）可复用缓存；
+ * 新增消息、工具状态切换类型、流式结束都会改变签名触发重算。
+ */
+private fun List<AgentChatMessageUi>.messageStructureKey(): Long {
+    var hash = 0xcbf29ce484222325uL.toLong()
+    fun mix(value: Int) {
+        hash = (hash xor value.toLong()) * 0x100000001b3L
+    }
+    mix(size)
+    for (message in this) {
+        mix(message.id.hashCode())
+        when (message) {
+            is UserMessageUi -> mix(1)
+            is AgentMessageUi -> {
+                mix(2)
+                mix(if (message.isStreaming) 1 else 0)
+                mix(if (message.content.isBlank()) 1 else 0)
+            }
+            is ThinkingMessageUi -> {
+                mix(3)
+                mix(if (message.isStreaming) 1 else 0)
+            }
+            is ToolActivityMessageUi -> {
+                mix(4)
+                mix(message.toolName.hashCode())
+                mix(message.status.ordinal)
+            }
+            is SystemNoticeMessageUi -> {
+                mix(5)
+                mix(message.code.ordinal)
+                mix(if (message.running) 1 else 0)
+            }
+            is ToolSummaryMessageUi -> mix(6)
+            else -> mix(7)
+        }
+    }
+    return hash
+}
+
+/**
+ * 统计折叠签名：只混入会被 [SessionStatsFold] 消费的字段，忽略纯正文流式增量。
+ * 签名不变时上下文用量投影可直接复用，避免每个流式 delta 重扫诊断与子代理命令。
+ */
+private fun List<AgentChatMessageUi>.sessionStatsKey(): Long {
+    var hash = 0xcbf29ce484222325uL.toLong()
+    fun mix(value: Int) {
+        hash = (hash xor value.toLong()) * 0x100000001b3L
+    }
+    mix(size)
+    for (message in this) {
+        when (message) {
+            is AgentMessageUi -> {
+                mix(1)
+                mix(message.usage?.hashCode() ?: 0)
+            }
+            is SystemNoticeMessageUi -> {
+                mix(2)
+                mix(message.hashCode())
+            }
+            is ToolActivityMessageUi -> {
+                if ((message.toolName == AgentSubagentToolCatalog.TOOL_NAME ||
+                        message.toolName == "handoff_to_executor") &&
+                    !message.command.isNullOrBlank()
+                ) {
+                    mix(3)
+                    mix(message.command?.hashCode() ?: 0)
+                }
+            }
+            else -> Unit
+        }
+    }
+    return hash
+}
 
 /**
  * 一轮对话（两条用户消息之间）里最后一条终态结果（Agent 正文或停止/报错等系统结果提示）
@@ -1425,17 +1873,27 @@ internal fun resolveFinalResultMessageIds(
 }
 
 private fun SystemNoticeMessageUi.isTurnTerminalNotice(): Boolean =
-    code != SystemNoticeCode.ContextCompaction && !id.startsWith("rewrite-result-")
+    code != SystemNoticeCode.ContextCompaction &&
+        code != SystemNoticeCode.ModelRetry &&
+        !id.startsWith("rewrite-result-")
 
 @Composable
 private fun AgentChatBottomBar(
     imeAvoidanceEnabled: Boolean,
+    conversationKey: String? = null,
     input: String,
     isCompacting: Boolean,
     contextUsage: AgentContextUsageUi,
+    currentProviderId: String? = null,
     showContextUsage: Boolean,
+    hasMessages: Boolean = showContextUsage,
     isStreaming: Boolean,
     activeTaskSnapshot: TaskListSnapshot?,
+    goalSnapshot: GoalSnapshot? = null,
+    goalTaskSnapshot: TaskListSnapshot? = null,
+    onGoalPause: () -> Unit = {},
+    onGoalResume: () -> Unit = {},
+    onGoalClear: () -> Unit = {},
     reasoningEffort: ReasoningEffort,
     availableReasoningEfforts: List<ReasoningEffort>,
     pendingImages: List<PendingImageUi>,
@@ -1454,8 +1912,8 @@ private fun AgentChatBottomBar(
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
-    orchestratorEnabled: Boolean = false,
-    onOrchestratorEnabledChange: (Boolean) -> Unit = {},
+    ultraEnabled: Boolean = false,
+    onUltraChange: (Boolean) -> Unit = {},
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -1472,6 +1930,10 @@ private fun AgentChatBottomBar(
     pendingPluginInstallBusy: Boolean = false,
     onConfirmPluginInstall: (String) -> Unit = {},
     onDismissPluginInstall: (String) -> Unit = {},
+    composerState: ComposerUiState = ComposerUiState(),
+    composerCallbacks: ComposerCallbacks = ComposerCallbacks.Empty,
+    onInputBarHeightChanged: ((Int) -> Unit)? = null,
+    bottomBarInsetsOverride: WindowInsets? = null,
     placeholderOverride: String? = null,
 ) {
     val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
@@ -1479,10 +1941,8 @@ private fun AgentChatBottomBar(
     val appearance = LocalAppearanceSettings.current
     val hasCustomBg = flatShell &&
         appearance.chatBackground.type != ChatBackgroundType.NONE
-    val useLiquidGlassBottomFade = hasCustomBg &&
-        appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS
     val surface = flatPalette?.pageBackground ?: MiuixTheme.colorScheme.surface
-    val bottomBarInsets = rememberFloatingBottomBarInsets(
+    val bottomBarInsets = bottomBarInsetsOverride ?: rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.navigationBars,
         fixedBottomPadding = 10.dp,
     )
@@ -1498,20 +1958,9 @@ private fun AgentChatBottomBar(
                         .matchParentSize()
                         .background(surface),
                 )
-            } else if (useLiquidGlassBottomFade) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(34.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Transparent,
-                                1.0f to surface.copy(alpha = 0.36f),
-                            ),
-                        ),
-                )
             }
+            // 自定义背景时输入框下方不铺任何渐隐/压暗层，避免胶囊下方出现横贯全宽的黑条，
+            // 背景保持清晰，只有输入胶囊本身是玻璃。
         } else {
             // 底部以连续垂直渐隐承接悬浮输入胶囊，避免一整块不透明实心矩形把消息流生硬截断。
             Box(
@@ -1551,6 +2000,33 @@ private fun AgentChatBottomBar(
                 }
             }
             AnimatedVisibility(
+                visible = goalSnapshot != null,
+                enter = fadeIn(tween(180)) + expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                    expandFrom = Alignment.Bottom,
+                ),
+                exit = fadeOut(tween(120)) + shrinkVertically(
+                    animationSpec = tween(150),
+                    shrinkTowards = Alignment.Bottom,
+                ),
+            ) {
+                goalSnapshot?.let { goal ->
+                    GoalProgressBar(
+                        goal = goal,
+                        taskSnapshot = goalTaskSnapshot,
+                        onPause = onGoalPause,
+                        onResume = onGoalResume,
+                        onClear = onGoalClear,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                    )
+                }
+            }
+            AnimatedVisibility(
                 visible = activeTaskSnapshot != null,
                 enter = fadeIn(tween(180)) + expandVertically(
                     animationSpec = spring(
@@ -1574,10 +2050,13 @@ private fun AgentChatBottomBar(
                 }
             }
             AgentChatInputBar(
+                conversationKey = conversationKey,
                 input = input,
                 isCompacting = isCompacting,
                 contextUsage = contextUsage,
+                currentProviderId = currentProviderId,
                 showContextUsage = showContextUsage,
+                hasMessages = hasMessages,
                 isStreaming = isStreaming,
                 reasoningEffort = reasoningEffort,
                 availableReasoningEfforts = availableReasoningEfforts,
@@ -1599,8 +2078,8 @@ private fun AgentChatBottomBar(
                 onReasoningEffortChange = onReasoningEffortChange,
                 toolProfile = toolProfile,
                 onToolProfileSelected = onToolProfileSelected,
-                orchestratorEnabled = orchestratorEnabled,
-                onOrchestratorEnabledChange = onOrchestratorEnabledChange,
+                ultraEnabled = ultraEnabled,
+                onUltraChange = onUltraChange,
                 onCompactContext = onCompactContext,
                 canCompactContext = canCompactContext,
                 onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
@@ -1612,6 +2091,9 @@ private fun AgentChatBottomBar(
                 onAttachFilePath = onAttachFilePath,
                 onRemoveFileReference = onRemoveFileReference,
                 onCancelMessageEdit = onCancelMessageEdit,
+                composerState = composerState,
+                composerCallbacks = composerCallbacks,
+                onInputBarHeightChanged = onInputBarHeightChanged,
                 glassBackdrop = glassBackdrop,
                 placeholderOverride = placeholderOverride,
                 modifier = Modifier.fillMaxWidth(),
@@ -1622,14 +2104,43 @@ private fun AgentChatBottomBar(
 
 private fun extractCurrentTurnTaskListSnapshot(
     messages: List<AgentChatMessageUi>,
+    cache: TaskListSnapshotDecodeCache,
 ): TaskListSnapshot? {
     val lastUserIndex = messages.indexOfLast { it is UserMessageUi }
     for (i in messages.lastIndex downTo (lastUserIndex + 1).coerceAtLeast(0)) {
         val tool = messages[i] as? ToolActivityMessageUi ?: continue
         if (tool.toolName != AgentTaskListToolCatalog.TOOL_NAME) continue
-        TaskListSnapshot.decode(tool.command)?.let { return it }
+        cache.decode(tool.command)?.let { return it }
     }
     return null
+}
+
+/** 全会话最新任务清单（目标条进度用，不限当前轮/流式状态）。 */
+private fun extractLatestTaskListSnapshot(
+    messages: List<AgentChatMessageUi>,
+    cache: TaskListSnapshotDecodeCache,
+): TaskListSnapshot? {
+    for (i in messages.lastIndex downTo 0) {
+        val tool = messages[i] as? ToolActivityMessageUi ?: continue
+        if (tool.toolName != AgentTaskListToolCatalog.TOOL_NAME) continue
+        cache.decode(tool.command)?.let { return it }
+    }
+    return null
+}
+
+private class TaskListSnapshotDecodeCache {
+    private var hasEntry = false
+    private var lastCommand: String? = null
+    private var lastSnapshot: TaskListSnapshot? = null
+
+    fun decode(command: String?): TaskListSnapshot? {
+        if (hasEntry && lastCommand == command) return lastSnapshot
+        val decoded = TaskListSnapshot.decode(command)
+        hasEntry = true
+        lastCommand = command
+        lastSnapshot = decoded
+        return decoded
+    }
 }
 
 private const val BOTTOM_FOLLOW_RESPONSE_SECONDS = 0.085f
@@ -1669,18 +2180,42 @@ internal fun shouldRequestInitialBottom(
     isUserDragging: Boolean,
 ): Boolean = isStreaming && keepBottomAnchored && !isUserDragging
 
+private val EmptyChatContentEnterEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+internal fun resolveHomeGreetingRes(hourOfDay: Int): Int = when (hourOfDay) {
+    in 6..8 -> R.string.home_greeting_early_morning
+    in 9..11 -> R.string.home_greeting_morning
+    in 12..13 -> R.string.home_greeting_noon
+    in 14..17 -> R.string.home_greeting_afternoon
+    in 18..22 -> R.string.home_greeting_evening
+    else -> R.string.home_greeting_late_night
+}
+
 @Composable
 private fun EmptyChatState(
     showSuggestions: Boolean,
     onSuggestionClick: (String) -> Unit,
     onSuggestionPrefill: (String) -> Unit,
     onOpenSuggestionSettings: () -> Unit,
+    quietDeskDispatches: List<ProactiveDispatchUi> = emptyList(),
+    focusOverview: QuietDeskFocusOverviewUi = QuietDeskFocusOverviewUi(),
+    proactiveCallbacks: ProactiveHomeCallbacks = ProactiveHomeCallbacks.Empty,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val appearance = LocalAppearanceSettings.current
     val character = LocalRoleplayChat.current
     val isCharacterConversation = character != null
+    var currentHour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        }
+    }
+    var showFocusOverviewSheet by remember { mutableStateOf(false) }
+    var activeBriefSlug by remember { mutableStateOf<String?>(null) }
+    var showBriefSheet by remember { mutableStateOf(false) }
     var batchSeed by rememberSaveable { mutableIntStateOf(0) }
     var recentCrashTs by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(Unit) {
@@ -1724,6 +2259,7 @@ private fun EmptyChatState(
     val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
     if (flatShell && character == null) {
         FlatEmptyChatState(
+            greetingRes = resolveHomeGreetingRes(currentHour),
             showSuggestions = effectiveShowSuggestions,
             hideGreeting = appearance.hideEmptyStateGreeting &&
                 appearance.emptyStateSuggestionMode == EmptyStateSuggestionMode.HIDDEN,
@@ -1778,18 +2314,22 @@ private fun EmptyChatState(
             } else if (!appearance.hideEmptyStateGreeting ||
                 appearance.emptyStateSuggestionMode != EmptyStateSuggestionMode.HIDDEN
             ) {
+                EtaMascotLogo()
+                Spacer(modifier = Modifier.height(16.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.ui_how_can_i_help_you_e75391),
+                        text = stringResource(resolveHomeGreetingRes(currentHour)),
                         style = MiuixTheme.textStyles.title2.copy(
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 21.sp,
+                            lineHeight = 28.sp,
+                            fontWeight = FontWeight.Medium,
                             letterSpacing = (-0.2).sp,
                         ),
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                        textAlign = TextAlign.Center,
                     )
                     if (effectiveShowSuggestions && appearance.emptyStateSuggestionMode == EmptyStateSuggestionMode.SMART) {
                         Box(
@@ -1809,6 +2349,33 @@ private fun EmptyChatState(
                     }
                 }
                 Spacer(modifier = Modifier.height(26.dp))
+            }
+
+            if (!isCharacterConversation && quietDeskDispatches.isNotEmpty()) {
+                QuietDeskNoteList(
+                    dispatches = quietDeskDispatches,
+                    compact = false,
+                    onOpenDispatch = proactiveCallbacks.onOpenDispatch,
+                    onDismissDispatch = proactiveCallbacks.onDismissDispatch,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+            } else if (!isCharacterConversation) {
+                AnimatedVisibility(
+                    visible = focusOverview.activeCount > 0,
+                    enter = fadeIn(animationSpec = tween(durationMillis = 220)) +
+                        expandVertically(expandFrom = Alignment.Top),
+                    exit = fadeOut(animationSpec = tween(durationMillis = 140)) +
+                        shrinkVertically(shrinkTowards = Alignment.Top),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        QuietDeskFocusSubtitle(
+                            activeCount = focusOverview.activeCount,
+                            onClick = { showFocusOverviewSheet = true },
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                    }
+                }
             }
 
             AnimatedVisibility(
@@ -1850,6 +2417,27 @@ private fun EmptyChatState(
                     }
                 }
             }
+        }
+
+        if (!isCharacterConversation) {
+            QuietDeskFocusOverviewSheet(
+                show = showFocusOverviewSheet,
+                overview = focusOverview,
+                onSelectBrief = { brief ->
+                    showFocusOverviewSheet = false
+                    activeBriefSlug = brief.slug
+                    showBriefSheet = true
+                },
+                onDismiss = { showFocusOverviewSheet = false },
+            )
+            ProactiveOriginAndBriefSheet(
+                show = showBriefSheet,
+                originSummary = "",
+                briefSlug = activeBriefSlug,
+                loadBrief = proactiveCallbacks.onLoadBrief,
+                exportBrief = proactiveCallbacks.onExportBriefToWorkspace,
+                onDismiss = { showBriefSheet = false },
+            )
         }
     }
 }
@@ -1914,6 +2502,7 @@ private fun SuggestionCard(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FlatEmptyChatState(
+    greetingRes: Int,
     showSuggestions: Boolean,
     hideGreeting: Boolean,
     isSmartMode: Boolean,
@@ -1951,7 +2540,13 @@ private fun FlatEmptyChatState(
             Modifier
                 .fillMaxWidth()
                 .clip(panelShape)
-                .background(emptyCardSurface, panelShape)
+                .chatBubbleGlass(
+                    backdrop = LocalChatWallpaperBackdrop.current,
+                    cornerRadius = 20.dp,
+                    isDark = palette.isDark,
+                    tintColor = emptyCardSurface,
+                    shape = panelShape,
+                )
                 .border(0.5.dp, cardBorder, panelShape)
                 .padding(horizontal = 18.dp, vertical = 16.dp)
         } else {
@@ -1966,8 +2561,10 @@ private fun FlatEmptyChatState(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    EtaMascotLogo(compact = true)
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = stringResource(R.string.ui_how_can_i_help_you_e75391),
+                        text = stringResource(greetingRes),
                         style = MiuixTheme.textStyles.title2.copy(
                             fontSize = 24.sp,
                             fontWeight = FontWeight.SemiBold,

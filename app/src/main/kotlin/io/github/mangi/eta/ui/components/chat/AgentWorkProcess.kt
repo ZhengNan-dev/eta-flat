@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.key
@@ -50,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -71,10 +74,14 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.agent.terminal.files.FileActivityPayload
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
+import io.github.mangi.eta.ui.components.chatBubbleGlass
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardBorder
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardSurface
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownState
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
+import io.github.mangi.eta.ui.model.SystemNoticeCode
+import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
@@ -107,7 +114,8 @@ internal fun AgentWorkProcess(
 ) {
     val running = messages.any { message ->
         (message is ThinkingMessageUi && message.isStreaming) ||
-            (message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running)
+            (message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running) ||
+            (message is SystemNoticeMessageUi && message.code == SystemNoticeCode.ModelRetry && message.running)
     }
     val steps = remember(messages) { messages.toWorkSteps() }
     // null 表示自动模式；用户点过之后只认手动选择。
@@ -136,7 +144,13 @@ internal fun AgentWorkProcess(
                 .fillMaxWidth()
                 .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 0.dp)
                 .clip(topJoinedShape)
-                .background(cardSurface, topJoinedShape)
+                .chatBubbleGlass(
+                    backdrop = LocalChatWallpaperBackdrop.current,
+                    cornerRadius = 0.dp,
+                    isDark = isDark,
+                    tintColor = cardSurface,
+                    shape = topJoinedShape,
+                )
                 .drawBehind {
                     val r = 18.dp.toPx()
                     val stroke = 0.5.dp.toPx()
@@ -170,7 +184,13 @@ internal fun AgentWorkProcess(
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 4.dp)
                 .clip(cardShape)
-                .background(cardSurface, cardShape)
+                .chatBubbleGlass(
+                    backdrop = LocalChatWallpaperBackdrop.current,
+                    cornerRadius = 16.dp,
+                    isDark = isDark,
+                    tintColor = cardSurface,
+                    shape = cardShape,
+                )
                 .border(0.5.dp, cardBorder, cardShape)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         }
@@ -226,6 +246,9 @@ private fun AgentWorkHeader(
     val runningTool = messages.lastOrNull { message ->
         message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running
     } as? ToolActivityMessageUi
+    val activeRetry = messages.lastOrNull { message ->
+        message is SystemNoticeMessageUi && message.code == SystemNoticeCode.ModelRetry && message.running
+    } as? SystemNoticeMessageUi
     val summary = remember(messages) { messages.workSummary() }
     val text = when {
         runningTool != null -> {
@@ -255,6 +278,7 @@ private fun AgentWorkHeader(
                 summary.toolCount,
             ) + " · " + actionLabel
         }
+        activeRetry != null -> rememberModelRetryStatusText(activeRetry)
         working -> stringResource(R.string.work_analyzing)
         else -> workSummaryText(summary)
     }
@@ -274,6 +298,7 @@ private fun AgentWorkHeader(
             Icon(
                 imageVector = when {
                     runningTool != null -> iconForTool(runningTool.toolName)
+                    activeRetry != null -> Icons.Rounded.Refresh
                     working -> Icons.Rounded.Lightbulb
                     else -> Icons.Rounded.Checklist
                 },
@@ -375,6 +400,16 @@ private fun AgentWorkStepNode(
                     showBrowserShortcut = false,
                     compact = true,
                 )
+            }
+
+            is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ModelRetry) {
+                WorkTimelineNode(
+                    icon = Icons.Rounded.Refresh,
+                    tone = if (message.running) WorkNodeTone.Running else WorkNodeTone.Done,
+                    isLast = isLast,
+                ) {
+                    ModelRetryInlineRow(message = message)
+                }
             }
 
             else -> Unit
@@ -496,14 +531,18 @@ private fun WorkNodeBadge(icon: ImageVector, tone: WorkNodeTone, isDark: Boolean
 
 /** 呼吸动画只返回 State，由调用方在 graphicsLayer 中读取，帧间不触发重组。 */
 @Composable
-internal fun rememberDrawPhasePulse(active: Boolean): State<Float>? {
+internal fun rememberDrawPhasePulse(
+    active: Boolean,
+    minAlpha: Float = 0.55f,
+    periodMs: Int = 820,
+): State<Float>? {
     if (!active) return null
     val transition = rememberInfiniteTransition(label = "work_node_pulse")
     return transition.animateFloat(
-        initialValue = 0.55f,
+        initialValue = minAlpha,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(820, easing = FastOutSlowInEasing),
+            animation = tween(periodMs, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "work_node_pulse_alpha",
@@ -533,20 +572,20 @@ internal fun ShimmerText(
             ),
             label = "work_shimmer_progress",
         )
+        val brushCache = remember(highlight) { HorizontalShimmerBrushCache(highlight) }
         Modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
                 val band = maxOf(size.width * 0.35f, 72.dp.toPx())
                 val center = -band + (size.width + band * 2f) * progress.value
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(Color.Transparent, highlight, Color.Transparent),
-                        startX = center - band,
-                        endX = center + band,
-                    ),
-                    blendMode = BlendMode.SrcAtop,
-                )
+                translate(left = center - band) {
+                    drawRect(
+                        brush = brushCache.brush(band),
+                        size = Size(band * 2f, size.height),
+                        blendMode = BlendMode.SrcAtop,
+                    )
+                }
             }
     } else {
         Modifier
@@ -559,6 +598,25 @@ internal fun ShimmerText(
         overflow = TextOverflow.Ellipsis,
         modifier = modifier.then(shimmerModifier),
     )
+}
+
+/** 扫光高光带宽度变化时才重建渐变；绘制帧只按进度平移已缓存的画刷。 */
+private class HorizontalShimmerBrushCache(private val highlight: Color) {
+    private var lastBand = Float.NaN
+    private var cached: Brush? = null
+
+    fun brush(band: Float): Brush {
+        val existing = cached
+        if (existing != null && lastBand == band) return existing
+        val created = Brush.horizontalGradient(
+            colors = listOf(Color.Transparent, highlight, Color.Transparent),
+            startX = 0f,
+            endX = band * 2f,
+        )
+        lastBand = band
+        cached = created
+        return created
+    }
 }
 
 @Composable

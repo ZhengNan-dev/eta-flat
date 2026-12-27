@@ -50,7 +50,9 @@ internal data class TaskListSnapshot(
 
     companion object {
         const val VERSION = 1
-        private const val MAX_ITEMS = 24
+
+        /** 任务清单步数上限：超出部分截断，执行器在结果里报告截断数量。 */
+        const val MAX_ITEMS = 20
 
         private val json = Json {
             ignoreUnknownKeys = true

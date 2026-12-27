@@ -8,7 +8,6 @@ import java.io.InputStream
 import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import org.json.JSONArray
 import org.json.JSONObject
 import io.github.mangi.eta.agent.model.AgentAssistantBlock
 import io.github.mangi.eta.agent.model.AgentMessage
@@ -237,7 +236,7 @@ internal class VertexGenerateContentStream(
         val joinedText = textBlocks.joinToString("\n") { it.content.toString() }
         val joinedThought = thoughtChunks.joinToString("\n").takeIf { thoughtChunks.any(String::isNotEmpty) }.orEmpty()
         val blocks = buildList {
-            if (joinedThought.isNotEmpty()) {
+            if (joinedThought.isNotBlank()) {
                 add(AgentAssistantBlock.Thinking(thinking = joinedThought))
             }
             if (joinedText.isNotEmpty()) {

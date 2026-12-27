@@ -144,6 +144,8 @@ internal object CanvasRoutingPolicy {
     }
 
     private val MAIN_DISPLAY_ONLY_PACKAGES = setOf(
+        // 原版 Eta 与当前变体（Eta X / Debug）都只留在主屏，互不抽走对方 Task。
+        "io.github.mangi.eta",
         "android",
         "com.android.systemui",
         "com.android.launcher",
@@ -187,7 +189,7 @@ internal object CanvasRoutingPolicy {
         requested: RequestedDisplay = RequestedDisplay.AUTO,
         targetPackage: String? = null,
         foregroundPackageOnMainDisplay: String? = null,
-        ownPackage: String = "io.github.mangi.eta",
+        ownPackage: String = BuildConfig.APPLICATION_ID,
     ): CanvasTarget = decideLaunchPlan(
         virtualDisplayEnabled = virtualDisplayEnabled,
         backendAvailable = backendAvailable,
@@ -203,7 +205,7 @@ internal object CanvasRoutingPolicy {
         requested: RequestedDisplay = RequestedDisplay.AUTO,
         targetPackage: String? = null,
         foregroundPackageOnMainDisplay: String? = null,
-        ownPackage: String = "io.github.mangi.eta",
+        ownPackage: String = BuildConfig.APPLICATION_ID,
     ): CanvasLaunchPlan {
         if (!virtualDisplayEnabled) return CanvasLaunchPlan(CanvasTarget.MAIN_DISPLAY, "virtual_disabled")
         if (!backendAvailable) return CanvasLaunchPlan(CanvasTarget.MAIN_DISPLAY, "backend_unavailable")

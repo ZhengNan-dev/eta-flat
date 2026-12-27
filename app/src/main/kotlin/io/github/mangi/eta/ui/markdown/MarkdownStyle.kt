@@ -258,6 +258,7 @@ internal fun MarkdownBlock.isStructuredContainer(): Boolean = when (this) {
     is MarkdownInteractiveUi,
     is MarkdownDocumentCard,
     is MarkdownVideoCard,
+    is MarkdownWidget,
     -> true
     else -> false
 }

@@ -106,6 +106,33 @@ class InputPopupPositionProviderTest {
     }
 
     @Test
+    fun calculateInputBarPopupLayout_clampsStaleMeasuredHeightToMaxHeightWhenKeyboardOpen() {
+        val density = 3f
+        val anchorTop = 1_620f
+        val layout = calculateInputBarPopupLayout(
+            inputContainerTopPx = 1_500f,
+            anchorTopPx = anchorTop,
+            anchorBottomPx = 1_710f,
+            // 键盘收起时实测的整卡高度（760dp），键盘弹起后上方只剩 440dp；
+            // 若按旧高度反推 gap，面板顶边会被推到屏幕外唤不出来。
+            measuredHeightPx = 2_280f,
+            statusBarTopPx = 120f,
+            windowBottomPx = 3_000f,
+            safeMarginPx = 36f,
+            marginPx = 24f,
+            density = density,
+            defaultMaxHeightDp = 760.dp,
+        )
+
+        assertEquals(440.dp, layout.maxHeight)
+        // 按钳制后的 440dp（1320px）反推：top = 1476 - 1320 = 156，正好停在安全区顶边，
+        // gap = 156 - 1620 = -1464px = -488dp，面板完整落在输入框上方。
+        assertEquals((-488).dp, layout.gap)
+        val computedTop = anchorTop + layout.gap.value * density
+        assertEquals(156f, computedTop, 0.01f)
+    }
+
+    @Test
     fun calculateInputBarPopupLayout_keepsCompactMenuAboveInputWhenWindowBottomExcludesIme() {
         val density = 3f
         val anchorTop = 1_620f

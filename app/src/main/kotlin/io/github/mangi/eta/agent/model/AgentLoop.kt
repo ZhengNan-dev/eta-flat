@@ -58,22 +58,20 @@ internal class AgentLoop(
     private val purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
     private val roleplayContext: RoleplayRunContext? = null,
     initialSupplementIndex: Int = 0,
-    private val loopGuard: AgentLoopGuard? = AgentLoopGuard(),
-    private val emitLoopGuardHardStopToUser: Boolean = true,
     private val externalSteeringPending: (() -> Boolean)? = null,
     private val earlyStopToolName: String? = null,
+    private val maxRounds: Int? = null,
+    private val repeatToolBreakerEnabled: Boolean = false,
 ) {
     enum class StopKind {
         COMPLETED,
         AWAITING_USER_QUESTION,
-        LOOP_GUARD,
         EARLY_TOOL_STOP,
         STEERING_INTERRUPTED,
     }
 
     data class StopMeta(
         val stopKind: StopKind = StopKind.COMPLETED,
-        val guardReasonCode: String? = null,
         val earlyStopToolResult: AgentModelClient.ToolResult? = null,
         val sensitiveToolCallIds: Set<String> = emptySet(),
     )
@@ -155,6 +153,10 @@ internal class AgentLoop(
     fun reasoningSnapshot(): String = accumulatedReasoning.toString().trim()
 
     fun sensitiveToolCallIdsSnapshot(): Set<String> = sensitiveToolCallIds.toSet()
+
+    private var forcedWrapUpReason: String? = null
+    private var lastToolBatchSignature: String? = null
+    private var consecutiveIdenticalBatches: Int = 0
 
     fun run(): Result {
         var round = 1
@@ -400,36 +402,64 @@ internal class AgentLoop(
                 onEvent(AgentEvent.UsageReceived(round = round, usage = accumulatedUsage))
             }
 
+            if (toolCalls.isNotEmpty() && forcedWrapUpReason != null) {
+                val fallbackText = assistantMessage.textContent.trim().takeIf { it.isNotBlank() && it != "null" }
+                    ?: "已达到单次执行预算（$forcedWrapUpReason），请结合已完成的工具步骤继续推进。"
+                onEvent(AgentEvent.RunFinished(round = round, contentChars = fallbackText.length))
+                val ids = sensitiveToolCallIds.toSet()
+                return Result(
+                    content = fallbackText,
+                    reasoningContent = reasoningSnapshot(),
+                    sensitiveToolCallIds = ids,
+                    stopMeta = StopMeta(stopKind = StopKind.COMPLETED, sensitiveToolCallIds = ids),
+                )
+            }
             if (toolCalls.isNotEmpty()) {
                 val outcomes = executeToolBatch(round, toolCalls, providerResponse.stopReason)
                 val awaitingQuestion = outcomes.firstOrNull { outcome ->
                     outcome.call.name == AgentUserQuestionToolCatalog.TOOL_NAME &&
                         !outcome.result.command.isNullOrBlank()
                 }
-                val guardDecision = if (awaitingQuestion == null && purpose == ProviderRequestPurpose.CHAT) {
-                    loopGuard?.onToolBatchCompleted(
-                        round = round,
-                        observations = outcomes.map { AgentLoopGuard.observeToolOutcome(it.call, it.result) },
-                    )
-                } else {
-                    null
-                }
-                outcomes.forEachIndexed { idx, outcome ->
+                outcomes.forEach { outcome ->
                     collectLocalWebSources(outcome)
-                    val toolResultMsg = AgentMessage.toolResult(outcome.call, outcome.result)
-                    val isLastForSoftRemind = guardDecision is AgentLoopGuard.GuardDecision.SoftRemind &&
-                        idx == outcomes.lastIndex
-                    if (isLastForSoftRemind) {
-                        val reminder = guardDecision.reminderText
-                        // 软提醒仅近端注入模型请求消息尾部以保 KV Cache，不写入持久 transcript。
-                        messages.add(toolResultMsg.copy(content = toolResultMsg.content + reminder))
-                        transcript.add(toolResultMsg)
-                    } else {
-                        appendMessage(toolResultMsg)
-                    }
+                    appendMessage(AgentMessage.toolResult(outcome.call, outcome.result))
                 }
                 publishTranscript()
                 appendToolImages(round, outcomes)
+                if (repeatToolBreakerEnabled) {
+                    val signature = toolCalls.joinToString("|") { "${it.name}:${it.argumentsJson}" }
+                    if (signature == lastToolBatchSignature) {
+                        consecutiveIdenticalBatches += 1
+                    } else {
+                        lastToolBatchSignature = signature
+                        consecutiveIdenticalBatches = 1
+                    }
+                    if (consecutiveIdenticalBatches >= 6) {
+                        forcedWrapUpReason = "repeat_breaker"
+                        appendMessageBeforePendingObservation(
+                            AgentMessage.userText(
+                                "系统提醒：检测到连续 $consecutiveIdenticalBatches 轮发起完全相同的工具调用仍未推进任务，已触发防空转熔断。" +
+                                    "下一轮严禁再调用任何工具，请立即用纯文本总结目前已确认的事实、阻塞原因与需要补充的条件。",
+                            ),
+                        )
+                    } else if (consecutiveIdenticalBatches == 3) {
+                        appendMessageBeforePendingObservation(
+                            AgentMessage.userText(
+                                "系统提醒：你已连续 $consecutiveIdenticalBatches 轮使用相同的工具与参数。请勿原样重试；请检查错误原因、调整查询参数、换用其他可用工具，或直接总结已知结论。",
+                            ),
+                        )
+                    }
+                }
+                val effectiveCap = maxRounds?.takeIf { it > 0 }
+                if (forcedWrapUpReason == null && effectiveCap != null && round + 1 >= effectiveCap) {
+                    forcedWrapUpReason = "max_steps"
+                    appendMessageBeforePendingObservation(
+                        AgentMessage.userText(
+                            "系统提醒：即将到达当前子任务的单次步数预算上限（$effectiveCap 步）。" +
+                                "下一轮严禁再调用任何工具，请立即基于目前已取得的全部证据输出完整的阶段性交接报告：1. 已核实结论与关键数据；2. 未完成部分；3. 建议后续采取的动作。",
+                        ),
+                    )
+                }
                 publishTranscript()
                 if (awaitingQuestion != null) {
                     if (purpose.allowsTools) context.compact(final = true)
@@ -477,90 +507,6 @@ internal class AgentLoop(
                         sensitiveToolCallIds = ids,
                         stopMeta = StopMeta(
                             stopKind = StopKind.STEERING_INTERRUPTED,
-                            sensitiveToolCallIds = ids,
-                        ),
-                    )
-                }
-                if (guardDecision is AgentLoopGuard.GuardDecision.HardStop) {
-                    val summary = guardDecision.userSummary
-                    val ids = sensitiveToolCallIds.toSet()
-                    if (!emitLoopGuardHardStopToUser) {
-                        publishTranscript()
-                        onEvent(AgentEvent.RunFinished(round = round, contentChars = summary.length))
-                        return Result(
-                            content = summary,
-                            reasoningContent = reasoningSnapshot(),
-                            sensitiveToolCallIds = ids,
-                            stopMeta = StopMeta(
-                                stopKind = StopKind.LOOP_GUARD,
-                                guardReasonCode = guardDecision.reasonCode,
-                                sensitiveToolCallIds = ids,
-                            ),
-                        )
-                    }
-                    val guardToolCallId = "guard-$operationId-$round"
-                    // 零协议污染：不伪造 assistant.tool_call，仅写入纯文本诊断摘要并向 UI 发送合成交互卡事件。
-                    appendMessage(
-                        AgentMessage.assistant(
-                            content = summary,
-                            messageId = "assistant-$operationId-guard-$round",
-                        ),
-                    )
-                    onEvent(
-                        AgentEvent.AssistantBlockStart(
-                            round = round,
-                            kind = AgentEvent.AssistantBlockKind.TEXT,
-                            index = GUARD_ASSISTANT_BLOCK_INDEX,
-                        ),
-                    )
-                    onEvent(
-                        AgentEvent.AssistantBlockDelta(
-                            round = round,
-                            kind = AgentEvent.AssistantBlockKind.TEXT,
-                            index = GUARD_ASSISTANT_BLOCK_INDEX,
-                            deltaChars = summary.length,
-                            delta = summary,
-                        ),
-                    )
-                    onEvent(
-                        AgentEvent.AssistantBlockEnd(
-                            round = round,
-                            kind = AgentEvent.AssistantBlockKind.TEXT,
-                            index = GUARD_ASSISTANT_BLOCK_INDEX,
-                            contentChars = summary.length,
-                        ),
-                    )
-                    onEvent(
-                        AgentEvent.ToolStarted(
-                            round = round,
-                            toolCallId = guardToolCallId,
-                            name = AgentUserQuestionToolCatalog.TOOL_NAME,
-                            argsPreview = "执行已暂停 · 等待你的决策",
-                            command = null,
-                        ),
-                    )
-                    onEvent(
-                        AgentEvent.ToolFinished(
-                            round = round,
-                            toolCallId = guardToolCallId,
-                            name = AgentUserQuestionToolCatalog.TOOL_NAME,
-                            resultSummary = "等待用户选择（1 题）",
-                            imageCount = 0,
-                            imageBytes = 0,
-                            success = true,
-                            command = guardDecision.questionSpec.encode(),
-                        ),
-                    )
-                    publishTranscript()
-                    if (purpose.allowsTools) context.compact(final = true)
-                    onEvent(AgentEvent.RunFinished(round = round, contentChars = summary.length))
-                    return Result(
-                        content = summary,
-                        reasoningContent = reasoningSnapshot(),
-                        sensitiveToolCallIds = ids,
-                        stopMeta = StopMeta(
-                            stopKind = StopKind.LOOP_GUARD,
-                            guardReasonCode = guardDecision.reasonCode,
                             sensitiveToolCallIds = ids,
                         ),
                     )
@@ -807,7 +753,7 @@ internal class AgentLoop(
                     index += 1
                 }
                 val allDistinct = readOnlyBatch
-                    .map { it.name to AgentLoopGuard.normalizeArgsSignature(it.argumentsJson) }
+                    .map { it.name to normalizeArgsSignature(it.argumentsJson) }
                     .distinct()
                     .size == readOnlyBatch.size
                 if (readOnlyBatch.size == 1 || !allDistinct) {
@@ -1201,7 +1147,30 @@ internal class AgentLoop(
 
     internal companion object {
         const val READ_ONLY_CONCURRENCY_LIMIT = 3
-        private const val GUARD_ASSISTANT_BLOCK_INDEX = 99
+
+        private val WHITESPACE_REGEX = Regex("\\s+")
+
+        // 仅用于判断同一批次只读调用是否重复（决定能否并行），不限制执行次数。
+        private fun normalizeArgsSignature(argumentsJson: String): String {
+            val trimmed = argumentsJson.trim()
+            if (trimmed.isEmpty()) return "{}"
+            val parsed = runCatching { JSONObject(trimmed) }.getOrNull()
+            val canonical = if (parsed != null) {
+                parsed.remove("description")
+                val keys = parsed.keys().asSequence().toList().sorted()
+                buildString {
+                    append('{')
+                    keys.forEachIndexed { index, key ->
+                        if (index > 0) append(',')
+                        append(JSONObject.quote(key)).append(':').append(parsed.opt(key)?.toString().orEmpty())
+                    }
+                    append('}')
+                }
+            } else {
+                trimmed
+            }
+            return canonical.replace(WHITESPACE_REGEX, " ").take(256)
+        }
 
         private fun isToolResultOk(result: AgentModelClient.ToolResult): Boolean =
             runCatching { JSONObject(result.content).optBoolean("ok", true) }.getOrDefault(true)

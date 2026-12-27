@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +54,8 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.data.repository.CodexQuotaState
+import io.github.mangi.eta.data.repository.CodexQuotaWindow
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import io.github.mangi.eta.ui.model.TokenUsageUi
 import java.text.NumberFormat
@@ -155,7 +160,7 @@ internal fun TurnStatsPill(
                 value = formatTurnsAndSteps(turns = 1, steps = steps),
             )
             StatsSectionDivider()
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (llmMs > 0L) {
                     StatsDetailRow(
                         label = stringResource(R.string.stats_llm_time),
@@ -210,7 +215,7 @@ internal fun TurnStatsPill(
                     backdrop = overlayBackdrop,
                     sizing = GlassPopupSizing(minWidth = 256.dp, maxWidth = 328.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     anchorContent = { pillContent() },
                     content = statsBody,
                 )
@@ -234,6 +239,7 @@ internal fun ContextUsageStatsPopoverPopup(
     onCompact: () -> Unit,
     onDismissRequest: () -> Unit,
     onOpenTokenUsageDashboard: (() -> Unit)? = null,
+    codexQuotaState: CodexQuotaState? = null,
     show: Boolean = true,
     anchor: GlassPopupAnchor? = null,
     anchorContent: (@Composable () -> Unit)? = null,
@@ -264,7 +270,7 @@ internal fun ContextUsageStatsPopoverPopup(
                 value = if (stats.hasTokenUsage) "${formatExactTokenCount(stats.totalTokens)} tok" else null,
             )
             StatsSectionDivider()
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (usage.contextTokens != null && usage.contextWindow != null && usage.contextWindow > 0) {
                     StatsDetailRow(
                         label = stringResource(R.string.ui_contextual_usage_d12810),
@@ -275,7 +281,7 @@ internal fun ContextUsageStatsPopoverPopup(
                         text = detailText,
                         style = MiuixTheme.textStyles.footnote1.copy(
                             fontSize = 12.sp,
-                            lineHeight = 18.sp,
+                            lineHeight = 16.sp,
                         ),
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -376,15 +382,76 @@ internal fun ContextUsageStatsPopoverPopup(
                 }
             }
 
+            if (codexQuotaState != null) {
+                Spacer(Modifier.height(6.dp))
+                val quotaPlan = (codexQuotaState as? CodexQuotaState.Loaded)
+                    ?.snapshot?.planType
+                    ?.takeIf { it.isNotBlank() }
+                    ?.replaceFirstChar { it.uppercase() }
+                StatsSectionHeader(
+                    icon = ChatActionIcons.Database,
+                    title = stringResource(R.string.stats_codex_quota),
+                    value = quotaPlan,
+                )
+                StatsSectionDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    when (codexQuotaState) {
+                        CodexQuotaState.Loading -> StatsDetailRow(
+                            label = stringResource(R.string.stats_codex_quota_loading),
+                            value = "",
+                        )
+                        CodexQuotaState.Failed -> StatsDetailRow(
+                            label = stringResource(R.string.stats_codex_quota_failed),
+                            value = "",
+                        )
+                        is CodexQuotaState.Loaded -> {
+                            val snapshot = codexQuotaState.snapshot
+                            snapshot.windows.forEach { window ->
+                                StatsDetailRow(
+                                    label = codexWindowLabel(window),
+                                    value = codexWindowValue(window),
+                                )
+                            }
+                            if (snapshot.creditsUnlimited || snapshot.creditsBalance != null) {
+                                StatsDetailRow(
+                                    label = stringResource(R.string.stats_codex_credits),
+                                    value = if (snapshot.creditsUnlimited) {
+                                        stringResource(R.string.stats_codex_credits_unlimited)
+                                    } else {
+                                        snapshot.creditsBalance.orEmpty()
+                                    },
+                                )
+                            }
+                            if (snapshot.resetCreditsAvailable >= 0) {
+                                StatsDetailRow(
+                                    label = stringResource(R.string.stats_codex_reset_credits),
+                                    value = snapshot.resetCreditsAvailable.toString(),
+                                )
+                            }
+                            if (snapshot.windows.isEmpty() &&
+                                !snapshot.creditsUnlimited &&
+                                snapshot.creditsBalance == null &&
+                                snapshot.resetCreditsAvailable < 0
+                            ) {
+                                StatsDetailRow(
+                                    label = stringResource(R.string.stats_codex_quota_failed),
+                                    value = "",
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (stats.hasPerformanceStats) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(6.dp))
                 StatsSectionHeader(
                     icon = ChatActionIcons.Gauge,
                     title = stringResource(R.string.stats_session_title),
                     value = formatTurnsAndSteps(turns = stats.turns, steps = stats.steps),
                 )
                 StatsSectionDivider()
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (stats.llmMs > 0L) {
                         StatsDetailRow(
                             label = stringResource(R.string.stats_llm_time),
@@ -413,7 +480,7 @@ internal fun ContextUsageStatsPopoverPopup(
             }
 
             if (canCompact) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(6.dp))
                 val compactLabel = stringResource(R.string.context_compact_action)
                 TextButton(
                     text = compactLabel,
@@ -422,15 +489,15 @@ internal fun ContextUsageStatsPopoverPopup(
                         onCompact()
                     },
                     minWidth = 0.dp,
-                    minHeight = 34.dp,
-                    cornerRadius = 17.dp,
+                    minHeight = 32.dp,
+                    cornerRadius = 16.dp,
                     colors = ButtonDefaults.textButtonColorsPrimary(),
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 5.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
             if (onOpenTokenUsageDashboard != null) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 TextButton(
                     text = stringResource(R.string.token_usage_open_dashboard),
                     onClick = {
@@ -438,14 +505,20 @@ internal fun ContextUsageStatsPopoverPopup(
                         onOpenTokenUsageDashboard()
                     },
                     minWidth = 0.dp,
-                    minHeight = 32.dp,
-                    cornerRadius = 16.dp,
-                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                    minHeight = 30.dp,
+                    cornerRadius = 15.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
     }
+    // 统计卡走 Miuix GlassTransformPopup 真毛玻璃控件（与附件弹窗、思考胶囊、
+    // 模型选择同一控件）：采样 overlay backdrop 模糊背景，深浅色随主题。
+    // 普通 Popup 独立窗口采样不到背景只能纯黑，手动 glassPanel 在 TopLayer
+    // 静态卡上采样未生效同样纯黑，均已真机证伪，不要再退回去。
+    // 打开可靠性靠调用方两点：点击置 true 不 toggle；measuredHeight 给预估值，
+    // 使 gap 按整卡高度反推、面板停在输入框上方（同思考胶囊做法）。
     val overlayBackdrop = currentGlassOverlayBackdrop()
     if (anchor != null && anchorContent != null && overlayBackdrop != null) {
         TopLayer {
@@ -456,25 +529,30 @@ internal fun ContextUsageStatsPopoverPopup(
                 backdrop = overlayBackdrop,
                 gap = gap,
                 sizing = GlassPopupSizing(
-                    minWidth = 256.dp,
-                    maxWidth = 328.dp,
+                    minWidth = 276.dp,
+                    maxWidth = 324.dp,
                     maxHeight = maxHeight,
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 onMeasured = onMeasured,
                 anchorContent = anchorContent,
                 content = body,
             )
         }
     } else if (show) {
-        ChatStatsPopoverPopup(onDismissRequest = onDismissRequest, content = body)
+        ChatStatsPopoverPopup(
+            onDismissRequest = onDismissRequest,
+            maxHeight = maxHeight,
+            content = body,
+        )
     }
 }
 
 @Composable
 internal fun ChatStatsPopoverPopup(
     onDismissRequest: () -> Unit,
+    maxHeight: Dp = 760.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -486,13 +564,14 @@ internal fun ChatStatsPopoverPopup(
         properties = PopupProperties(focusable = true),
     ) {
         val cardModifier = Modifier
-            .widthIn(min = 256.dp, max = 328.dp)
+            .widthIn(min = 276.dp, max = 324.dp)
+            .heightIn(max = maxHeight)
             .dropShadow(
                 shape = RoundedCornerShape(18.dp),
                 shadow = Shadow(radius = 16.dp, color = Color.Black, alpha = 0.12f),
             )
             .squircleSurface(
-                color = MiuixTheme.colorScheme.surfaceContainer,
+                color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
                 cornerRadius = 18.dp,
             )
             .squircleBorder(
@@ -502,7 +581,9 @@ internal fun ChatStatsPopoverPopup(
             )
 
         Column(
-            modifier = cardModifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = cardModifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             content = content,
         )
     }
@@ -535,7 +616,7 @@ private fun StatsSectionHeader(
                 text = title,
                 style = MiuixTheme.textStyles.footnote1.copy(
                     fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    lineHeight = 17.sp,
                     fontWeight = FontWeight.Medium,
                 ),
                 color = primaryColor,
@@ -549,7 +630,7 @@ private fun StatsSectionHeader(
                 text = value,
                 style = MiuixTheme.textStyles.footnote1.copy(
                     fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    lineHeight = 17.sp,
                     fontWeight = FontWeight.Medium,
                     fontFeatureSettings = "tnum",
                 ),
@@ -565,7 +646,7 @@ private fun StatsSectionDivider() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 10.dp)
+            .padding(top = 4.dp, bottom = 5.dp)
             .height(0.5.dp)
             .background(MiuixTheme.colorScheme.dividerLine),
     )
@@ -587,24 +668,25 @@ private fun StatsDetailRow(
             text = label,
             style = MiuixTheme.textStyles.footnote1.copy(
                 fontSize = 12.sp,
-                lineHeight = 18.sp,
+                lineHeight = 16.sp,
             ),
             color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
         )
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(10.dp))
         Text(
             text = value,
             style = MiuixTheme.textStyles.footnote1.copy(
                 fontSize = 12.sp,
-                lineHeight = 18.sp,
+                lineHeight = 16.sp,
                 fontFeatureSettings = "tnum",
             ),
             color = valueColor,
             textAlign = TextAlign.End,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
     }
 }
@@ -625,7 +707,7 @@ private fun StatsOutputRow(
             text = stringResource(R.string.stats_output),
             style = MiuixTheme.textStyles.footnote1.copy(
                 fontSize = 12.sp,
-                lineHeight = 18.sp,
+                lineHeight = 16.sp,
             ),
             color = labelColor,
         )
@@ -649,7 +731,7 @@ private fun StatsOutputRow(
             text = text,
             style = MiuixTheme.textStyles.footnote1.copy(
                 fontSize = 12.sp,
-                lineHeight = 18.sp,
+                lineHeight = 16.sp,
                 fontFeatureSettings = "tnum",
             ),
             textAlign = TextAlign.End,
@@ -688,6 +770,45 @@ private class StatsPopoverPositionProvider(
         }
         return IntOffset(x, y)
     }
+}
+
+@Composable
+private fun codexWindowLabel(window: CodexQuotaWindow): String = when {
+    window.limitSeconds == 18_000L -> stringResource(R.string.stats_codex_window_5h)
+    window.limitSeconds == 604_800L -> stringResource(R.string.stats_codex_window_weekly)
+    window.limitSeconds == 86_400L -> stringResource(R.string.stats_codex_window_daily)
+    window.limitSeconds > 0L && window.limitSeconds % 86_400L == 0L ->
+        stringResource(R.string.stats_codex_window_days, (window.limitSeconds / 86_400L).toInt())
+    window.limitSeconds > 0L && window.limitSeconds % 3_600L == 0L ->
+        stringResource(R.string.stats_codex_window_hours, (window.limitSeconds / 3_600L).toInt())
+    else -> stringResource(R.string.stats_codex_window_generic)
+}
+
+@Composable
+private fun codexWindowValue(window: CodexQuotaWindow): String {
+    val remaining = window.remainingPercent
+    val remainingText = if (remaining % 1.0 == 0.0) {
+        remaining.roundToInt().toString()
+    } else {
+        "%.1f".format(Locale.US, remaining)
+    }
+    val resetText = codexResetTimeText(window.resetAtEpochSec)
+    return if (resetText == null) {
+        stringResource(R.string.stats_codex_remaining, remainingText)
+    } else {
+        stringResource(R.string.stats_codex_remaining_reset, remainingText, resetText)
+    }
+}
+
+/** 今天重置只显示时分，跨天带月/日，避免弹窗行过长。 */
+private fun codexResetTimeText(resetAtEpochSec: Long): String? {
+    if (resetAtEpochSec <= 0L) return null
+    val reset = java.util.Calendar.getInstance().apply { timeInMillis = resetAtEpochSec * 1_000L }
+    val now = java.util.Calendar.getInstance()
+    val sameDay = reset.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR) &&
+        reset.get(java.util.Calendar.DAY_OF_YEAR) == now.get(java.util.Calendar.DAY_OF_YEAR)
+    val pattern = if (sameDay) "HH:mm" else "M/d HH:mm"
+    return java.text.SimpleDateFormat(pattern, Locale.getDefault()).format(reset.time)
 }
 
 @Composable

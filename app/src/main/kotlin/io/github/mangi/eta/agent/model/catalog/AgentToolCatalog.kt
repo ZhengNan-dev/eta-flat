@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.model.catalog
 
+import io.github.mangi.eta.agent.goal.AgentGoalToolCatalog
 import io.github.mangi.eta.agent.inspect.AppInspectToolCatalog
 import io.github.mangi.eta.agent.plugin.tool.AgentPluginToolCatalog
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
@@ -25,15 +26,24 @@ internal object AgentToolCatalog {
         memoryWritable: Boolean = true,
         capabilities: AgentToolCapabilities = AgentToolCapabilities(rootAvailable = true),
         localWebSearch: Boolean = true,
+        goalTools: Boolean = false,
         disabledTools: Set<String> = emptySet(),
     ): JSONArray =
         capabilities.project(JSONArray().also { tools ->
             AgentTaskListToolCatalog.appendTo(tools)
+            if (goalTools) {
+                AgentGoalToolCatalog.appendTo(tools)
+            }
             AgentUserQuestionToolCatalog.appendTo(tools)
             AgentContextAppToolCatalog.appendTo(tools)
             if (appInspectTools) {
                 AppInspectToolCatalog.appendTo(tools, advanced = appInspectAdvanced)
             }
+            AgentContextAppToolCatalog.appendAppFunctions(
+                tools = tools,
+                allowList = deviceDirectTools,
+                allowExecute = deviceSensitiveActionTools,
+            )
             AgentGestureToolCatalog.appendTo(tools)
             AgentTextSystemToolCatalog.appendTo(tools)
             AgentDeviceToolCatalog.appendTo(
@@ -52,7 +62,10 @@ internal object AgentToolCatalog {
                 githubInstall = skillGitHubInstall,
             )
             AgentPluginToolCatalog.appendTo(tools)
-            if (memoryTools) AgentMemoryToolCatalog.appendTo(tools, writable = memoryWritable)
+            if (memoryTools) {
+                AgentMemoryToolCatalog.appendTo(tools, writable = memoryWritable)
+                AgentMindToolCatalog.appendTo(tools, writable = memoryWritable)
+            }
             if (terminalTools) {
                 AgentFileVisionToolCatalog.appendTo(tools)
                 AgentTerminalToolCatalog.appendTo(tools)

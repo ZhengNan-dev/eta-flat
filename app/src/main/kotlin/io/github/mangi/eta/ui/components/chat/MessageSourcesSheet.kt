@@ -71,7 +71,7 @@ internal fun MessageSourcesPill(
         modifier = modifier
             .height(28.dp)
             .clip(shape)
-            .background(MiuixTheme.colorScheme.surfaceContainer, shape)
+            .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f), shape)
             .clickable { showSheet = true }
             .padding(start = 10.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -183,7 +183,7 @@ private fun MessageSourceRow(
                 .padding(top = 1.dp)
                 .size(24.dp)
                 .clip(CircleShape)
-                .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+                .background(MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)),
             contentAlignment = Alignment.Center,
         ) {
             Text(

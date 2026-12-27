@@ -9,11 +9,11 @@ import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
-import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
+import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
+import io.github.mangi.eta.agent.widget.WidgetActivityPayload
 import io.github.mangi.eta.data.db.ChunkedTextDao
-import io.github.mangi.eta.data.db.ConversationContextCheckpointEntity
 import io.github.mangi.eta.data.db.ConversationEntity
 import io.github.mangi.eta.data.db.ConversationMetadata
 import io.github.mangi.eta.data.db.ConversationDao
@@ -33,6 +33,7 @@ import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.CompactionOutcome
+import io.github.mangi.eta.ui.model.ModelRetryInfoUi
 import io.github.mangi.eta.ui.model.MessageSourceUi
 import io.github.mangi.eta.ui.model.SessionStatsFold
 import io.github.mangi.eta.ui.model.SessionStatsPrefixState
@@ -427,7 +428,7 @@ internal object AgentConversationStore {
 
                     TYPE_TOOL -> {
                         if (row.toolName == AgentSubagentToolCatalog.TOOL_NAME ||
-                            row.toolName == AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME
+                            row.toolName == "handoff_to_executor"
                         ) {
                             if (row.inputTokens != null || row.outputTokens != null || row.cachedTokens != null) {
                                 fold.acceptSubagent(
@@ -490,10 +491,12 @@ internal object AgentConversationStore {
             is ToolActivityMessageUi -> message.copy(
                 argumentsSummary = message.argumentsSummary.take(256),
                 command = message.command?.let { raw ->
-                    if (FileActivityPayload.isEncoded(raw)) {
-                        FileActivityPayload.sanitizeForWire(raw, 512)
-                    } else {
-                        raw.take(256)
+                    when {
+                        FileActivityPayload.isEncoded(raw) ->
+                            FileActivityPayload.sanitizeForWire(raw, 512)
+                        message.toolName == AgentWidgetToolCatalog.TOOL_NAME ->
+                            WidgetActivityPayload.sanitizeForWire(raw)
+                        else -> raw.take(256)
                     }
                 },
                 resultSummary = message.resultSummary?.take(256),
@@ -649,11 +652,13 @@ internal object AgentConversationStore {
                 sortIndex = sortIndex,
                 type = TYPE_SYSTEM_NOTICE,
                 content = code.wireValue,
-                // 系统通知复用空闲的 argumentsSummary 列持久化压缩摘要、覆盖轮数与显式终态，无需数据库迁移。
-                argumentsSummary = if (code == SystemNoticeCode.ContextCompaction) {
-                    encodeCompactionPayload(summaryText, coveredUserTurns, compactionOutcome)
-                } else {
-                    null
+                // 系统通知复用空闲的 argumentsSummary 列持久化结构化状态（压缩摘要 / 重试计数），无需数据库迁移。
+                argumentsSummary = when (code) {
+                    SystemNoticeCode.ContextCompaction ->
+                        encodeCompactionPayload(summaryText, coveredUserTurns, compactionOutcome)
+                    SystemNoticeCode.ModelRetry ->
+                        encodeRetryPayload(retryInfo)
+                    else -> null
                 },
                 resultSummary = detail,
                 contextTokens = contextTokens ?: tokensBefore ?: if (code == SystemNoticeCode.ContextCompaction) null else usage?.contextTokens,
@@ -685,7 +690,7 @@ internal object AgentConversationStore {
             is ToolActivityMessageUi -> {
                 val subUsage = if (
                     (toolName == AgentSubagentToolCatalog.TOOL_NAME ||
-                        toolName == AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME) &&
+                        toolName == "handoff_to_executor") &&
                     !command.isNullOrBlank()
                 ) {
                     SubagentActivitySnapshot.decode(command)?.usage?.takeIf {
@@ -787,6 +792,11 @@ internal object AgentConversationStore {
                 } else {
                     CompactionPayload.Empty
                 }
+                val retryInfo = if (code == SystemNoticeCode.ModelRetry) {
+                    decodeRetryPayload(argumentsSummary)
+                } else {
+                    null
+                }
                 SystemNoticeMessageUi(
                     id = id,
                     code = code,
@@ -802,6 +812,7 @@ internal object AgentConversationStore {
                     summaryText = payload.summaryText,
                     coveredUserTurns = payload.coveredUserTurns,
                     compactionOutcome = payload.outcome,
+                    retryInfo = retryInfo,
                 )
             }
 
@@ -948,7 +959,40 @@ internal object AgentConversationStore {
         return CompactionPayload(summaryText = text)
     }
 
+    private fun encodeRetryPayload(info: ModelRetryInfoUi?): String? {
+        info ?: return null
+        if (info.attempt <= 0 && info.maxAttempts <= 0) return null
+        return JSONObject().apply {
+            put("schema", MODEL_RETRY_PAYLOAD_SCHEMA_V1)
+            put("attempt", info.attempt)
+            put("max_attempts", info.maxAttempts)
+            put("delay_ms", info.delayMs)
+            if (info.reasonCode.isNotBlank()) put("reason_code", info.reasonCode)
+            put("recovered", info.recovered)
+        }.toString()
+    }
+
+    private fun decodeRetryPayload(raw: String?): ModelRetryInfoUi? {
+        val text = raw?.trim().orEmpty()
+        if (!text.startsWith("{") || !text.contains("\"$MODEL_RETRY_PAYLOAD_SCHEMA_V1\"")) return null
+        val parsed = runCatching { JSONObject(text) }.getOrNull() ?: return null
+        if (parsed.optString("schema") != MODEL_RETRY_PAYLOAD_SCHEMA_V1) return null
+        val attempt = parsed.optInt("attempt", 0).takeIf { it > 0 } ?: return null
+        val maxAttempts = parsed.optInt("max_attempts", 0).coerceAtLeast(0)
+        val delayMs = parsed.optInt("delay_ms", 0).coerceAtLeast(0)
+        val reasonCode = parsed.optString("reason_code").orEmpty()
+        val recovered = parsed.optBoolean("recovered", false)
+        return ModelRetryInfoUi(
+            attempt = attempt,
+            maxAttempts = maxAttempts,
+            delayMs = delayMs,
+            reasonCode = reasonCode,
+            recovered = recovered,
+        )
+    }
+
     private const val COMPACTION_PAYLOAD_SCHEMA_V1 = "eta_compaction_v1"
+    private const val MODEL_RETRY_PAYLOAD_SCHEMA_V1 = "eta_model_retry_v1"
     private const val TYPE_USER = "user"
     private const val TYPE_ASSISTANT = "assistant"
     private const val TYPE_SYSTEM_NOTICE = "system_notice"

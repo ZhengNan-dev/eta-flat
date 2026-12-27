@@ -1,6 +1,7 @@
 package io.github.mangi.eta.data.repository
 
 import android.content.SharedPreferences
+import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.datastore.SettingsDataStore
@@ -9,6 +10,7 @@ import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
 import io.github.mangi.eta.data.model.AssistantOverlaySettings
+import io.github.mangi.eta.data.model.CardGenerationSettings
 import io.github.mangi.eta.data.model.ConversationTitleSettings
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
@@ -54,6 +56,12 @@ internal object RuntimeConfigRepository {
 
     suspend fun setConversationTitleSettings(settings: ConversationTitleSettings) {
         SettingsDataStore.setConversationTitleSettings(settings)
+    }
+
+    fun cardGenerationSettingsFlow() = SettingsDataStore.cardGenerationSettingsFlow()
+
+    suspend fun setCardGenerationSettings(settings: CardGenerationSettings) {
+        SettingsDataStore.setCardGenerationSettings(settings)
     }
 
     fun assistantOverlaySettingsFlow() = SettingsDataStore.assistantOverlaySettingsFlow()
@@ -164,6 +172,65 @@ internal object RuntimeConfigRepository {
     }
 
     /**
+     * 解析独立卡片生成模型配置。
+     *
+     * 未选择模型、模型被停用/删除或服务商缺失时返回 `null`，由调用方安全回退到原有内联
+     * eta-widget，而不是悄悄改用主模型走额外调用。模型可用时强制关闭全部工具、托管联网、
+     * 自动压缩、子代理与 Ultra，思考默认降到模型支持的最低档（不得对强制思考模型硬设 OFF）；用户在卡片生成设置里显式选了档位时按所选档位（经能力表归一化）。
+     */
+    suspend fun cardGenerationRuntimeConfig(): AgentModelClient.ModelConfig? {
+        val settings = SettingsDataStore.cardGenerationSettings()
+        val customModelId = settings.modelId?.takeIf { it.isNotBlank() } ?: return null
+        ProviderRepository.ensureBuiltInsMerged()
+        val (provider, model) = ProviderRepository.allProviders().enabledModel(customModelId)
+            ?: return null
+        return applyCardGenerationSettings(buildRuntimeConfig(provider, model), settings)
+    }
+
+    internal fun applyCardGenerationSettings(
+        base: AgentModelClient.ModelConfig,
+        settings: CardGenerationSettings,
+    ): AgentModelClient.ModelConfig {
+        val explicitEffort = settings.resolvedReasoningEffort
+        val capabilities = base.reasoningCapabilities
+        val effort = when {
+            explicitEffort != null -> when {
+                capabilities != null -> capabilities.normalize(explicitEffort)
+                explicitEffort == ReasoningEffort.OFF -> ReasoningEffort.OFF
+                else -> base.effectiveReasoningEffort
+            }
+            capabilities != null -> {
+                val selectable = capabilities.selectableEfforts
+                when {
+                    !capabilities.mandatory && ReasoningEffort.OFF in selectable -> ReasoningEffort.OFF
+                    else -> selectable
+                        .filter { it != ReasoningEffort.OFF && it != ReasoningEffort.DEFAULT }
+                        .minByOrNull(ReasoningEffort::rank)
+                        ?: ReasoningEffort.DEFAULT
+                }
+            }
+            else -> ReasoningEffort.OFF
+        }
+        return base.copy(
+            hostedWebSearchEnabled = false,
+            terminalTools = false,
+            browserTools = false,
+            deviceDirectTools = false,
+            deviceSensitiveReadTools = false,
+            deviceSensitiveActionTools = false,
+            appInspectTools = false,
+            appInspectAdvanced = false,
+            autoCompactionEnabled = false,
+            subagentTools = false,
+            ultraMode = false,
+            skillGitHubTools = false,
+            toolProfile = AgentToolProfile.PURE_CHAT.wireValue,
+            thinkingEnabled = effort.enablesReasoning,
+            reasoningEffort = effort,
+        )
+    }
+
+    /**
      * 解析 Subagent 实际运行所用的模型配置。
      *
      * 指定了独立子模型且该模型仍处于启用状态时优先使用子模型，否则平滑回退到主模型；
@@ -205,96 +272,13 @@ internal object RuntimeConfigRepository {
             appInspectTools = primaryConfig.appInspectTools,
             appInspectAdvanced = primaryConfig.appInspectAdvanced,
             subagentTools = false,
-            orchestratorEnabled = false,
+            ultraMode = false,
             toolProfile = primaryConfig.toolProfile,
             skillGitHubTools = primaryConfig.skillGitHubTools,
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
             autoCompactionEnabled = primaryConfig.autoCompactionEnabled,
         )
-    }
-
-    /**
-     * 解析双阶段编排器（Executor 执行层）所用的模型与思考配置。
-     *
-     * 复用 [SettingsDataStore.subagentSettings]：
-     * - 若用户配置了独立副模型或显式思考档位，优先尊重用户配置；
-     * - 若未配置独立副模型且未显式指定思考档位（沿用主模型），在模型支持时自动平滑降档以加快执行。
-     */
-    suspend fun executorRuntimeConfig(
-        primaryConfig: AgentModelClient.ModelConfig,
-    ): AgentModelClient.ModelConfig {
-        val settings = SettingsDataStore.subagentSettings()
-        val secondaryModelId = settings.modelId?.takeIf { it.isNotBlank() }
-        val resolvedSecondary = if (secondaryModelId != null) {
-            ProviderRepository.ensureBuiltInsMerged()
-            ProviderRepository.allProviders().enabledModel(secondaryModelId)
-        } else {
-            null
-        }
-        val base = resolvedSecondary?.let { (provider, model) ->
-            buildRuntimeConfig(provider, model)
-        } ?: primaryConfig
-        return resolveExecutorConfig(
-            primaryConfig = primaryConfig,
-            resolvedBase = base,
-            hasExplicitSecondaryModel = resolvedSecondary != null,
-            explicitEffort = settings.resolvedReasoningEffort,
-        )
-    }
-
-    internal fun resolveExecutorConfig(
-        primaryConfig: AgentModelClient.ModelConfig,
-        resolvedBase: AgentModelClient.ModelConfig,
-        hasExplicitSecondaryModel: Boolean,
-        explicitEffort: ReasoningEffort?,
-    ): AgentModelClient.ModelConfig {
-        val capabilities = resolvedBase.reasoningCapabilities
-        val effort = when {
-            explicitEffort != null -> when {
-                capabilities != null -> capabilities.normalize(explicitEffort)
-                explicitEffort == ReasoningEffort.OFF -> ReasoningEffort.OFF
-                else -> resolvedBase.effectiveReasoningEffort
-            }
-            hasExplicitSecondaryModel -> resolvedBase.effectiveReasoningEffort
-            else -> downshiftEffortForExecutor(primaryConfig.effectiveReasoningEffort, capabilities)
-        }
-        return resolvedBase.copy(
-            terminalTools = primaryConfig.terminalTools,
-            browserTools = primaryConfig.browserTools,
-            deviceDirectTools = primaryConfig.deviceDirectTools,
-            deviceSensitiveReadTools = primaryConfig.deviceSensitiveReadTools,
-            deviceSensitiveActionTools = primaryConfig.deviceSensitiveActionTools,
-            appInspectTools = primaryConfig.appInspectTools,
-            appInspectAdvanced = primaryConfig.appInspectAdvanced,
-            subagentTools = false,
-            orchestratorEnabled = false,
-            toolProfile = primaryConfig.toolProfile,
-            skillGitHubTools = primaryConfig.skillGitHubTools,
-            thinkingEnabled = effort.enablesReasoning,
-            reasoningEffort = effort,
-            autoCompactionEnabled = primaryConfig.autoCompactionEnabled,
-        )
-    }
-
-    private fun downshiftEffortForExecutor(
-        primaryEffort: ReasoningEffort,
-        capabilities: ModelReasoningCapabilities?,
-    ): ReasoningEffort {
-        val shouldDownshift = primaryEffort in setOf(
-            ReasoningEffort.DEFAULT,
-            ReasoningEffort.HIGH,
-            ReasoningEffort.XHIGH,
-            ReasoningEffort.MAX,
-        )
-        if (!shouldDownshift || capabilities == null || capabilities.mandatory) return primaryEffort
-        val selectable = capabilities.selectableEfforts
-        return when {
-            ReasoningEffort.LOW in selectable -> ReasoningEffort.LOW
-            primaryEffort.rank > ReasoningEffort.MEDIUM.rank && ReasoningEffort.MEDIUM in selectable ->
-                ReasoningEffort.MEDIUM
-            else -> primaryEffort
-        }
     }
 
     suspend fun selectedProvider(): ProviderSetting? {
@@ -424,11 +408,16 @@ internal object RuntimeConfigRepository {
     }
 
     fun reasoningCapabilities(provider: ProviderSetting, model: Model): ModelReasoningCapabilities? {
+        // 用户自加的网关提供商：/models 一般不返回思考能力，未知默认按支持思考，
+        // 已导入的旧模型也立即生效；内置官方提供商仍只认目录与远端元数据。
+        val gatewayDefault = !provider.isBuiltIn &&
+            ProviderConnectionProfile.forAuthMode(provider.authMode) == null
         val effectiveProtocol = provider.effectiveProtocolFor(model)
         if (effectiveProtocol.isGemini) {
-            if (effectiveProtocol.isVertexAi) return GeminiModelCapabilities.resolveVertexReasoning(model)
             if (effectiveProtocol == ApiProtocol.GEMINI_GENERATE_CONTENT) {
                 return GeminiModelCapabilities.resolveGenerateContentReasoning(model)
+                    ?: ReasoningCapabilityResolver.gatewayDefaultCapabilities(model.modelId)
+                        .takeIf { gatewayDefault && model.effectiveReasoning != false }
             }
             return GeminiModelCapabilities.resolveReasoning(model)
         }
@@ -440,6 +429,7 @@ internal object RuntimeConfigRepository {
             sourceType = if (inferOpenAiCatalog) ProviderSourceTypes.OPENAI else sourceType,
             model = model,
             inferExactCatalogModel = inferOpenAiCatalog,
+            defaultUnknownToThinking = gatewayDefault,
         )
     }
 

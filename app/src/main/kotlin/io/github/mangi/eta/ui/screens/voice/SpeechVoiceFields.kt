@@ -8,6 +8,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.stringResource
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.TtsProvider
+import io.github.mangi.eta.data.model.isDoubaoTtsV3
+import io.github.mangi.eta.data.model.resolvedTtsModelId
 import io.github.mangi.eta.ui.components.GlassSpinnerPreference
 import io.github.mangi.eta.ui.components.SettingsTextField
 import top.yukonga.miuix.kmp.basic.DropdownItem
@@ -35,7 +37,8 @@ internal fun SpeechVoiceSection(store: SpeechSettingsStore) {
         TtsProvider.MIMO -> settings.mimoTts.voice
         TtsProvider.DEEPSEEK -> settings.deepseekTts.voice
     }
-    val presets = SpeechVoicePresets.forProvider(settings.tts)
+    val doubaoV3 = settings.tts == TtsProvider.DOUBAO && settings.doubaoTts.isDoubaoTtsV3()
+    val presets = SpeechVoicePresets.forProvider(settings.tts, doubaoV3 = doubaoV3)
     val presetIndex = presets.indexOfFirst { it.id == voice }
     var editingCustom by rememberSaveable(settings.tts) { mutableStateOf(false) }
     val custom = editingCustom || presetIndex < 0
@@ -86,17 +89,21 @@ internal fun SpeechVoiceSection(store: SpeechSettingsStore) {
             SpeechDeliveryFields(store)
         }
         SpeechNote(
-            stringResource(
-                when (settings.tts) {
-                    TtsProvider.QWEN -> R.string.speech_qwen_voice_note
-                    TtsProvider.DOUBAO -> R.string.speech_doubao_voice_note
-                    TtsProvider.GEMINI -> R.string.speech_gemini_voice_note
-                    TtsProvider.MINIMAX -> R.string.speech_minimax_voice_note
-                    TtsProvider.MIMO -> R.string.speech_mimo_voice_note
-                    TtsProvider.DEEPSEEK -> R.string.speech_deepseek_voice_note
-                    TtsProvider.NONE, TtsProvider.SYSTEM -> error("No synthesis provider")
-                },
-            ),
+            if (doubaoV3) {
+                stringResource(R.string.speech_doubao_v3_voice_note, settings.doubaoTts.resolvedTtsModelId())
+            } else {
+                stringResource(
+                    when (settings.tts) {
+                        TtsProvider.QWEN -> R.string.speech_qwen_voice_note
+                        TtsProvider.DOUBAO -> R.string.speech_doubao_voice_note
+                        TtsProvider.GEMINI -> R.string.speech_gemini_voice_note
+                        TtsProvider.MINIMAX -> R.string.speech_minimax_voice_note
+                        TtsProvider.MIMO -> R.string.speech_mimo_voice_note
+                        TtsProvider.DEEPSEEK -> R.string.speech_deepseek_voice_note
+                        TtsProvider.NONE, TtsProvider.SYSTEM -> error("No synthesis provider")
+                    },
+                )
+            },
         )
     }
 }

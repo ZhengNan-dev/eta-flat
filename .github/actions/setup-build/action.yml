@@ -11,10 +11,26 @@ runs:
         java-version: "25"
 
     # setup-gradle 默认执行 Gradle Wrapper 校验，无需单独的校验步骤
+    # cache-read-only 必须关：默认只在 main/master 分支写缓存，
+    # 本仓库在 sync/** 分支构建，不关的话缓存永远写不进去，
+    # 每次构建都要重新下载全部 Gradle 依赖。
     - name: 配置 Gradle
       uses: gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6
       with:
         cache-provider: basic
+        cache-read-only: false
+
+    # Robolectric 在测试运行时把 android-all、nativeruntime 等 jar
+    # 下载到 ~/.m2/repository，不走 Gradle 依赖解析，setup-gradle 的
+    # 缓存覆盖不到；单独缓存这一目录，避免每次构建重新下载、
+    # 也避免 Maven Central 429 限流导致构建失败。
+    - name: 缓存 Robolectric 运行时依赖
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ~/.m2/repository
+        key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+        restore-keys: |
+          robolectric-${{ runner.os }}-
 
     - name: 配置 Android SDK 工具
       uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4

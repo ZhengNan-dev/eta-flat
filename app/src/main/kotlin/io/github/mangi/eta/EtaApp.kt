@@ -33,6 +33,7 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
         AppStrings.init(this)
         CrashReportStore.install(this)
         Prefs.initLocal(this)
+        io.github.mangi.eta.agent.purge.PurgeRuntime.attach(this)
         if (!AppProcessPolicy.shouldInitializeFullRuntime(Application.getProcessName(), packageName)) {
             return
         }

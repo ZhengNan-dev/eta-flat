@@ -77,6 +77,9 @@
 
     <!-- 三期 3B：实时底部任务清单与工作过程归档 -->
     <string name="tool_update_task_list">更新任务清单</string>
+    <string name="tool_create_goal">创建目标</string>
+    <string name="tool_get_goal">查看目标</string>
+    <string name="tool_update_goal">更新目标</string>
     <string name="task_list_progress_running">%1$d/%2$d · 正在：%3$s</string>
     <string name="task_list_progress_completed">%1$d/%2$d · 全部完成</string>
     <string name="task_list_progress_paused">%1$d/%2$d · %3$s</string>
@@ -86,9 +89,7 @@
 
     <!-- 三期 3C：外层全局界面 ChatGPT 极简化 -->
     <string name="flat_pane_brand_title">Eta</string>
-    <string name="flat_pane_new_chat">新建对话</string>
     <string name="flat_pane_search_hint">搜索对话</string>
-    <string name="flat_pane_search_open">搜索历史对话</string>
     <string name="flat_settings_search_hint">搜索设置</string>
     <string name="flat_settings_search_empty">未找到匹配的设置项</string>
     <string name="flat_settings_about_menu">关于与帮助</string>
@@ -102,4 +103,7 @@
     <string name="flat_reasoning_short_high">高</string>
     <string name="flat_reasoning_short_xhigh">超高</string>
     <string name="flat_reasoning_short_max">最高</string>
+    <string name="rich_widget_title">交互小组件</string>
+    <string name="rich_widget_view">查看小组件</string>
+    <string name="rich_widget_view_source">查看源码</string>
 </resources>

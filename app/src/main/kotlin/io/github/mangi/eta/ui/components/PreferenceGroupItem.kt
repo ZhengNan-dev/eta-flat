@@ -32,7 +32,7 @@ internal fun PreferenceGroupItem(
             bottomEnd = if (isLast) radius else 0.dp,
         )
     } else {
-        Modifier.background(colors.surfaceContainer)
+        Modifier.background(colors.surfaceContainer.copy(alpha = 0.85f))
     }
     CompositionLocalProvider(LocalContentColor provides colors.onSurfaceContainer) {
         Column(

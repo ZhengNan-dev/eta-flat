@@ -83,7 +83,7 @@ internal object ProviderSourceRegistry {
 
     private fun sourceTypeFromProviderId(providerId: String?): String? =
         when (providerId) {
-            BuiltinProviders.OPENAI_ID -> ProviderSourceTypes.OPENAI
+            BuiltinProviders.OPENAI_ID, BuiltinProviders.CODEX_ID -> ProviderSourceTypes.OPENAI
             BuiltinProviders.XAI_ID -> ProviderSourceTypes.XAI
             BuiltinProviders.GEMINI_ID -> ProviderSourceTypes.GEMINI
             BuiltinProviders.ANTHROPIC_ID -> ProviderSourceTypes.ANTHROPIC

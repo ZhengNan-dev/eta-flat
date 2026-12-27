@@ -793,10 +793,3 @@ private fun formatSliderValue(value: Float): String {
         ((value * 100f).roundToInt() / 100f).toString()
     }
 }
-
-/** 供外部布局复用的控件默认值快照（只读）。 */
-internal fun interactiveUiDefaults(spec: InteractiveUiSpec): Map<String, List<String>> {
-    val out = LinkedHashMap<String, List<String>>()
-    seedAnswers(spec, out)
-    return out
-}

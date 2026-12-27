@@ -80,8 +80,7 @@ internal fun VirtualDisplayMicroLens(
         }
     }
 
-    val surfaceStyle = rememberAgentOverlaySurfaceStyle()
-    val idleBorder = surfaceStyle.stageFrameBorder
+    val idleBorder = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.14f)
     val activeBorder = accent.copy(alpha = 0.78f)
     val lensShape = RoundedCornerShape(6.dp)
 
@@ -94,7 +93,7 @@ internal fun VirtualDisplayMicroLens(
                 scaleY = scale
             }
             .clip(lensShape)
-            .background(surfaceStyle.stageFrameFill)
+            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
             .drawWithContent {
                 drawContent()
                 val strokePx = 0.85.dp.toPx()
@@ -164,12 +163,11 @@ internal fun VirtualDisplayStageSection(
     onSwipeCanvas: (Float, Float, Float, Float, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val surfaceStyle = rememberAgentOverlaySurfaceStyle()
     val frameShape = RoundedCornerShape(StageCanvasCorner)
     val borderColor = if (snapshot.userControlling || isPaused) {
         accent.copy(alpha = 0.42f)
     } else {
-        surfaceStyle.stageFrameBorder
+        MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     }
 
     Column(
@@ -184,7 +182,7 @@ internal fun VirtualDisplayStageSection(
                 .height(StageCanvasHeight)
                 .aspectRatio(snapshot.aspectRatio, matchHeightConstraintsFirst = true)
                 .clip(frameShape)
-                .background(surfaceStyle.stageFrameFill)
+                .background(MiuixTheme.colorScheme.surfaceContainerHigh)
                 .border(width = 0.75.dp, color = borderColor, shape = frameShape)
                 .pointerInput(snapshot.displayId, snapshot.userControlling, isPaused) {
                     val touchSlopPx = viewConfiguration.touchSlop
@@ -301,7 +299,6 @@ internal fun VirtualDisplayStageSection(
                 ),
                 highlighted = snapshot.userControlling || isPaused,
                 accent = accent,
-                surfaceStyle = surfaceStyle,
                 onClick = {
                     if (snapshot.userControlling || isPaused) onResumeAuto() else onTakeOver()
                 },
@@ -311,7 +308,6 @@ internal fun VirtualDisplayStageSection(
                 label = stringResource(R.string.overlay_virtual_fullscreen),
                 highlighted = false,
                 accent = accent,
-                surfaceStyle = surfaceStyle,
                 onClick = onFullscreen,
             )
         }
@@ -323,19 +319,12 @@ private fun StagePillButton(
     label: String,
     highlighted: Boolean,
     accent: Color,
-    surfaceStyle: AgentOverlaySurfaceStyle,
     onClick: () -> Unit,
 ) {
-    val pillShape = RoundedCornerShape(13.5.dp)
     val bg = if (highlighted) {
         accent.copy(alpha = 0.16f)
     } else {
-        surfaceStyle.controlFill
-    }
-    val borderColor = if (highlighted) {
-        accent.copy(alpha = 0.30f)
-    } else {
-        surfaceStyle.controlBorderColor
+        MiuixTheme.colorScheme.surfaceContainerHigh
     }
     val textColor = if (highlighted) {
         accent
@@ -345,9 +334,8 @@ private fun StagePillButton(
     Box(
         modifier = Modifier
             .height(27.dp)
-            .clip(pillShape)
+            .clip(RoundedCornerShape(13.5.dp))
             .background(bg)
-            .border(0.6.dp, borderColor, pillShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -438,8 +426,6 @@ private fun VirtualTouchEffectOverlay(
     }
 }
 
-private const val VIRTUAL_TOUCH_SCALE = 0.64f
-
 /**
  * 破壁移交全屏放大过渡层（Seamless Materialize Overlay）。
  *
@@ -493,9 +479,9 @@ internal fun VirtualDisplayMaterializeOverlay(
     }
 }
 
+private const val VIRTUAL_TOUCH_SCALE = 0.64f
 private val StageMattePadding = 10.dp
 private val StageCanvasCorner = 18.dp
 internal val StageCanvasHeight = 336.dp
 internal val StageCapsuleWidth = 296.dp
-internal val MicroLensCapsuleWidth = 264.dp
 internal val DefaultCapsuleWidth = 248.dp

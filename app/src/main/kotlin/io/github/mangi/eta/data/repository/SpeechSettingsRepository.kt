@@ -8,7 +8,6 @@ import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.model.AsrProvider
 import io.github.mangi.eta.data.model.DeepSeekAsrConfig
-import io.github.mangi.eta.data.model.DeepSeekTtsConfig
 import io.github.mangi.eta.data.model.SpeechCredentials
 import io.github.mangi.eta.data.model.SpeechSettings
 import io.github.mangi.eta.data.model.TtsProvider

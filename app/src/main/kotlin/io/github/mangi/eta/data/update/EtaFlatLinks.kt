@@ -1,34 +1,28 @@
 package io.github.mangi.eta.data.update
 
 /**
- * Eta Flat 公开仓库、反馈通道、交流群与双网盘更新链接集中配置。
+ * Eta X 仓库与反馈链接集中配置。
  */
 internal object EtaFlatLinks {
-    const val REPO_URL = "https://github.com/ZhengNan-dev/eta-flat"
-    const val ISSUES_URL = "https://github.com/ZhengNan-dev/eta-flat/issues"
-    const val LATEST_RELEASE_API_URL = "https://api.github.com/repos/ZhengNan-dev/eta-flat/releases/latest"
-    const val LATEST_RELEASE_WEB_URL = "https://github.com/ZhengNan-dev/eta-flat/releases/latest"
-    const val UPSTREAM_REPO_URL = "https://github.com/Mangi-11/Eta"
+    const val REPO_URL = "https://github.com/soilllak/eta-flat"
+    const val ISSUES_URL = "https://github.com/soilllak/eta-flat/issues"
+    const val LATEST_RELEASE_API_URL = "https://api.github.com/repos/soilllak/eta-flat/releases/latest"
+    const val LATEST_RELEASE_WEB_URL = "https://github.com/soilllak/eta-flat/releases/latest"
+    const val LICENSE_URL = "https://github.com/soilllak/eta-flat/blob/sync/miuix-v4.7.2/LICENSE"
 
-    const val FEEDBACK_FORM_URL = "https://txc.qq.com/products/802647"
-
-    const val QQ_GROUP_NAME = "能工智人组"
-    const val QQ_GROUP_NUMBER = "1125041506"
-    const val QQ_GROUP_JOIN_URL = "https://qm.qq.com/q/GxQDD9qmqW"
-
-    const val DEFAULT_QUARK_URL = "https://pan.quark.cn/s/402523643d68"
+    const val DEFAULT_QUARK_URL = ""
     const val DEFAULT_QUARK_PASSCODE = ""
 
-    const val DEFAULT_BAIDU_URL = "https://pan.baidu.com/s/1zrte_j3EfO3IE7GxD2kMuQ?pwd=af50"
-    const val DEFAULT_BAIDU_PASSCODE = "af50"
+    const val DEFAULT_BAIDU_URL = ""
+    const val DEFAULT_BAIDU_PASSCODE = ""
 
-    const val UPDATE_MANIFEST_BRANCH = "feat/chat-flat-rich-ui"
+    const val UPDATE_MANIFEST_BRANCH = "sync/miuix-v4.7.2"
     const val UPDATE_MANIFEST_RAW_URL =
-        "https://raw.githubusercontent.com/ZhengNan-dev/eta-flat/$UPDATE_MANIFEST_BRANCH/update.json"
+        "https://raw.githubusercontent.com/soilllak/eta-flat/$UPDATE_MANIFEST_BRANCH/update.json"
     const val CHANGELOG_WEB_URL =
-        "https://github.com/ZhengNan-dev/eta-flat/blob/$UPDATE_MANIFEST_BRANCH/CHANGELOG.md"
+        "https://github.com/soilllak/eta-flat/blob/$UPDATE_MANIFEST_BRANCH/CHANGELOG.md"
     const val KNOWN_ISSUES_RAW_URL =
-        "https://raw.githubusercontent.com/ZhengNan-dev/eta-flat/$UPDATE_MANIFEST_BRANCH/docs/known-issues.md"
+        "https://raw.githubusercontent.com/soilllak/eta-flat/$UPDATE_MANIFEST_BRANCH/docs/known-issues.md"
 
     /** 无缓存实时反代优先，避开 cdn.jsdelivr.net 的 12h 缓存与 301 回源问题，末位直连 raw 兜底。 */
     val UPDATE_MANIFEST_URLS: List<String> = listOf(

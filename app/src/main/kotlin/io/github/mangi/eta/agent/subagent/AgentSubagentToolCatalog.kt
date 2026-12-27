@@ -31,7 +31,11 @@ internal object AgentSubagentToolCatalog {
         val description = buildString {
             append("在隔离上下文中启动 Subagent（子智能体）完成独立子任务，仅将精炼结论返回主会话。")
             append("多目录代码检索、大段日志分析或多源并行取证请优先委派 `explore`，以隔离主上下文噪声；")
-            append("多个独立子任务可在同一轮并行调用多个 `subagent`，Runtime 会并发执行。\n\n")
+            append("多个独立子任务可在同一轮并行调用多个 `subagent`，Runtime 并发执行且同时最多跑 3 个，其余排队。")
+            append("耗时长、且你还有别的事可先做的子任务传 `run_in_background=true`：立即返回，后台继续跑，")
+            append("结果会在下一轮自动注入上下文，不要轮询等待、不要重复派发同一任务。")
+            append("子代理有工具软上限（只读默认 25 次、干活默认 60 次，有新进展自动续一截）；")
+            append("触顶会交【查到/未查完/卡点】阶段小结，收到后决定 resume 续查还是自己接手。\n\n")
             append("编写 prompt 要点：\n")
             append("- 新启动的 Subagent 没有主会话历史，请写清目标、已知路径、包名、时间范围和约束。\n")
             append("- 继续同一子任务时优先传 `resume`（上次返回的 subagent_id）沿用上下文。\n")
@@ -64,7 +68,7 @@ internal object AgentSubagentToolCatalog {
                     .put("maxLength", 48)
                     .put(
                         "description",
-                        "预设类型（\"explore\"、\"coder\"、\"plan\" 或已保存自定义模板），或任意临时 kebab-case 角色名；省略默认 \"explore\"。传 `resume` 时不要设置。",
+                        "预设类型（\"explore\"、\"coder\"、\"plan\"、\"reviewer\"、\"tester\"、\"researcher\"、\"writer\"、\"debugger\"、\"ui-designer\"、\"perf\"、\"security\" 或已保存自定义模板），或任意临时 kebab-case 角色名；省略默认 \"explore\"。传 `resume` 时不要设置。",
                     ),
             )
             .put(
@@ -86,6 +90,15 @@ internal object AgentSubagentToolCatalog {
                     .put(
                         "description",
                         "可选：临时子智能体的工具白名单；用于内置预设时仅可收窄权限。省略则继承预设或全部非 GUI 读取/文件/终端/MCP 工具。",
+                    ),
+            )
+            .put(
+                "run_in_background",
+                JSONObject()
+                    .put("type", "boolean")
+                    .put(
+                        "description",
+                        "可选，默认 false。true 时子代理转后台运行并立即返回 status=background_running，父代理可继续做别的事；结果完成后自动注入下一轮上下文。仅用于耗时较长且不阻塞当前步骤的子任务；马上要用结果时不要传。",
                     ),
             )
             .put(

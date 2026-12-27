@@ -7,7 +7,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,8 +41,9 @@ internal fun resolveFlatInputFillAlpha(
     isDark: Boolean,
 ): Float {
     if (chatBg.type == ChatBackgroundType.NONE) return 1f
-    val factor = if (isDark) 0.84f else 0.88f
-    return (chatBg.cardAlpha * factor).coerceIn(0.62f, 0.86f)
+    val factor = if (isDark) 0.96f else 0.98f
+    // 输入框背景须有足够 tint 压住壁纸颜色，只去内部圆形底、不去框背景。
+    return (chatBg.cardAlpha * factor).coerceIn(0.88f, 0.94f)
 }
 
 internal fun resolveFlatChromeBorderBrush(
@@ -169,7 +169,7 @@ internal fun Modifier.flatInputContainer(
     palette: FlatChatPalette,
     borderColor: Color = palette.borderSubtle,
     borderWidth: Dp = 0.75.dp,
-    cornerRadius: Dp = 26.dp,
+    cornerRadius: Dp = 28.dp,
     chatBackground: ChatBackgroundSettings = ChatBackgroundSettings(),
     useHighlightBorder: Boolean = false,
 ): Modifier {

@@ -7,7 +7,7 @@ import io.github.mangi.eta.agent.terminal.files.FileActivityPayload
 import io.github.mangi.eta.core.AppStrings
 
 /**
- * 追踪 Subagent 或双阶段编排 Executor 内部执行步骤、文本输出与 token 消耗，
+ * 追踪 Subagent（及历史双阶段编排 Executor）内部执行步骤、文本输出与 token 消耗，
  * 并生成可跨进程传输和持久化的 [SubagentActivitySnapshot]。
  */
 internal class SubagentStepTracker(
@@ -17,7 +17,16 @@ internal class SubagentStepTracker(
     private val prompt: String,
     private val model: String,
     private val resumed: Boolean,
+    private val jobKey: String = "",
+    background: Boolean = false,
 ) {
+    @Volatile
+    var background: Boolean = background
+        private set
+
+    fun markBackground() {
+        background = true
+    }
     private val lock = Any()
     private val steps = mutableListOf<SubagentStepSnapshot>()
     private var totalToolSteps = 0
@@ -193,6 +202,13 @@ internal class SubagentStepTracker(
         }
     }
 
+    fun markSoftCap(content: String) = synchronized(lock) {
+        finishRunningThinkingSteps()
+        status = SubagentActivitySnapshot.STATUS_SOFT_CAP
+        finalOutput = content.trim().takeUtf16Safe(MAX_OUTPUT_CHARS)
+        currentAction = "软上限收尾 · ${toolCount()} 次工具调用"
+    }
+
     fun markCompleted(content: String) = synchronized(lock) {
         finishRunningThinkingSteps()
         status = SubagentActivitySnapshot.STATUS_COMPLETED
@@ -237,7 +253,7 @@ internal class SubagentStepTracker(
     }
 
     /**
-     * 汇总最近的工具执行轨迹，供双阶段编排暂停/撞上限回交时作为规划层断点续接依据。
+     * 汇总最近的工具执行轨迹，供断点续接时作为依据。
      */
     fun buildProgressDigest(maxToolEntries: Int = 12): String = synchronized(lock) {
         val toolSteps = steps
@@ -341,6 +357,8 @@ internal class SubagentStepTracker(
             usage = usageSnapshot,
             totalToolSteps = totalToolSteps,
             omittedSteps = (steps.size - retainedSteps.size).coerceAtLeast(0),
+            background = background,
+            jobKey = jobKey,
         )
     }
 

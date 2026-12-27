@@ -1,11 +1,11 @@
 package io.github.mangi.eta.agent.model
 
+import io.github.mangi.eta.agent.goal.AgentGoalToolCatalog
 import io.github.mangi.eta.agent.inspect.AppInspectToolCatalog
 import io.github.mangi.eta.agent.mcp.McpCatalogTools
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
-import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
 import io.github.mangi.eta.agent.plugin.tool.AgentPluginToolCatalog
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
@@ -56,6 +56,7 @@ internal enum class AgentToolProfile(val wireValue: String) {
             add("read_image")
             add(AgentSubagentToolCatalog.TOOL_NAME)
             add(AgentTaskListToolCatalog.TOOL_NAME)
+            addAll(AgentGoalToolCatalog.names)
             add(AgentUserQuestionToolCatalog.TOOL_NAME)
             add("memory_get")
             add("memory_write")
@@ -67,33 +68,7 @@ internal enum class AgentToolProfile(val wireValue: String) {
             add(AgentPluginToolCatalog.TOOL_LIST)
             add(AgentPluginToolCatalog.TOOL_VALIDATE)
             add(AgentPluginToolCatalog.TOOL_STAGE_INSTALL)
-            add(AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME)
-            add(AgentOrchestratorToolCatalog.REPORT_TOOL_NAME)
         }
-
-        /** 预留给后续 Phase 2 编排器规划态复用的只读工具集合。 */
-        val READ_ONLY_PLAN_TOOLS: Set<String> = setOf(
-            "read_file",
-            "stat_file",
-            "list_directory",
-            "glob_files",
-            "grep_files",
-            "read_image",
-            "memory_get",
-            "skills_list",
-            "skills_read",
-            "skills_read_resource",
-            AgentConversationToolCatalog.READ_HISTORY,
-            "get_current_context",
-            "device_info",
-            "personal_search",
-            "personal_activity",
-            AppInspectToolCatalog.TOOL_NAME,
-            "web_search",
-            "fetch_url",
-            AgentSubagentToolCatalog.TOOL_NAME,
-            AgentUserQuestionToolCatalog.TOOL_NAME,
-        )
 
         fun fromWireValue(raw: String?): AgentToolProfile =
             entries.firstOrNull { it.wireValue == raw?.trim()?.lowercase() } ?: ALL

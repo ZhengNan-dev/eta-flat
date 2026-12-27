@@ -2,7 +2,6 @@ package io.github.mangi.eta.ui.components.chat
 
 import androidx.compose.runtime.Immutable
 import io.github.mangi.eta.R
-import io.github.mangi.eta.agent.orchestrator.AgentOrchestratorToolCatalog
 import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
@@ -69,7 +68,7 @@ internal fun List<AgentChatMessageUi>.toWorkSteps(): List<AgentWorkStep> = build
 private val UNGROUPED_TOOLS = setOf(
     "browser_use",
     "subagent",
-    AgentOrchestratorToolCatalog.HANDOFF_TOOL_NAME,
+    "handoff_to_executor",
     AgentTaskListToolCatalog.TOOL_NAME,
 )
 
@@ -88,7 +87,7 @@ internal fun List<AgentChatMessageUi>.workSummary(): AgentWorkSummary {
         it is ToolActivityMessageUi && it.toolName == AgentTaskListToolCatalog.TOOL_NAME
     }
     return AgentWorkSummary(
-        thinkingCount = count { it is ThinkingMessageUi },
+        thinkingCount = count { it is ThinkingMessageUi && it.isVisible },
         toolCount = if (externalToolCount > 0) externalToolCount else if (hasTaskList) 1 else 0,
         failedCount = count { it is ToolActivityMessageUi && it.status == ToolActivityStatusUi.Failed },
     )

@@ -123,10 +123,6 @@ internal class NativePersonalQueries(
             )
     }
 
-    private fun parseTime(value: String) = try { OffsetDateTime.parse(value).toInstant() } catch (_: java.time.DateTimeException) {
-        PhoneOperation.error("INVALID_ARGUMENT", "时间必须是带偏移的 ISO 8601 格式")
-    }
-
     fun probe(tool: String): Boolean {
         val s = sources.getValue(tool)
         val base = Uri.parse(s.uri)

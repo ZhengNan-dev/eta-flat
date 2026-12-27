@@ -36,7 +36,7 @@ internal object AgentTaskListToolCatalog {
                             .put("properties", itemProps)
                             .put("required", JSONArray(listOf("title", "status"))),
                     )
-                    .put("description", "完整任务步骤列表（每次传入最新完整列表）。"),
+                    .put("description", "完整任务步骤列表（每次传入最新完整列表），最多 20 步，超出部分会被截断并在结果中报告。"),
             )
 
         target.put(

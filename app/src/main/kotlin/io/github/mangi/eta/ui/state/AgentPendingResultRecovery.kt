@@ -89,7 +89,7 @@ internal object AgentPendingResultRecovery {
                     message is AgentMessageUi && message.id.assistantRound(runId) == round
                 }
             } ?: 0
-            val completedMessage: AgentChatMessageUi = when {
+            val completedMessage: AgentChatMessageUi? = when {
                 content != null -> AgentMessageUi(
                     id = resultId,
                     content = if (sameRoundBlocks > 1) {
@@ -106,6 +106,7 @@ internal object AgentPendingResultRecovery {
                         ?.takeIf { it > 0L }
                         ?: System.currentTimeMillis(),
                 )
+                result.ok && result.suppressEmptyResult -> null
                 result.ok -> SystemNoticeMessageUi(
                     id = resultId,
                     code = SystemNoticeCode.EmptyResult,
@@ -118,10 +119,17 @@ internal object AgentPendingResultRecovery {
                     usage = preservedUsage,
                 )
             }
-            if (assistantIndex >= 0) {
-                messages[assistantIndex] = completedMessage.copyWithId(messages[assistantIndex].id)
-            } else {
-                messages += completedMessage
+            if (completedMessage != null) {
+                if (assistantIndex >= 0) {
+                    messages[assistantIndex] = completedMessage.copyWithId(messages[assistantIndex].id)
+                } else {
+                    messages += completedMessage
+                }
+            } else if (assistantIndex >= 0 && existingAgent != null) {
+                messages[assistantIndex] = existingAgent.copy(
+                    isStreaming = false,
+                    renderMarkdown = true,
+                )
             }
         }
         return Outcome(

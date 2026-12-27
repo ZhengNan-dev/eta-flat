@@ -1,3 +1,4 @@
+import java.io.StringReader
 import java.util.Properties
 
 plugins {
@@ -14,39 +15,28 @@ val localKeystoreProps = Properties().apply {
     }
 }
 
-val envReleaseStoreFile = System.getenv("ETA_RELEASE_STORE_FILE")?.takeIf { it.isNotBlank() }
-val envReleaseStorePassword = System.getenv("ETA_RELEASE_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
-val envReleaseKeyAlias = System.getenv("ETA_RELEASE_KEY_ALIAS")?.takeIf { it.isNotBlank() }
-val envReleaseKeyPassword = System.getenv("ETA_RELEASE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
-val hasEnvReleaseSigning = listOf(
-    envReleaseStoreFile,
-    envReleaseStorePassword,
-    envReleaseKeyAlias,
-    envReleaseKeyPassword
-).all { it != null }
+// 固定签名配置来源（仅配置结构，密钥文件本身不入仓）：环境变量 > local.properties 的 ETA_RELEASE_*
+// > 既有 keystore.properties。逐项回退，CI 与本地 Debug/coexist 包可复用同一发布签名覆盖升级。
+val localProperties = Properties().apply {
+    providers.fileContents(rootProject.layout.projectDirectory.file("local.properties"))
+        .asText
+        .orNull
+        ?.let { load(StringReader(it)) }
+}
 
-val resolvedReleaseStoreFile = if (hasEnvReleaseSigning) {
-    file(requireNotNull(envReleaseStoreFile))
-} else {
-    localKeystoreProps.getProperty("storeFile")
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() }
-        ?.let { rootProject.file(it) }
-}
-val releaseStorePassword = if (hasEnvReleaseSigning) {
-    envReleaseStorePassword
-} else {
-    localKeystoreProps.getProperty("storePassword")?.takeIf { it.isNotBlank() }
-}
-val releaseKeyAlias = if (hasEnvReleaseSigning) {
-    envReleaseKeyAlias
-} else {
-    localKeystoreProps.getProperty("keyAlias")?.trim()?.takeIf { it.isNotBlank() }
-}
-val releaseKeyPassword = if (hasEnvReleaseSigning) {
-    envReleaseKeyPassword
-} else {
-    localKeystoreProps.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
+fun signingOption(name: String, legacyKey: String): String? =
+    providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
+        ?: localProperties.getProperty(name)?.takeIf { it.isNotBlank() }
+        ?: localKeystoreProps.getProperty(legacyKey)?.trim()?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = signingOption("ETA_RELEASE_STORE_FILE", "storeFile")
+val releaseStorePassword = signingOption("ETA_RELEASE_STORE_PASSWORD", "storePassword")
+val releaseKeyAlias = signingOption("ETA_RELEASE_KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = signingOption("ETA_RELEASE_KEY_PASSWORD", "keyPassword")
+
+// storeFile 相对路径先按 app/ 解析、不存在再按工程根目录解析，兼容 CI 与本地两种放法。
+val resolvedReleaseStoreFile = releaseStoreFile?.let { rawStorePath ->
+    file(rawStorePath).takeIf { it.exists() } ?: rootProject.file(rawStorePath)
 }
 val hasReleaseSigning = resolvedReleaseStoreFile?.isFile == true &&
     !releaseStorePassword.isNullOrBlank() &&
@@ -102,9 +92,13 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".dev"
+            // Debug 叠加在 coexist 的 .X 之上（io.github.mangi.eta.X.debug / Eta X Debug），
+            // 与原版、Eta X 正式包三者共存；release/coexist 包名与 Miuix Sync Build 不受影响。
+            applicationIdSuffix = ".X.debug"
             // 版本名带构建类型标记，设置页与 APK 文件名据此区分 Debug 包
             versionNameSuffix = "-debug" + buildMetadataSuffix
+            // 提供发布证书时复用固定签名，确保 Debug 包可连续覆盖安装；未提供时回退默认 debug 签名。
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             isMinifyEnabled = false
             isPseudoLocalesEnabled = true
         }
@@ -120,8 +114,8 @@ android {
         }
         create("coexist") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".coexist"
-            versionNameSuffix = "-coexist" + buildMetadataSuffix
+            applicationIdSuffix = ".X"
+            versionNameSuffix = "-X" + buildMetadataSuffix
             matchingFallbacks += listOf("release")
         }
     }
@@ -161,6 +155,9 @@ android {
             excludes += "META-INF/NOTICE*"
             excludes += "META-INF/AL2.0"
             excludes += "META-INF/LGPL2.1"
+            // 运行期不读取的库内资源：commons-codec 的人名语音规则、仅完整 kotlin-reflect 使用的内建元数据（DebugProbesKt.bin 上方已排除）
+            excludes += "org/apache/commons/codec/language/**"
+            excludes += "kotlin/**.kotlin_builtins"
         }
     }
 
@@ -227,6 +224,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.activity.compose)
+    implementation(libs.androidx.webkit)
     // 只使用 GFM 解析器；聊天渲染层由 ui/markdown 自建，按块冻结并接入逐字显现。
     implementation(libs.intellij.markdown)
     implementation(libs.ratex.android)
@@ -242,7 +240,6 @@ dependencies {
     // OkHttp：替代 HttpURLConnection，支持 SSE
     implementation(libs.okhttp)
     implementation(libs.nimbus.jose.jwt)
-    implementation(libs.okhttp.sse)
 
     // Kotlinx Serialization：Provider 设置与运行时配置 JSON
     implementation(libs.kotlinx.serialization.json)
@@ -252,6 +249,5 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.json)
-    testImplementation(libs.room.testing)
     testImplementation(libs.robolectric)
 }

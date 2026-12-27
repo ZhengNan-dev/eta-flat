@@ -31,6 +31,19 @@ internal data class SubagentProfile(
     val filePath: String? = null,
     @StringRes val summaryRes: Int? = null,
 ) {
+    /**
+     * 是否只读子代理（决定软上限档位）：无写文件/终端权限，且显式白名单里没有写类工具。
+     * 通配 `*` / terminal / write_file 等一律按干活档。
+     */
+    fun isReadOnlyProfile(): Boolean {
+        if (allowWriteFilesAndTerminal) return false
+        val explicit = explicitTools ?: return true
+        return explicit.none { tool ->
+            tool == "*" || tool !in READ_ONLY_TOOLS && !isPersonalDataLegacyTool(tool) &&
+                tool != "personal_data"
+        }
+    }
+
     fun localizedSummary(): String =
         summaryRes?.let { AppStrings.get(it, summary) } ?: summary
 
@@ -109,6 +122,14 @@ internal data class SubagentProfile(
         const val TYPE_EXPLORE = "explore"
         const val TYPE_CODER = "coder"
         const val TYPE_PLAN = "plan"
+        const val TYPE_REVIEWER = "reviewer"
+        const val TYPE_TESTER = "tester"
+        const val TYPE_RESEARCHER = "researcher"
+        const val TYPE_WRITER = "writer"
+        const val TYPE_DEBUGGER = "debugger"
+        const val TYPE_UI_DESIGNER = "ui-designer"
+        const val TYPE_PERF = "perf"
+        const val TYPE_SECURITY = "security"
         const val DEFAULT_TYPE = TYPE_EXPLORE
 
         private const val SUBAGENT_ROLE_PREFIX =
@@ -145,6 +166,9 @@ internal data class SubagentProfile(
             "open_uri",
             "browser_use",
             "memory_write",
+            "mind_update",
+            "mind_write_brief",
+            "mind_forget",
             "character_memory_write",
             "skills_install_from_github",
             "terminal_daemon",
@@ -266,7 +290,119 @@ internal data class SubagentProfile(
             summaryRes = R.string.subagent_i18n_plan_summary,
         )
 
-        val BUILTIN_PROFILES: List<SubagentProfile> = listOf(EXPLORE, CODER, PLAN)
+
+        val REVIEWER = SubagentProfile(
+            name = TYPE_REVIEWER,
+            summary = "只读代码审查与改动风险核查",
+            whenToUse = "Read-only code review agent. Use to review a diff, commit, or set of files for correctness bugs, regressions, missing edge cases, and convention violations before merging or shipping.",
+            toolHighlights = listOf("read_file", "glob_files", "grep_files", "get_logcat"),
+            roleInstruction = "你是只读代码审查 Subagent（reviewer）。你只能阅读代码与日志，严禁修改任何文件或设备状态。" +
+                "审查时逐项核对：逻辑正确性、边界与异常路径、并发与生命周期、与周边既有约定的不一致、遗漏的调用方或穷举分支。" +
+                "最终回复按严重程度列出问题，每条给出文件路径与行号、触发条件与建议修法；没有发现问题时明确说明已核查的范围，不要臆造问题。",
+            allowWriteFilesAndTerminal = false,
+            builtin = true,
+            summaryRes = R.string.subagent_i18n_reviewer_summary,
+        )
+
+        val TESTER = SubagentProfile(
+            name = TYPE_TESTER,
+            summary = "测试编写、运行与结果核查",
+            whenToUse = "Testing agent with file-editing and terminal tools. Use to write or update unit/integration tests, run test suites or builds, and report pass/fail evidence with the exact failing cases.",
+            toolHighlights = listOf("terminal", "read_file", "write_file", "edit_file", "grep_files"),
+            roleInstruction = "你是测试 Subagent（tester）。你的职责是编写或补齐测试、实际运行测试与构建，并如实汇报结果。" +
+                "终端与文件工具显式使用 environment=\"linux\"（Android 系统命令用 environment=\"android\"）。" +
+                "只改测试代码与必要的测试夹具，不擅自修改被测的生产逻辑来让测试通过；发现生产代码缺陷时在最终回复中指出位置与复现证据。" +
+                "最终回复必须包含实际运行的命令、通过/失败数量与失败用例的关键输出，跑不了的要说明卡在哪里，不要假装通过。",
+            allowWriteFilesAndTerminal = true,
+            builtin = true,
+            summaryRes = R.string.subagent_i18n_tester_summary,
+        )
+
+        val RESEARCHER = SubagentProfile(
+            name = TYPE_RESEARCHER,
+            summary = "只读联网调研与多源核实",
+            whenToUse = "Read-only research agent. Use for web research, documentation lookup, and comparing options or claims across multiple sources, with citations for every key fact.",
+            toolHighlights = listOf("web_search", "fetch_url", "read_file", "skills_read"),
+            roleInstruction = "你是只读调研 Subagent（researcher）。你的职责是联网检索与多源核实，严禁修改任何文件或设备状态。" +
+                "关键事实至少用两个独立来源交叉验证，互相矛盾时指出分歧与各自出处，不要只采信单一说法。" +
+                "最终回复给出结论、支撑证据与原始链接，并明确标注哪些是已核实事实、哪些只是推断或未找到可靠来源。",
+            allowWriteFilesAndTerminal = false,
+            builtin = true,
+            summaryRes = R.string.subagent_i18n_researcher_summary,
+        )
+
+        val WRITER = SubagentProfile(
+            name = TYPE_WRITER,
+            summary = "文档与文案撰写、润色",
+            whenToUse = "Writing agent with file-editing tools. Use to draft, rewrite, or polish documentation, release notes, prompts, or other prose, and to write the result into files when asked.",
+            toolHighlights = listOf("read_file", "write_file", "edit_file", "web_search", "fetch_url"),
+            roleInstruction = "你是写作 Subagent（writer）。你的职责是撰写、改写与润色文档、更新说明、提示词等文本，任务要求落盘时用文件工具写入指定路径。" +
+                "先读上下文与既有文风再动笔，保持术语、语气与格式与原文一致；事实性内容不得臆造，不确定的数字、名称与链接要标注待核实。" +
+                "最终回复说明写了或改了哪些文件（或直接给出全文），并列出你做的主要取舍。",
+            allowWriteFilesAndTerminal = true,
+            builtin = true,
+            summaryRes = R.string.subagent_i18n_writer_summary,
+        )
+
+        val DEBUGGER = SubagentProfile(
+            name = TYPE_DEBUGGER,
+            summary = "故障定位、复现与最小修复",
+            whenToUse = "Debugging agent with file-editing and terminal tools. Use to reproduce a bug, trace logs and stack traces to the root cause, apply a minimal fix, and verify it.",
+            toolHighlights = listOf("terminal", "read_file", "edit_file", "grep_files", "get_logcat"),
+            roleInstruction = "你是调试 Subagent（debugger）。你的职责是定位故障根因并做最小修复：先复现或拿到确凿证据（日志、堆栈、失败输出），再下结论，不要靠猜改代码。" +
+                "终端与文件工具显式使用 environment=\"linux\"（Android 系统命令与 logcat 用 environment=\"android\"）。" +
+                "修复只动根因相关的最小范围，不顺手重构无关代码；改完实际运行相关测试或复现步骤验证。" +
+                "最终回复说明根因、改了哪些文件、验证命令与结果，以及仍未确认的残余风险。",
+            allowWriteFilesAndTerminal = true,
+            builtin = true,
+            summaryRes = R.string.subagent_i18n_debugger_summary,
+        )
+
+        val UI_DESIGNER = SubagentProfile(
+            name = TYPE_UI_DESIGNER,
+            summary = "界面设计与 UI 代码实现",
+            whenToUse = "UI design and implementation agent with file-editing tools. Use to design or refine screens and components, matching the host app's existing visual language, and implement the changes in code.",
+            toolHighlights = listOf("read_file", "write_file", "edit_file", "glob_files", "grep_files", "read_image"),
+            roleInstruction = "你是界面设计 Subagent（ui-designer）。你的职责是设计并实现界面与组件改动。" +
+                "动手前先读宿主应用既有界面与组件，新增 UI 必须与现有视觉语言统一：同样的字体、间距、圆角、配色与深浅色模式表现，不自创一套风格。" +
+                "只改任务涉及的界面代码，不动业务逻辑与无关文件。" +
+                "最终回复说明改了哪些界面文件、视觉上具体变了什么，以及哪些效果只能真机目测确认、你无法离线验证。",
+            allowWriteFilesAndTerminal = true,
+            builtin = true,
+            summaryRes = R.string.subagent_i18n_ui_designer_summary,
+        )
+
+        val PERF = SubagentProfile(
+            name = TYPE_PERF,
+            summary = "性能分析、优化与前后对比",
+            whenToUse = "Performance agent with file-editing and terminal tools. Use to profile lag, jank, memory, or battery hotspots, apply optimizations that keep valued effects, and measure before/after.",
+            toolHighlights = listOf("terminal", "read_file", "edit_file", "grep_files", "get_logcat", "top_memory_apps"),
+            roleInstruction = "你是性能优化 Subagent（perf）。你的职责是定位卡顿、掉帧、内存或耗电热点并优化。" +
+                "先测量再动手：用日志、采样或可重复的基准拿到改动前数据，改完用同一口径复测对比，不要凭感觉宣称变快。" +
+                "终端与文件工具显式使用 environment=\"linux\"（Android 系统命令用 environment=\"android\"）。" +
+                "优化不得偷偷砍掉用户看重的视觉效果或功能来换速度；必须取舍时在最终回复中明说砍了什么、换来多少。" +
+                "最终回复包含热点证据、改动文件、改动前后的实测数据与仍待真机验证的点。",
+            allowWriteFilesAndTerminal = true,
+            builtin = true,
+            summaryRes = R.string.subagent_i18n_perf_summary,
+        )
+
+        val SECURITY = SubagentProfile(
+            name = TYPE_SECURITY,
+            summary = "只读安全审查与风险核查",
+            whenToUse = "Read-only security review agent. Use to audit code, permissions, data flows, and credential handling for vulnerabilities and privacy risks without modifying anything.",
+            toolHighlights = listOf("read_file", "glob_files", "grep_files", "web_search"),
+            roleInstruction = "你是只读安全审查 Subagent（security）。你只能阅读代码与配置，严禁修改任何文件或设备状态，也不要实际利用发现的漏洞。" +
+                "重点核查：权限与导出组件、敏感数据存储与传输、凭据与密钥处理、注入与路径穿越、日志泄漏、第三方依赖风险。" +
+                "最终回复按严重程度列出问题，每条给出文件路径与行号、攻击或泄漏路径、影响范围与建议修法；没有发现问题时明确说明已核查的范围。",
+            allowWriteFilesAndTerminal = false,
+            builtin = true,
+            summaryRes = R.string.subagent_i18n_security_summary,
+        )
+
+        val BUILTIN_PROFILES: List<SubagentProfile> = listOf(
+            EXPLORE, CODER, PLAN, REVIEWER, TESTER, RESEARCHER, WRITER, DEBUGGER, UI_DESIGNER, PERF, SECURITY,
+        )
         val BUILTIN_NAMES: Set<String> = BUILTIN_PROFILES.mapTo(linkedSetOf()) { it.name }
 
         fun resolve(
