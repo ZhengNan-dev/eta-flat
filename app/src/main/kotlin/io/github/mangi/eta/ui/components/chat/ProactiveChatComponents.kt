@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.mind.PendingActionProposal
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
@@ -69,18 +70,16 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Ai
-import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Close1
-import top.yukonga.miuix.kmp.icon.symbol.Copy
-import top.yukonga.miuix.kmp.icon.symbol.Document
-import top.yukonga.miuix.kmp.icon.symbol.Download
-import top.yukonga.miuix.kmp.icon.symbol.Info
-import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.glass.Ai
+import top.yukonga.miuix.kmp.icon.glass.ChevronForward
+import top.yukonga.miuix.kmp.icon.glass.Close
+import top.yukonga.miuix.kmp.icon.glass.Copy
+import top.yukonga.miuix.kmp.icon.glass.Document
+import top.yukonga.miuix.kmp.icon.glass.Download
+import top.yukonga.miuix.kmp.icon.glass.Info
+import top.yukonga.miuix.kmp.icon.glass.Ok
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
-import top.yukonga.miuix.kmp.symbol.VariableSymbol
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -115,7 +114,7 @@ internal fun ProactiveOriginMarker(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.Ai),
+                imageVector = MiuixIcons.Glass.Ai,
                 contentDescription = null,
                 modifier = Modifier.size(13.dp),
                 tint = colors.primary.copy(alpha = 0.88f),
@@ -131,7 +130,7 @@ internal fun ProactiveOriginMarker(
             )
             Spacer(modifier = Modifier.width(4.dp))
             Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
+                imageVector = MiuixIcons.Glass.ChevronForward,
                 contentDescription = null,
                 modifier = Modifier.size(13.dp),
                 tint = colors.onSurfaceVariantActions,
@@ -181,7 +180,7 @@ internal fun ProactiveLeadActionBlock(
         ) {
             if (briefSlug != null) {
                 ProactiveActionChip(
-                    icon = MiuixIcons.Symbol.Document,
+                    icon = MiuixIcons.Glass.Document,
                     label = stringResource(R.string.mind_proactive_action_view_brief),
                     emphasized = false,
                     onClick = { onOpenBrief(briefSlug) },
@@ -190,7 +189,7 @@ internal fun ProactiveLeadActionBlock(
             if (dispatchId != null) {
                 if (!lead.isDismissed) {
                     ProactiveActionChip(
-                        icon = MiuixIcons.Symbol.Close1,
+                        icon = MiuixIcons.Glass.Close,
                         label = stringResource(R.string.mind_proactive_action_stop_tracking),
                         emphasized = false,
                         muted = true,
@@ -288,7 +287,7 @@ private fun PendingActionProposalStrip(
                         InfiniteProgressIndicator(size = 12.dp)
                     } else {
                         Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
+                            imageVector = MiuixIcons.Glass.Ok,
                             contentDescription = null,
                             modifier = Modifier.size(13.dp),
                             tint = colors.primary,
@@ -309,7 +308,7 @@ private fun PendingActionProposalStrip(
 
                 if (!proposal.isBusy) {
                     ProactiveActionChip(
-                        icon = MiuixIcons.Symbol.Close1,
+                        icon = MiuixIcons.Glass.Close,
                         label = stringResource(R.string.mind_proactive_action_reject),
                         emphasized = false,
                         muted = true,
@@ -336,9 +335,9 @@ private fun PendingActionProposalStrip(
             val statusIcon = when (proposal.status) {
                 PendingActionProposal.STATUS_APPROVED,
                 PendingActionProposal.STATUS_EXECUTED,
-                -> MiuixIcons.Symbol.Ok
-                PendingActionProposal.STATUS_REJECTED -> MiuixIcons.Symbol.Close1
-                else -> MiuixIcons.Symbol.Info
+                -> MiuixIcons.Glass.Ok
+                PendingActionProposal.STATUS_REJECTED -> MiuixIcons.Glass.Close
+                else -> MiuixIcons.Glass.Info
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -346,7 +345,7 @@ private fun PendingActionProposalStrip(
                 modifier = Modifier.padding(top = 2.dp),
             ) {
                 Icon(
-                    painter = rememberSymbolPainter(statusIcon),
+                    imageVector = statusIcon,
                     contentDescription = null,
                     modifier = Modifier.size(13.dp),
                     tint = statusTint,
@@ -363,7 +362,7 @@ private fun PendingActionProposalStrip(
 
 @Composable
 private fun ProactiveActionChip(
-    icon: VariableSymbol,
+    icon: ImageVector,
     label: String,
     emphasized: Boolean,
     muted: Boolean = false,
@@ -403,7 +402,7 @@ private fun ProactiveActionChip(
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Icon(
-            painter = rememberSymbolPainter(icon),
+            imageVector = icon,
             contentDescription = null,
             modifier = Modifier.size(13.dp),
             tint = contentColor,
@@ -527,7 +526,7 @@ private fun QuietDeskNoteCard(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                imageVector = MiuixIcons.Glass.Close,
                 contentDescription = dismissDesc,
                 modifier = Modifier.size(13.dp),
                 tint = colors.onSurfaceVariantActions,
@@ -582,7 +581,7 @@ internal fun QuietDeskFocusSubtitle(
         )
         Spacer(modifier = Modifier.width(3.dp))
         Icon(
-            painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
+            imageVector = MiuixIcons.Glass.ChevronForward,
             contentDescription = null,
             modifier = Modifier.size(11.dp),
             tint = colors.onSurfaceVariantActions.copy(alpha = 0.72f),
@@ -774,8 +773,8 @@ private fun BriefSheetHeaderActions(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Icon(
-                        painter = rememberSymbolPainter(
-                            if (exported) MiuixIcons.Symbol.Ok else MiuixIcons.Symbol.Download,
+                        imageVector = (
+                            if (exported) MiuixIcons.Glass.Ok else MiuixIcons.Glass.Download,
                         ),
                         contentDescription = null,
                         modifier = Modifier.size(13.dp),
@@ -806,7 +805,7 @@ private fun BriefSheetHeaderActions(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Icon(
-                        painter = rememberSymbolPainter(if (copied) MiuixIcons.Symbol.Ok else MiuixIcons.Symbol.Copy),
+                        imageVector = if (copied) MiuixIcons.Glass.Ok else MiuixIcons.Glass.Copy,
                         contentDescription = null,
                         modifier = Modifier.size(13.dp),
                         tint = if (copied) colors.primary else colors.onSurfaceSecondary,
@@ -923,7 +922,7 @@ internal fun QuietDeskFocusOverviewSheet(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Icon(
-                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Document),
+                                    imageVector = MiuixIcons.Glass.Document,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                     tint = colors.primary,
@@ -950,7 +949,7 @@ internal fun QuietDeskFocusOverviewSheet(
                                     }
                                 }
                                 Icon(
-                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
+                                    imageVector = MiuixIcons.Glass.ChevronForward,
                                     contentDescription = null,
                                     modifier = Modifier.size(14.dp),
                                     tint = colors.onSurfaceVariantActions,

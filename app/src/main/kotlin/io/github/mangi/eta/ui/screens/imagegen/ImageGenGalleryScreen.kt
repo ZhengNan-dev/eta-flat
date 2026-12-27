@@ -60,7 +60,6 @@ import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.chat.rememberChatImageBitmap
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
-import io.github.mangi.eta.ui.components.rememberSymbolVector
 import io.github.mangi.eta.ui.layout.MaxPageContentWidth
 import io.github.mangi.eta.ui.layout.adaptiveGridColumnCount
 import kotlinx.coroutines.Dispatchers
@@ -71,10 +70,10 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Delete
-import top.yukonga.miuix.kmp.icon.symbol.Download
-import top.yukonga.miuix.kmp.icon.symbol.Image
-import top.yukonga.miuix.kmp.icon.symbol.Share
+import top.yukonga.miuix.kmp.icon.glass.Delete
+import top.yukonga.miuix.kmp.icon.glass.Download
+import top.yukonga.miuix.kmp.icon.glass.ImageOutline
+import top.yukonga.miuix.kmp.icon.glass.Share
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val GalleryGridMinColumnWidth = 172.dp
@@ -218,7 +217,7 @@ internal fun ImageGenGalleryScreen(
             actions = {
                 if (records.isNotEmpty()) {
                     TopBarActionButton(
-                        icon = rememberSymbolVector(MiuixIcons.Symbol.Delete),
+                        icon = MiuixIcons.Glass.Delete,
                         contentDescription = stringResource(R.string.imagegen_gallery_clear_all_desc),
                         onClick = { confirmClearAll = true },
                     )
@@ -238,7 +237,7 @@ internal fun ImageGenGalleryScreen(
                         ) {
                             GlassPopupItem(
                                 text = stringResource(R.string.action_save),
-                                icon = rememberSymbolVector(MiuixIcons.Symbol.Download),
+                                icon = MiuixIcons.Glass.Download,
                                 onClick = {
                                     val target = activeMenu
                                     menuRecord = null
@@ -247,7 +246,7 @@ internal fun ImageGenGalleryScreen(
                             )
                             GlassPopupItem(
                                 text = stringResource(R.string.ui_misc_share),
-                                icon = rememberSymbolVector(MiuixIcons.Symbol.Share),
+                                icon = MiuixIcons.Glass.Share,
                                 onClick = {
                                     val target = activeMenu
                                     menuRecord = null
@@ -256,7 +255,7 @@ internal fun ImageGenGalleryScreen(
                             )
                             GlassPopupItem(
                                 text = stringResource(R.string.action_delete),
-                                icon = rememberSymbolVector(MiuixIcons.Symbol.Delete),
+                                icon = MiuixIcons.Glass.Delete,
                                 onClick = {
                                     val target = activeMenu
                                     menuRecord = null
@@ -309,7 +308,7 @@ internal fun ImageGenGalleryScreen(
             if (records.isEmpty()) {
                 item(key = "empty") {
                     ListEmptyState(
-                        icon = rememberSymbolVector(MiuixIcons.Symbol.Image),
+                        icon = MiuixIcons.Glass.ImageOutline,
                         title = stringResource(R.string.imagegen_gallery_empty_title),
                         summary = stringResource(R.string.imagegen_gallery_empty_summary),
                     )

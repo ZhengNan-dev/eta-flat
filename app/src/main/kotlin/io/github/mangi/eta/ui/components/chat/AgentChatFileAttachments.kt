@@ -111,9 +111,8 @@ import top.yukonga.miuix.kmp.icon.glass.Edit
 import top.yukonga.miuix.kmp.icon.glass.File
 import top.yukonga.miuix.kmp.icon.glass.FolderOutline
 import top.yukonga.miuix.kmp.icon.glass.ImageOutline
-import top.yukonga.miuix.kmp.icon.symbol.Link
-import top.yukonga.miuix.kmp.icon.symbol.Widget
-import io.github.mangi.eta.ui.components.rememberSymbolVector
+import top.yukonga.miuix.kmp.icon.glass.Link
+import top.yukonga.miuix.kmp.icon.glass.Widget
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -328,8 +327,8 @@ internal fun AgentAttachmentPickerButton(
         label = "addRotation",
     )
     val buttonInteractionSource = remember { MutableInteractionSource() }
-    val referenceIcon = rememberSymbolVector(MiuixIcons.Symbol.Link)
-    val commandIcon = rememberSymbolVector(MiuixIcons.Symbol.Widget)
+    val referenceIcon = MiuixIcons.Glass.Link
+    val commandIcon = MiuixIcons.Glass.Widget
     val referenceLabel = stringResource(R.string.attachment_reference_context)
     val commandLabel = stringResource(R.string.attachment_quick_command)
     Box(modifier = modifier) {

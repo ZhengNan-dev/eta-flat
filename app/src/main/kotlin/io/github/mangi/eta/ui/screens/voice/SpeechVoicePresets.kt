@@ -49,7 +49,7 @@ internal object SpeechVoicePresets {
         SpeechVoicePreset("zh_male_shenyeboke_uranus_bigtts", R.string.speech_voice_doubao_podcast, R.string.speech_voice_male),
     )
 
-    private val doubaoV3 = listOf(
+    private val doubaoV3Presets = listOf(
         SpeechVoicePreset("multi_female_tuanzi_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_tuanzi, R.string.speech_voice_multilingual_female),
         SpeechVoicePreset("multi_female_xiaohe_taiwan_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_xiaohe, R.string.speech_voice_multilingual_female),
         SpeechVoicePreset("multi_male_m191_v3_uranus_bigtts", R.string.speech_voice_doubao_v3_yunzhou, R.string.speech_voice_multilingual_male),
@@ -106,7 +106,7 @@ internal object SpeechVoicePresets {
 
     fun forProvider(provider: TtsProvider, doubaoV3: Boolean = false): List<SpeechVoicePreset> = when (provider) {
         TtsProvider.QWEN -> qwen
-        TtsProvider.DOUBAO -> if (doubaoV3) doubaoV3 else doubao
+        TtsProvider.DOUBAO -> if (doubaoV3) doubaoV3Presets else doubao
         TtsProvider.GEMINI -> gemini
         TtsProvider.MINIMAX -> minimax
         TtsProvider.MIMO -> mimo

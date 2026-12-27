@@ -38,7 +38,7 @@ data class ComposerDismissedHit(
     val end: Int,
 )
 
-/** 候选项语义图标键，由 UI 层映射至 `MiuixIcons.Symbol.*`。 */
+/** 候选项语义图标键，由 UI 层映射至 `MiuixIcons.Glass.*`。 */
 enum class ComposerItemIcon {
     COMPACT,
     STOP,

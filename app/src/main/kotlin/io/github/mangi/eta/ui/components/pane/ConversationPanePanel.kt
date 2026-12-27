@@ -131,10 +131,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import io.github.mangi.eta.ui.model.ProactiveDispatchUi
-import top.yukonga.miuix.kmp.icon.symbol.Close1
-import top.yukonga.miuix.kmp.icon.symbol.Copy
-import io.github.mangi.eta.ui.components.rememberSymbolVector
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.glass.Close
+import top.yukonga.miuix.kmp.icon.glass.Copy
 
 @Stable
 private class PaneBarInsets {
@@ -919,7 +917,7 @@ private fun ProactiveInboxRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
+                    imageVector = MiuixIcons.Glass.Close,
                     contentDescription = dismissLabel,
                     modifier = Modifier.size(14.dp),
                     tint = colors.onSurfaceVariantActions,
@@ -1269,7 +1267,7 @@ private fun ConversationHistoryRow(
             }
             GlassPopupItem(
                 text = copyIdText,
-                icon = rememberSymbolVector(MiuixIcons.Symbol.Copy),
+                icon = MiuixIcons.Glass.Copy,
                 onClick = {
                     showActionMenu = false
                     onCopyId()

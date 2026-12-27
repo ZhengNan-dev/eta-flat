@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -81,30 +82,28 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.AiScan
-import top.yukonga.miuix.kmp.icon.symbol.Annotation
-import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Close1
-import top.yukonga.miuix.kmp.icon.symbol.Compress
-import top.yukonga.miuix.kmp.icon.symbol.Computer
-import top.yukonga.miuix.kmp.icon.symbol.Document
-import top.yukonga.miuix.kmp.icon.symbol.File
-import top.yukonga.miuix.kmp.icon.symbol.Folder
-import top.yukonga.miuix.kmp.icon.symbol.GlobalVpn
-import top.yukonga.miuix.kmp.icon.symbol.MemoryFunction
-import top.yukonga.miuix.kmp.icon.symbol.MoreConnections
-import top.yukonga.miuix.kmp.icon.symbol.Notes
-import top.yukonga.miuix.kmp.icon.symbol.Ok
-import top.yukonga.miuix.kmp.icon.symbol.Share
-import top.yukonga.miuix.kmp.icon.symbol.Widget
+import top.yukonga.miuix.kmp.icon.glass.AiScan
+import top.yukonga.miuix.kmp.icon.glass.Annotation
+import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
+import top.yukonga.miuix.kmp.icon.glass.ChevronForward
+import top.yukonga.miuix.kmp.icon.glass.Close
+import top.yukonga.miuix.kmp.icon.glass.Compress
+import top.yukonga.miuix.kmp.icon.glass.Computer
+import top.yukonga.miuix.kmp.icon.glass.Document
+import top.yukonga.miuix.kmp.icon.glass.File
+import top.yukonga.miuix.kmp.icon.glass.FolderOutline
+import top.yukonga.miuix.kmp.icon.glass.GlobalVpn
+import top.yukonga.miuix.kmp.icon.glass.MemoryFunction
+import top.yukonga.miuix.kmp.icon.glass.MoreConnections
+import top.yukonga.miuix.kmp.icon.glass.NotesOutline
+import top.yukonga.miuix.kmp.icon.glass.Ok
+import top.yukonga.miuix.kmp.icon.glass.Share
+import top.yukonga.miuix.kmp.icon.glass.Widget
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
-import top.yukonga.miuix.kmp.symbol.VariableSymbol
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixIndication
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -305,7 +304,7 @@ private fun ComposerSubpageHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward),
+                imageVector = MiuixIcons.Glass.ChevronBackward,
                 contentDescription = "返回",
                 modifier = Modifier.size(16.dp),
                 tint = colors.onSurfaceVariantActions,
@@ -354,7 +353,7 @@ private fun ComposerBreadcrumbBar(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward),
+                imageVector = MiuixIcons.Glass.ChevronBackward,
                 contentDescription = "返回上级",
                 modifier = Modifier.size(15.dp),
                 tint = colors.onSurfaceVariantActions,
@@ -387,7 +386,7 @@ private fun ComposerBreadcrumbBar(
                 val isCurrent = index == breadcrumbs.lastIndex
                 if (index > 0) {
                     Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
+                        imageVector = MiuixIcons.Glass.ChevronForward,
                         contentDescription = null,
                         modifier = Modifier
                             .padding(horizontal = 2.dp)
@@ -654,7 +653,7 @@ private fun ComposerSuggestionRow(
         when {
             item.selected -> {
                 Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
+                    imageVector = MiuixIcons.Glass.Ok,
                     contentDescription = null,
                     modifier = Modifier
                         .padding(start = 8.dp)
@@ -671,7 +670,7 @@ private fun ComposerSuggestionRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
+                        imageVector = MiuixIcons.Glass.ChevronForward,
                         contentDescription = if (item.kind == ComposerItemKind.MCP_SERVER) "查看工具" else "进入目录",
                         modifier = Modifier.size(14.dp),
                         tint = colors.onSurfaceVariantActions,
@@ -698,28 +697,28 @@ private fun ComposerLeadingIcon(
     modifier: Modifier = Modifier,
 ) {
     Icon(
-        painter = rememberSymbolPainter(icon.toMiuixSymbol()),
+        imageVector = icon.toMiuixGlassIcon(),
         contentDescription = null,
         modifier = modifier,
         tint = tint,
     )
 }
 
-private fun ComposerItemIcon.toMiuixSymbol(): VariableSymbol = when (this) {
-    ComposerItemIcon.COMPACT -> MiuixIcons.Symbol.Compress
-    ComposerItemIcon.STOP -> MiuixIcons.Symbol.Close1
-    ComposerItemIcon.TERMINAL -> MiuixIcons.Symbol.Computer
-    ComposerItemIcon.BROWSER -> MiuixIcons.Symbol.GlobalVpn
-    ComposerItemIcon.EXPORT -> MiuixIcons.Symbol.Share
-    ComposerItemIcon.MCP -> MiuixIcons.Symbol.MoreConnections
-    ComposerItemIcon.SKILL -> MiuixIcons.Symbol.Widget
-    ComposerItemIcon.FOLDER -> MiuixIcons.Symbol.Folder
-    ComposerItemIcon.FILE -> MiuixIcons.Symbol.File
-    ComposerItemIcon.MEMORY -> MiuixIcons.Symbol.MemoryFunction
-    ComposerItemIcon.FOCUS -> MiuixIcons.Symbol.AiScan
-    ComposerItemIcon.RAPPORT -> MiuixIcons.Symbol.Notes
-    ComposerItemIcon.BRIEF -> MiuixIcons.Symbol.Document
-    ComposerItemIcon.CHAT -> MiuixIcons.Symbol.Annotation
+private fun ComposerItemIcon.toMiuixGlassIcon(): ImageVector = when (this) {
+    ComposerItemIcon.COMPACT -> MiuixIcons.Glass.Compress
+    ComposerItemIcon.STOP -> MiuixIcons.Glass.Close
+    ComposerItemIcon.TERMINAL -> MiuixIcons.Glass.Computer
+    ComposerItemIcon.BROWSER -> MiuixIcons.Glass.GlobalVpn
+    ComposerItemIcon.EXPORT -> MiuixIcons.Glass.Share
+    ComposerItemIcon.MCP -> MiuixIcons.Glass.MoreConnections
+    ComposerItemIcon.SKILL -> MiuixIcons.Glass.Widget
+    ComposerItemIcon.FOLDER -> MiuixIcons.Glass.FolderOutline
+    ComposerItemIcon.FILE -> MiuixIcons.Glass.File
+    ComposerItemIcon.MEMORY -> MiuixIcons.Glass.MemoryFunction
+    ComposerItemIcon.FOCUS -> MiuixIcons.Glass.AiScan
+    ComposerItemIcon.RAPPORT -> MiuixIcons.Glass.NotesOutline
+    ComposerItemIcon.BRIEF -> MiuixIcons.Glass.Document
+    ComposerItemIcon.CHAT -> MiuixIcons.Glass.Annotation
 }
 
 private fun buildMatchedTitle(

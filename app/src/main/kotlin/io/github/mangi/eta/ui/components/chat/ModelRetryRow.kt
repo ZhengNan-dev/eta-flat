@@ -36,8 +36,7 @@ import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Refresh
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.glass.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.ceil
 
@@ -109,7 +108,7 @@ private fun ModelRetryRowBody(
             if (showLeadingIcon) {
                 Box(modifier = Modifier.width(WorkGutterWidth), contentAlignment = Alignment.Center) {
                     Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                        imageVector = MiuixIcons.Glass.Refresh,
                         contentDescription = null,
                         modifier = Modifier
                             .size(13.5.dp)

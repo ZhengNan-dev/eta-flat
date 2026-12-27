@@ -68,14 +68,13 @@ import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Copy
-import top.yukonga.miuix.kmp.icon.symbol.Delete
-import top.yukonga.miuix.kmp.icon.symbol.Download
-import top.yukonga.miuix.kmp.icon.symbol.Ok
-import top.yukonga.miuix.kmp.icon.symbol.RotateLeft
+import top.yukonga.miuix.kmp.icon.glass.Copy
+import top.yukonga.miuix.kmp.icon.glass.Delete
+import top.yukonga.miuix.kmp.icon.glass.Download
+import top.yukonga.miuix.kmp.icon.glass.Ok
+import top.yukonga.miuix.kmp.icon.glass.RotateLeft
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleSurface
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -125,7 +124,7 @@ internal fun MindItemEditorDialog(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
+                            imageVector = MiuixIcons.Glass.Delete,
                             contentDescription = null,
                             modifier = Modifier.size(13.dp),
                             tint = MiuixTheme.colorScheme.error,
@@ -295,7 +294,7 @@ internal fun MindBriefDetailSheet(
                 Spacer(modifier = Modifier.weight(1f))
                 if (!slug.isNullOrBlank() && loadedBrief != null) {
                     HeaderActionPill(
-                        icon = MiuixIcons.Symbol.Download,
+                        icon = MiuixIcons.Glass.Download,
                         label = stringResource(R.string.mind_brief_export_workspace),
                         isDark = isDark,
                         highlighted = false,
@@ -304,7 +303,7 @@ internal fun MindBriefDetailSheet(
                 }
                 if (copyText.isNotEmpty()) {
                     HeaderActionPill(
-                        icon = if (copied) MiuixIcons.Symbol.Ok else MiuixIcons.Symbol.Copy,
+                        icon = if (copied) MiuixIcons.Glass.Ok else MiuixIcons.Glass.Copy,
                         label = stringResource(if (copied) R.string.copy_copied else R.string.ui_copy_4edd1d),
                         isDark = isDark,
                         highlighted = copied,
@@ -327,7 +326,7 @@ internal fun MindBriefDetailSheet(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
+                            imageVector = MiuixIcons.Glass.Delete,
                             contentDescription = stringResource(R.string.action_delete),
                             modifier = Modifier.size(14.dp),
                             tint = colors.error,
@@ -411,7 +410,7 @@ internal fun MindBriefDetailSheet(
 
 @Composable
 private fun HeaderActionPill(
-    icon: top.yukonga.miuix.kmp.symbol.VariableSymbol,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     isDark: Boolean,
     highlighted: Boolean,
@@ -430,7 +429,7 @@ private fun HeaderActionPill(
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Icon(
-            painter = rememberSymbolPainter(icon),
+            imageVector = icon,
             contentDescription = null,
             modifier = Modifier.size(13.dp),
             tint = if (highlighted) colors.primary else colors.onSurfaceSecondary,
@@ -569,7 +568,7 @@ internal fun MindHistorySheet(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Icon(
-                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.RotateLeft),
+                                        imageVector = MiuixIcons.Glass.RotateLeft,
                                         contentDescription = null,
                                         modifier = Modifier.size(13.dp),
                                         tint = colors.primary,

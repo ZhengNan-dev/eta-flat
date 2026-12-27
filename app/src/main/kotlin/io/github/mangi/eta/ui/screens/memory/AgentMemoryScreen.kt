@@ -78,7 +78,6 @@ import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
-import io.github.mangi.eta.ui.components.rememberSymbolVector
 import io.github.mangi.eta.ui.layout.MaxPageContentWidth
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.markdown.ANSWER_LINE_HEIGHT_SP
@@ -123,21 +122,19 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Delete
-import top.yukonga.miuix.kmp.icon.symbol.Add
-import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Copy
-import top.yukonga.miuix.kmp.icon.symbol.Delete
-import top.yukonga.miuix.kmp.icon.symbol.Document
-import top.yukonga.miuix.kmp.icon.symbol.Edit
-import top.yukonga.miuix.kmp.icon.symbol.ListView
-import top.yukonga.miuix.kmp.icon.symbol.More
-import top.yukonga.miuix.kmp.icon.symbol.Notes
-import top.yukonga.miuix.kmp.icon.symbol.Ok
-import top.yukonga.miuix.kmp.icon.symbol.Refresh
-import top.yukonga.miuix.kmp.icon.symbol.RotateLeft
-import top.yukonga.miuix.kmp.icon.symbol.Tune
+import top.yukonga.miuix.kmp.icon.glass.Add
+import top.yukonga.miuix.kmp.icon.glass.ChevronForward
+import top.yukonga.miuix.kmp.icon.glass.Copy
+import top.yukonga.miuix.kmp.icon.glass.Document
+import top.yukonga.miuix.kmp.icon.glass.Edit
+import top.yukonga.miuix.kmp.icon.glass.ListView
+import top.yukonga.miuix.kmp.icon.glass.More
+import top.yukonga.miuix.kmp.icon.glass.NotesOutline
+import top.yukonga.miuix.kmp.icon.glass.Ok
+import top.yukonga.miuix.kmp.icon.glass.Refresh
+import top.yukonga.miuix.kmp.icon.glass.RotateLeft
+import top.yukonga.miuix.kmp.icon.glass.Tune
 import top.yukonga.miuix.kmp.squircle.squircleSurface
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -313,7 +310,7 @@ internal fun AgentMemoryScreen(
                     InfiniteProgressIndicator(size = 20.dp)
                 } else {
                     Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                        imageVector = MiuixIcons.Glass.Refresh,
                         contentDescription = pulseActionLabel,
                         modifier = Modifier.size(28.dp),
                         tint = if (!state.isLoading) {
@@ -334,7 +331,7 @@ internal fun AgentMemoryScreen(
                 ),
             ) {
                 Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.More),
+                    imageVector = MiuixIcons.Glass.More,
                     contentDescription = stringResource(R.string.action_more),
                     modifier = Modifier
                         .size(28.dp)
@@ -389,7 +386,7 @@ internal fun AgentMemoryScreen(
                     backdrop = overlayBackdrop,
                     anchorContent = {
                         Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.More),
+                            imageVector = MiuixIcons.Glass.More,
                             contentDescription = null,
                             modifier = Modifier.size(28.dp),
                             tint = MiuixTheme.colorScheme.onSurface,
@@ -404,11 +401,11 @@ internal fun AgentMemoryScreen(
                                 R.string.mind_menu_raw_markdown
                             },
                         ),
-                        icon = rememberSymbolVector(
+                        icon = (
                             if (state.isRawMarkdownMode) {
-                                MiuixIcons.Symbol.ListView
+                                MiuixIcons.Glass.ListView
                             } else {
-                                MiuixIcons.Symbol.Edit
+                                MiuixIcons.Glass.Edit
                             },
                         ),
                         onClick = {
@@ -418,7 +415,7 @@ internal fun AgentMemoryScreen(
                     )
                     GlassPopupItem(
                         text = stringResource(R.string.mind_action_history),
-                        icon = rememberSymbolVector(MiuixIcons.Symbol.RotateLeft),
+                        icon = MiuixIcons.Glass.RotateLeft,
                         enabled = !state.isLoading,
                         onClick = {
                             showMoreMenu = false
@@ -428,7 +425,7 @@ internal fun AgentMemoryScreen(
                     )
                     GlassPopupItem(
                         text = stringResource(R.string.mind_menu_scope_settings),
-                        icon = rememberSymbolVector(MiuixIcons.Symbol.Tune),
+                        icon = MiuixIcons.Glass.Tune,
                         onClick = {
                             showMoreMenu = false
                             showScopeSheet = true
@@ -444,7 +441,7 @@ internal fun AgentMemoryScreen(
                         )
                         GlassPopupItem(
                             text = stringResource(R.string.mind_menu_clear_volume),
-                            icon = rememberSymbolVector(MiuixIcons.Symbol.Delete),
+                            icon = MiuixIcons.Glass.Delete,
                             contentColor = MiuixTheme.colorScheme.error,
                             onClick = {
                                 showMoreMenu = false
@@ -464,7 +461,7 @@ internal fun AgentMemoryScreen(
                     ) {
                         GlassPopupItem(
                             text = stringResource(R.string.mind_item_edit_title),
-                            icon = rememberSymbolVector(MiuixIcons.Symbol.Edit),
+                            icon = MiuixIcons.Glass.Edit,
                             onClick = {
                                 val target = menuTarget
                                 activeItemMenu = null
@@ -479,7 +476,7 @@ internal fun AgentMemoryScreen(
                         )
                         GlassPopupItem(
                             text = stringResource(R.string.ui_copy_4edd1d),
-                            icon = rememberSymbolVector(MiuixIcons.Symbol.Copy),
+                            icon = MiuixIcons.Glass.Copy,
                             onClick = {
                                 val text = menuTarget.item.text
                                 activeItemMenu = null
@@ -496,7 +493,7 @@ internal fun AgentMemoryScreen(
                         )
                         GlassPopupItem(
                             text = stringResource(R.string.mind_item_forget_action),
-                            icon = rememberSymbolVector(MiuixIcons.Symbol.Delete),
+                            icon = MiuixIcons.Glass.Delete,
                             contentColor = MiuixTheme.colorScheme.error,
                             onClick = {
                                 val target = menuTarget
@@ -925,7 +922,7 @@ private fun MindPulseStatusStrip(
                 }
                 is MindPulseUiState.Completed -> {
                     Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
+                        imageVector = MiuixIcons.Glass.Ok,
                         contentDescription = null,
                         modifier = Modifier.size(15.dp),
                         tint = colors.primary,
@@ -1021,7 +1018,7 @@ private fun SectionHeaderWithAdd(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
+                imageVector = MiuixIcons.Glass.Add,
                 contentDescription = addLabel,
                 modifier = Modifier.size(16.dp),
                 tint = if (enabled) {
@@ -1168,7 +1165,7 @@ private fun BriefSummaryRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(
-            painter = rememberSymbolPainter(MiuixIcons.Symbol.Document),
+            imageVector = MiuixIcons.Glass.Document,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = colors.primary,
@@ -1195,7 +1192,7 @@ private fun BriefSummaryRow(
             }
         }
         Icon(
-            painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
+            imageVector = MiuixIcons.Glass.ChevronForward,
             contentDescription = null,
             modifier = Modifier.size(14.dp),
             tint = colors.onSurfaceVariantActions,

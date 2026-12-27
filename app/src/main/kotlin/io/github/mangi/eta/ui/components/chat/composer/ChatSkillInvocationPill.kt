@@ -50,9 +50,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Widget
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.glass.ChevronForward
+import top.yukonga.miuix.kmp.icon.glass.Widget
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -111,7 +110,7 @@ internal fun ChatSkillInvocationPill(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            painter = rememberSymbolPainter(MiuixIcons.Symbol.Widget),
+            imageVector = MiuixIcons.Glass.Widget,
             contentDescription = null,
             modifier = Modifier.size(13.dp),
             tint = colors.primary,
@@ -132,7 +131,7 @@ internal fun ChatSkillInvocationPill(
         )
         Spacer(modifier = Modifier.width(3.dp))
         Icon(
-            painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
+            imageVector = MiuixIcons.Glass.ChevronForward,
             contentDescription = null,
             modifier = Modifier.size(12.dp),
             tint = colors.primary.copy(alpha = 0.72f),
@@ -215,7 +214,7 @@ private fun SkillInvocationDetailSheet(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(
-                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Widget),
+                                imageVector = MiuixIcons.Glass.Widget,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                                 tint = MiuixTheme.colorScheme.primary,
