@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.model
 
 import io.github.mangi.eta.agent.purge.PurgeRuntime
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
+import io.github.mangi.eta.agent.goal.AgentGoalToolCatalog
 import io.github.mangi.eta.agent.inspect.AppInspectToolCatalog
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
@@ -202,6 +203,10 @@ internal object AgentPromptBuilder {
         }
         if (hasSubagentTools) {
             add(AgentMessage.system(buildSubagentSection()))
+        }
+        // 目标指引只在目标工具真实可见时注入（开关关闭/子代理/角色会话都不带，零 token 成本）。
+        if (visibleToolNames != null && AgentGoalToolCatalog.CREATE_TOOL_NAME in visibleToolNames) {
+            add(AgentMessage.system(AgentGoalToolCatalog.GUIDANCE))
         }
         roleplayContext?.personaMessage()?.let(::add)
         val memoryToolsVisible = visibleToolNames == null || "memory_get" in visibleToolNames
@@ -429,6 +434,7 @@ internal object AgentPromptBuilder {
         appendLine("- 用于多源并行取证、深度代码/日志检索或会产生大量中间输出的复杂步骤，隔离主上下文噪声；简单单步查询直接调工具。")
         appendLine("- 可直接传入内置预设（explore、coder、plan、reviewer、tester、researcher、writer、debugger、ui-designer、perf、security）、已保存预设或任意自定义英文 subagent_type（并按需指定 role 与 tools）当场拉起临时 Subagent，无需每次持久化；仅当用户明确要求保存可复用模板时才调用 subagent_profile(action=\"save\", ...)。")
         appendLine("- 多个独立子任务在同一轮并行派发；子智能体无当前会话上下文也不执行 GUI 手势，派发时写清完整目标与线索，收到汇总后由你统一作答。")
+        appendLine("- 耗时长且不阻塞当前步骤的子任务可传 run_in_background=true 转后台，结果下一轮自动注入，不要轮询或重复派发；同时最多并行 3 个子代理。")
         appendLine("</subagent>")
     }.trim()
 

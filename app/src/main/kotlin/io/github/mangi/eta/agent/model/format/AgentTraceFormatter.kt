@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.GeneratedImageActivityPayload
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
+import io.github.mangi.eta.agent.goal.AgentGoalToolCatalog
 import io.github.mangi.eta.agent.inspect.AppInspectToolCatalog
 import io.github.mangi.eta.agent.mcp.McpCatalogTools
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
@@ -126,6 +127,12 @@ internal class AgentTraceFormatter {
             ImageGenToolCatalog.TOOL_NAME -> summarizeImageGenArguments(toolCall.argumentsJson)
             AgentWidgetToolCatalog.TOOL_NAME -> AppStrings.get(R.string.trace_arg_generate_widget, "生成交互卡片")
             AgentTaskListToolCatalog.TOOL_NAME -> summarizeTaskListArguments(toolCall.argumentsJson)
+            AgentGoalToolCatalog.CREATE_TOOL_NAME ->
+                summarizeGoalArguments(R.string.tool_create_goal, "创建目标", toolCall.argumentsJson)
+            AgentGoalToolCatalog.GET_TOOL_NAME ->
+                AppStrings.get(R.string.tool_get_goal, "查看目标")
+            AgentGoalToolCatalog.UPDATE_TOOL_NAME ->
+                summarizeGoalArguments(R.string.tool_update_goal, "更新目标", toolCall.argumentsJson)
             AgentUserQuestionToolCatalog.TOOL_NAME -> summarizeUserQuestionArguments(toolCall.argumentsJson)
             "handoff_to_executor" -> summarizeHistoricalHandoffArguments(toolCall.argumentsJson)
             "report_to_planner" -> AppStrings.get(R.string.tool_report_to_planner, "交回规划层")
@@ -514,6 +521,7 @@ internal class AgentTraceFormatter {
             "report_to_planner" -> AppStrings.get(R.string.trace_res_report_sent, "已交回规划层")
             AgentSubagentToolCatalog.TOOL_NAME -> json?.let(::summarizeSubagentResult) ?: done
             AgentTaskListToolCatalog.TOOL_NAME -> json?.let(::summarizeTaskListResult) ?: done
+            in AgentGoalToolCatalog.names -> json?.let(::summarizeGoalResult) ?: done
             AgentUserQuestionToolCatalog.TOOL_NAME -> json?.let(::summarizeUserQuestionResult) ?: done
             AgentSubagentToolCatalog.PROFILE_TOOL_NAME -> json?.let(::summarizeSubagentProfileResult) ?: done
             AgentConversationToolCatalog.READ_HISTORY ->
@@ -663,6 +671,35 @@ internal class AgentTraceFormatter {
             total <= 0 -> AppStrings.get(R.string.trace_res_done, "完成")
             current.isNotEmpty() -> "$completed/$total · $current"
             else -> "$completed/$total"
+        }
+    }
+
+    private fun summarizeGoalArguments(
+        @StringRes baseRes: Int,
+        fallback: String,
+        argumentsJson: String,
+    ): String {
+        val base = AppStrings.get(baseRes, fallback)
+        val args = runCatching { JSONObject(argumentsJson) }.getOrNull() ?: return base
+        val objective = args.optString("objective").trim()
+        val status = args.optString("status").trim()
+        val suffix = when {
+            objective.isNotEmpty() -> sanitizeSummaryValue(objective, 40)
+            status.isNotEmpty() -> status
+            else -> return base
+        }
+        return "$base · $suffix"
+    }
+
+    private fun summarizeGoalResult(json: JSONObject): String {
+        val goal = json.optJSONObject("goal")
+            ?: return AppStrings.get(R.string.trace_res_done, "完成")
+        val status = goal.optString("status").trim()
+        val objective = goal.optString("objective").trim()
+        return when {
+            status.isEmpty() -> AppStrings.get(R.string.trace_res_done, "完成")
+            objective.isEmpty() -> status
+            else -> "$status · ${sanitizeSummaryValue(objective, 40)}"
         }
     }
 

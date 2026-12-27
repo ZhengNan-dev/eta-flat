@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.model
 
+import io.github.mangi.eta.agent.goal.AgentGoalToolCatalog
 import io.github.mangi.eta.agent.inspect.AppInspectToolCatalog
 import io.github.mangi.eta.agent.mcp.McpCatalogTools
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
@@ -55,6 +56,7 @@ internal enum class AgentToolProfile(val wireValue: String) {
             add("read_image")
             add(AgentSubagentToolCatalog.TOOL_NAME)
             add(AgentTaskListToolCatalog.TOOL_NAME)
+            addAll(AgentGoalToolCatalog.names)
             add(AgentUserQuestionToolCatalog.TOOL_NAME)
             add("memory_get")
             add("memory_write")

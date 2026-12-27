@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
@@ -105,6 +106,7 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "open_system_panel" -> Icons.Rounded.WebAsset
     "read_image" -> Icons.Rounded.Image
     "update_task_list" -> Icons.Rounded.Checklist
+    "create_goal", "get_goal", "update_goal" -> Icons.Rounded.Flag
     "ask_user_question" -> Icons.AutoMirrored.Rounded.HelpOutline
     "skills_list", "skills_read", "skills_read_resource",
     "skills_list_curated", "skills_inspect_github", "skills_install_from_github",

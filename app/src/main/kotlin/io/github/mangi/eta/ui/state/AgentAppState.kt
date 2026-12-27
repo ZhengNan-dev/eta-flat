@@ -12,6 +12,12 @@ import androidx.compose.runtime.snapshots.Snapshot
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.device.RootAccess
+import io.github.mangi.eta.agent.goal.GoalContinuationPolicy
+import io.github.mangi.eta.agent.goal.GoalSnapshot
+import io.github.mangi.eta.agent.goal.GoalStatus
+import io.github.mangi.eta.agent.goal.GoalStore
+import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
+import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
 import io.github.mangi.eta.agent.model.AgentComposerDirectives
 import io.github.mangi.eta.agent.model.AgentComposerMessageCodec
 import io.github.mangi.eta.agent.model.AgentContextReference
@@ -95,6 +101,7 @@ import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.model.QuotedMessageUi
 import io.github.mangi.eta.ui.model.QuietDeskFocusOverviewUi
 import io.github.mangi.eta.ui.model.SystemNoticeCode
+import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
 import io.github.mangi.eta.ui.state.composer.ComposerAutocompleteController
 import io.github.mangi.eta.ui.state.composer.ComposerBuiltinCommandIds
@@ -2580,6 +2587,7 @@ internal class AgentAppState(
     private fun dispatchQueuedMessage(
         conversationId: String?,
         item: QueuedMessageUi,
+        goalContinuation: Boolean = false,
     ) {
         val targetConversationId = conversationId ?: return
         if (targetConversationId in pendingConversationDeletes) return
@@ -2614,6 +2622,7 @@ internal class AgentAppState(
             directives = queuedDirectives,
             editBoundary = null,
             preserveCurrentDraft = true,
+            goalContinuation = goalContinuation,
         )
     }
 
@@ -2627,7 +2636,19 @@ internal class AgentAppState(
         directives: AgentComposerDirectives = AgentComposerDirectives.EMPTY,
         editBoundary: AgentConversationRevisionReducer.Boundary?,
         preserveCurrentDraft: Boolean = false,
+        goalContinuation: Boolean = false,
     ) {
+        // 用户手动发消息（非目标续跑）视为新一轮介入：目标仍 active 时续跑记账清零，
+        // 重新给满 40 轮额度；续跑派发本身不重置。
+        if (!goalContinuation && GoalStore.isEnabled()) {
+            GoalStore.update(appContext, conversationId) { goal ->
+                if (goal.isActive && (goal.continuationRounds > 0 || goal.noProgressStreak > 0)) {
+                    goal.resetContinuationAccounting(System.currentTimeMillis())
+                } else {
+                    null
+                }
+            }
+        }
         val fileReferences = pendingFileReferences.map { it.reference }
         val runtimePrompt = AgentFileReferencePromptCodec.format(prompt, fileReferences)
         val persistedUserContent = AgentComposerMessageCodec.format(
@@ -3503,19 +3524,146 @@ internal class AgentAppState(
                 }
             }
             val finishedState = conversationsById[conversationId]
+            val stoppedByUser = explicitlyStoppedByUser || stoppedDuringSettlement ||
+                (!result.ok && isStoppedResultError(result.error))
+            var dispatchedQueued = false
             if (finishedState != null && finishedState.queuedMessages.isNotEmpty()) {
-                val stoppedByUser = explicitlyStoppedByUser || stoppedDuringSettlement ||
-                    (!result.ok && isStoppedResultError(result.error))
                 val (afterPopState, nextQueued) = AgentMessageQueueReducer.pollNextToSendAfterRun(
                     state = finishedState,
                     stoppedByUser = stoppedByUser,
                 )
                 updateConversation(conversationId, afterPopState, updateTimestamp = false)
                 if (nextQueued != null) {
+                    // 用户排队的消息优先于目标续跑；它派发时已按手动介入重置续跑记账，
+                    // 目标在本轮结束后重新判定。
+                    dispatchedQueued = true
                     dispatchQueuedMessage(conversationId, nextQueued)
                 }
             }
+            if (!dispatchedQueued) {
+                maybeContinueGoalAfterRun(
+                    conversationId = conversationId,
+                    result = result,
+                    stoppedByUser = stoppedByUser,
+                )
+            }
         }
+    }
+
+    /**
+     * 目标模式续跑判定：一轮自然结束后调用（队列消息已优先派发时不调用）。
+     * 续跑复用现有队列派发链路 [dispatchQueuedMessage]，不另造发送路径；
+     * 续跑消息以明确标注的系统续跑文本进入会话，用户可见、不冒充用户发言。
+     */
+    private fun maybeContinueGoalAfterRun(
+        conversationId: String,
+        result: AgentRuntimeWire.RunResult,
+        stoppedByUser: Boolean,
+    ) {
+        if (result.operation != AgentRuntimeWire.OP_CHAT) return
+        val state = conversationsById[conversationId] ?: return
+        if (state.roleplay != null || state.isStreaming || state.isCompacting) return
+        if (runStore.activeRunId(conversationId) != null) return
+        val goal = GoalStore.get(appContext, conversationId) ?: return
+
+        // 本轮 = 最后一条用户消息之后的消息；任务签名取全会话最新清单，
+        // 本轮没更新清单时签名不变，正好构成「任务状态无变化」的判定。
+        val lastUserIndex = state.messages.indexOfLast { it is UserMessageUi }
+        val turnMessages = if (lastUserIndex >= 0) {
+            state.messages.subList(lastUserIndex + 1, state.messages.size)
+        } else {
+            state.messages
+        }
+        val substantiveToolCalls = turnMessages
+            .filterIsInstance<ToolActivityMessageUi>()
+            .count { it.toolName !in GoalContinuationPolicy.META_TOOL_NAMES }
+        val latestTaskSnapshot = state.messages
+            .filterIsInstance<ToolActivityMessageUi>()
+            .lastOrNull { it.toolName == AgentTaskListToolCatalog.TOOL_NAME }
+            ?.let { TaskListSnapshot.decode(it.command) }
+
+        when (
+            val decision = GoalContinuationPolicy.decide(
+                goal = goal,
+                goalModeEnabled = GoalStore.isEnabled(),
+                runSucceeded = result.ok,
+                stoppedByUser = stoppedByUser,
+                substantiveToolCalls = substantiveToolCalls,
+                taskSignature = GoalSnapshot.taskSignature(latestTaskSnapshot),
+            )
+        ) {
+            GoalContinuationPolicy.Decision.None -> Unit
+            is GoalContinuationPolicy.Decision.Stop -> {
+                GoalStore.save(appContext, conversationId, decision.goal)
+                Toast.makeText(appContext, decision.reason, Toast.LENGTH_LONG).show()
+            }
+            is GoalContinuationPolicy.Decision.Continue -> {
+                GoalStore.save(appContext, conversationId, decision.goal)
+                dispatchQueuedMessage(
+                    conversationId = conversationId,
+                    item = QueuedMessageUi(
+                        id = "goal-continuation-${UUID.randomUUID()}",
+                        content = GoalContinuationPolicy.continuationPrompt(
+                            goal = decision.goal,
+                            round = decision.round,
+                        ),
+                    ),
+                    goalContinuation = true,
+                )
+            }
+        }
+    }
+
+    /** 目标条「暂停」：只改目标状态，当前正在跑的一轮不打断，结束后不再续跑。 */
+    fun pauseCurrentGoal() {
+        val conversationId = selectedConversationId ?: return
+        GoalStore.update(appContext, conversationId) { goal ->
+            if (goal.isActive) {
+                goal.copy(
+                    status = GoalStatus.PAUSED,
+                    detail = "用户在目标条暂停了目标。点继续可恢复推进。",
+                    updatedAt = System.currentTimeMillis(),
+                )
+            } else {
+                null
+            }
+        }
+    }
+
+    /** 目标条「继续」：恢复 active 并重置续跑记账；空闲时立即经发送链路续跑一轮。 */
+    fun resumeCurrentGoal() {
+        val conversationId = selectedConversationId ?: return
+        if (!GoalStore.isEnabled()) return
+        var wasResumable = false
+        val resumed = GoalStore.update(appContext, conversationId) { goal ->
+            if (goal.status == GoalStatus.PAUSED || goal.status == GoalStatus.BLOCKED) {
+                wasResumable = true
+                goal.copy(status = GoalStatus.ACTIVE)
+                    .resetContinuationAccounting(System.currentTimeMillis())
+            } else {
+                null
+            }
+        } ?: return
+        if (!wasResumable || !resumed.isActive) return
+        val state = conversationsById[conversationId] ?: return
+        if (state.isStreaming || state.isCompacting || state.queuedMessages.isNotEmpty()) return
+        // 记账已清零，这一轮按续跑第 1 轮派发并落盘计数，与自动续跑口径一致。
+        val accounted = resumed.copy(continuationRounds = 1)
+        GoalStore.save(appContext, conversationId, accounted)
+        dispatchQueuedMessage(
+            conversationId = conversationId,
+            item = QueuedMessageUi(
+                id = "goal-continuation-${UUID.randomUUID()}",
+                content = GoalContinuationPolicy.continuationPrompt(goal = accounted, round = 1),
+            ),
+            goalContinuation = true,
+        )
+    }
+
+    /** 目标条「清除」：删除当前会话目标，之后不再续跑，模型 get_goal 返回无目标。 */
+    fun clearCurrentGoal() {
+        val conversationId = selectedConversationId ?: return
+        GoalStore.clear(appContext, conversationId)
     }
 
     internal fun maybeGenerateConversationTitle(

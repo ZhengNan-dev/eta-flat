@@ -77,6 +77,9 @@
 
     <!-- 三期 3B：即時底部任務清單與工作過程歸檔 -->
     <string name="tool_update_task_list">更新任務清單</string>
+    <string name="tool_create_goal">建立目標</string>
+    <string name="tool_get_goal">查看目標</string>
+    <string name="tool_update_goal">更新目標</string>
     <string name="task_list_progress_running">%1$d/%2$d · 正在：%3$s</string>
     <string name="task_list_progress_completed">%1$d/%2$d · 全部完成</string>
     <string name="task_list_progress_paused">%1$d/%2$d · %3$s</string>

@@ -33,6 +33,8 @@ import io.github.mangi.eta.agent.skill.SkillPackageInstaller
 import io.github.mangi.eta.agent.skill.SkillResourceReader
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.question.UserQuestionToolExecutor
+import io.github.mangi.eta.agent.goal.AgentGoalToolCatalog
+import io.github.mangi.eta.agent.goal.GoalToolExecutor
 import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
 import io.github.mangi.eta.agent.tasklist.TaskListToolExecutor
 import io.github.mangi.eta.agent.terminal.DetachedTaskSupervisor
@@ -94,6 +96,7 @@ internal class AgentLocalTools(
     private val beforeToolExecution: (String) -> ToolExecutionDecision = {
         ToolExecutionDecision.Allow
     },
+    private val goalConversationId: String? = null,
     skillIndexService: SkillIndexService? = null,
     skillLoader: SkillLoader? = null,
     skillResourceReader: SkillResourceReader? = null,
@@ -372,6 +375,8 @@ internal class AgentLocalTools(
                 "skills_inspect_github" -> textResult(skillTools.inspectGitHub(args))
                 "skills_install_from_github" -> textResult(skillTools.installFromGitHub(args))
                 AgentTaskListToolCatalog.TOOL_NAME -> TaskListToolExecutor.execute(args)
+                in AgentGoalToolCatalog.names ->
+                    GoalToolExecutor.execute(effectiveName, args, context, goalConversationId)
                 AgentUserQuestionToolCatalog.TOOL_NAME -> UserQuestionToolExecutor.execute(args)
                 AppInspectToolCatalog.TOOL_NAME -> textResult(appInspectTools.execute(args))
                 else -> textResult(

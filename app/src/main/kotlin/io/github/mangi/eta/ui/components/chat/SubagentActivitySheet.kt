@@ -40,7 +40,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
+import io.github.mangi.eta.agent.subagent.SubagentBackgroundRegistry
+import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.agent.subagent.SubagentStepSnapshot
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
@@ -69,12 +72,21 @@ internal fun SubagentActivityRow(
     modifier: Modifier = Modifier,
 ) {
     var showInspector by rememberSaveable(message.id) { mutableStateOf(false) }
-    val running = message.status == ToolActivityStatusUi.Running
+    // 后台子代理的实时进度走注册表（父 run 事件通道在转后台后即停发/已关闭）。
+    val registryJobs by SubagentBackgroundRegistry.jobs.collectAsStateWithLifecycle()
+    val liveSnapshot = registryJobs.firstOrNull { it.jobKey == snapshot.jobKey && snapshot.jobKey.isNotEmpty() }
+        ?.snapshotJson
+        ?.let { SubagentActivitySnapshot.decode(it) }
+    @Suppress("NAME_SHADOWING")
+    val snapshot = liveSnapshot ?: snapshot
+    val running = message.status == ToolActivityStatusUi.Running ||
+        snapshot.status == SubagentActivitySnapshot.STATUS_RUNNING
     val cancelled = !running && (
         snapshot.status == SubagentActivitySnapshot.STATUS_CANCELLED ||
             (
                 message.status == ToolActivityStatusUi.Unknown &&
                     snapshot.status != SubagentActivitySnapshot.STATUS_COMPLETED &&
+                    snapshot.status != SubagentActivitySnapshot.STATUS_SOFT_CAP &&
                     snapshot.status != SubagentActivitySnapshot.STATUS_FAILED
                 )
         )
@@ -85,12 +97,16 @@ internal fun SubagentActivityRow(
     val typeLabel = snapshot.subagentType.ifBlank { "subagent" }
     val taskTitle = snapshot.description.ifBlank { message.argumentsSummary.ifBlank { "Subagent" } }
     val subtitle = when {
-        running -> snapshot.currentAction.takeIf { it.isNotBlank() }
+        running -> (if (snapshot.background) {
+            stringResource(R.string.subagent_background_running) + " · "
+        } else {
+            ""
+        }) + (snapshot.currentAction.takeIf { it.isNotBlank() }
             ?: if (snapshot.toolStepCount > 0) {
                 stringResource(R.string.subagent_steps_executed, snapshot.toolStepCount)
             } else {
                 stringResource(R.string.subagent_status_running)
-            }
+            })
         cancelled -> if (snapshot.toolStepCount > 0) {
             stringResource(R.string.subagent_stopped_with_tools, snapshot.toolStepCount)
         } else {
@@ -99,6 +115,8 @@ internal fun SubagentActivityRow(
         failed -> snapshot.error?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
             ?: message.outcomeLine()
             ?: stringResource(R.string.subagent_status_incomplete)
+        snapshot.status == SubagentActivitySnapshot.STATUS_SOFT_CAP ->
+            stringResource(R.string.subagent_soft_cap_done, snapshot.toolStepCount)
         else -> when {
             snapshot.toolStepCount > 0 -> stringResource(R.string.subagent_completed_with_tools, snapshot.toolStepCount)
             else -> message.outcomeLine() ?: stringResource(R.string.subagent_status_completed)
@@ -152,6 +170,19 @@ internal fun SubagentActivityRow(
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.75f),
                     modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            if (running && !snapshot.background && snapshot.jobKey.isNotEmpty() &&
+                Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_BACKGROUND_ENABLED)
+            ) {
+                Text(
+                    text = stringResource(R.string.subagent_move_to_background),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { SubagentBackgroundRegistry.requestBackground(snapshot.jobKey) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                 )
             }
             Icon(

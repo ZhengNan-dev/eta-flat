@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -106,8 +107,12 @@ import io.github.mangi.eta.agent.widget.AgentWidgetToolCatalog
 import io.github.mangi.eta.agent.question.FormattedUserQuestionReply
 import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
+import io.github.mangi.eta.agent.goal.GoalSnapshot
+import io.github.mangi.eta.agent.goal.GoalStatus
+import io.github.mangi.eta.agent.goal.GoalStore
 import io.github.mangi.eta.agent.tasklist.AgentTaskListToolCatalog
 import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
+import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.CrashReportStore
 import io.github.mangi.eta.data.model.ChatBackgroundType
 import io.github.mangi.eta.data.model.ChatChromeStyle
@@ -238,6 +243,9 @@ internal fun AgentChatBody(
     onSteerQueuedMessage: (String) -> Unit = {},
     onRecallQueuedMessage: (String, String) -> Unit = { _, _ -> },
     onRemoveQueuedMessage: (String) -> Unit = {},
+    onGoalPause: () -> Unit = {},
+    onGoalResume: () -> Unit = {},
+    onGoalClear: () -> Unit = {},
     onStop: () -> Unit,
     onAttachImage: (String) -> Unit,
     onRemoveImage: (String) -> Unit,
@@ -443,6 +451,9 @@ internal fun AgentChatBody(
                 },
                 onRecallQueuedMessage = onRecallQueuedMessage,
                 onRemoveQueuedMessage = onRemoveQueuedMessage,
+                onGoalPause = onGoalPause,
+                onGoalResume = onGoalResume,
+                onGoalClear = onGoalClear,
                 onReasoningEffortChange = onReasoningEffortChange,
                 toolProfile = toolProfile,
                 onToolProfileSelected = onToolProfileSelected,
@@ -548,6 +559,9 @@ private fun AgentChatScaffold(
     onSteerQueuedMessage: (String) -> Unit,
     onRecallQueuedMessage: (String, String) -> Unit,
     onRemoveQueuedMessage: (String) -> Unit,
+    onGoalPause: () -> Unit = {},
+    onGoalResume: () -> Unit = {},
+    onGoalClear: () -> Unit = {},
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     toolProfile: AgentToolProfile = AgentToolProfile.ALL,
     onToolProfileSelected: (AgentToolProfile) -> Unit = {},
@@ -643,6 +657,32 @@ private fun AgentChatScaffold(
     val activeTaskSnapshot = remember(visibleMessages, isStreaming) {
         if (!isStreaming) null else extractCurrentTurnTaskListSnapshot(visibleMessages, taskListSnapshotCache)
     }
+    // 目标条状态直读 GoalStore（与工具执行/续跑判定同一份）：prefs 监听覆盖暂停/清除/
+    // 工具写入，消息数与流式状态变化时再兜底刷新一遍。complete 的目标不展示。
+    val goalContext = LocalContext.current
+    var goalSnapshot by remember(conversationKey) {
+        mutableStateOf(GoalStore.get(goalContext, conversationKey))
+    }
+    LaunchedEffect(conversationKey, visibleMessages.size, isStreaming) {
+        goalSnapshot = GoalStore.get(goalContext, conversationKey)
+    }
+    DisposableEffect(conversationKey) {
+        val prefs = Prefs.localAgentPreferences()
+        val goalKey = conversationKey?.let { GoalStore.keyFor(it) }
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == goalKey || key == Prefs.Keys.AGENT_GOAL_MODE_ENABLED) {
+                goalSnapshot = GoalStore.get(goalContext, conversationKey)
+            }
+        }
+        prefs?.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs?.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val visibleGoal = goalSnapshot?.takeIf {
+        GoalStore.isEnabled() && it.status != GoalStatus.COMPLETE
+    }
+    val latestTaskSnapshot = remember(visibleMessages) {
+        extractLatestTaskListSnapshot(visibleMessages, taskListSnapshotCache)
+    }
     ComposerOverflowDockLayout(
         imeAvoidanceEnabled = !isDrawerOpen,
         bottomBarInsets = bottomBarInsets,
@@ -671,6 +711,11 @@ private fun AgentChatScaffold(
                 hasMessages = hasMessages,
                 isStreaming = isStreaming,
                 activeTaskSnapshot = activeTaskSnapshot,
+                goalSnapshot = visibleGoal,
+                goalTaskSnapshot = latestTaskSnapshot,
+                onGoalPause = onGoalPause,
+                onGoalResume = onGoalResume,
+                onGoalClear = onGoalClear,
                 reasoningEffort = reasoningEffort,
                 availableReasoningEfforts = availableReasoningEfforts,
                 pendingImages = pendingImages,
@@ -1844,6 +1889,11 @@ private fun AgentChatBottomBar(
     hasMessages: Boolean = showContextUsage,
     isStreaming: Boolean,
     activeTaskSnapshot: TaskListSnapshot?,
+    goalSnapshot: GoalSnapshot? = null,
+    goalTaskSnapshot: TaskListSnapshot? = null,
+    onGoalPause: () -> Unit = {},
+    onGoalResume: () -> Unit = {},
+    onGoalClear: () -> Unit = {},
     reasoningEffort: ReasoningEffort,
     availableReasoningEfforts: List<ReasoningEffort>,
     pendingImages: List<PendingImageUi>,
@@ -1950,6 +2000,33 @@ private fun AgentChatBottomBar(
                 }
             }
             AnimatedVisibility(
+                visible = goalSnapshot != null,
+                enter = fadeIn(tween(180)) + expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                    expandFrom = Alignment.Bottom,
+                ),
+                exit = fadeOut(tween(120)) + shrinkVertically(
+                    animationSpec = tween(150),
+                    shrinkTowards = Alignment.Bottom,
+                ),
+            ) {
+                goalSnapshot?.let { goal ->
+                    GoalProgressBar(
+                        goal = goal,
+                        taskSnapshot = goalTaskSnapshot,
+                        onPause = onGoalPause,
+                        onResume = onGoalResume,
+                        onClear = onGoalClear,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                    )
+                }
+            }
+            AnimatedVisibility(
                 visible = activeTaskSnapshot != null,
                 enter = fadeIn(tween(180)) + expandVertically(
                     animationSpec = spring(
@@ -2031,6 +2108,19 @@ private fun extractCurrentTurnTaskListSnapshot(
 ): TaskListSnapshot? {
     val lastUserIndex = messages.indexOfLast { it is UserMessageUi }
     for (i in messages.lastIndex downTo (lastUserIndex + 1).coerceAtLeast(0)) {
+        val tool = messages[i] as? ToolActivityMessageUi ?: continue
+        if (tool.toolName != AgentTaskListToolCatalog.TOOL_NAME) continue
+        cache.decode(tool.command)?.let { return it }
+    }
+    return null
+}
+
+/** 全会话最新任务清单（目标条进度用，不限当前轮/流式状态）。 */
+private fun extractLatestTaskListSnapshot(
+    messages: List<AgentChatMessageUi>,
+    cache: TaskListSnapshotDecodeCache,
+): TaskListSnapshot? {
+    for (i in messages.lastIndex downTo 0) {
         val tool = messages[i] as? ToolActivityMessageUi ?: continue
         if (tool.toolName != AgentTaskListToolCatalog.TOOL_NAME) continue
         cache.decode(tool.command)?.let { return it }

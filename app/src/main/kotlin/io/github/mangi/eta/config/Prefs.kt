@@ -49,6 +49,11 @@ internal object Prefs {
         const val AGENT_DEFAULT_REASONING_EFFORT = "agent_default_reasoning_effort"
         const val AGENT_AUTO_COMPACTION_ENABLED = "agent_auto_compaction_enabled"
         const val AGENT_SUBAGENT_ENABLED = "agent_subagent_enabled"
+        const val AGENT_SUBAGENT_BACKGROUND_ENABLED = "agent_subagent_background_enabled"
+        const val AGENT_SUBAGENT_SOFT_CAP_ENABLED = "agent_subagent_soft_cap_enabled"
+        const val AGENT_SUBAGENT_READONLY_CAP = "agent_subagent_readonly_cap"
+        const val AGENT_SUBAGENT_WORKER_CAP = "agent_subagent_worker_cap"
+        const val AGENT_GOAL_MODE_ENABLED = "agent_goal_mode_enabled"
         const val AGENT_SKILL_GITHUB_TOOLS = "agent_skill_github_tools"
         const val AGENT_VIRTUAL_DISPLAY_ENABLED = "agent_virtual_display_enabled"
         const val AGENT_KEEP_SCREEN_ON_ENABLED = "agent_keep_screen_on_enabled"
@@ -84,6 +89,10 @@ internal object Prefs {
             AGENT_THINKING_ENABLED to true,
             AGENT_AUTO_COMPACTION_ENABLED to true,
             AGENT_SUBAGENT_ENABLED to true,
+            // 后台能力默认开：是否真后台由派发参数 run_in_background / 用户手动转后台决定，不强制全部后台。
+            AGENT_SUBAGENT_BACKGROUND_ENABLED to true,
+            AGENT_SUBAGENT_SOFT_CAP_ENABLED to true,
+            AGENT_GOAL_MODE_ENABLED to false,
             AGENT_SKILL_GITHUB_TOOLS to false,
             AGENT_VIRTUAL_DISPLAY_ENABLED to true,
             AGENT_KEEP_SCREEN_ON_ENABLED to true,
@@ -107,6 +116,9 @@ internal object Prefs {
             AGENT_THINKING_ENABLED,
             AGENT_AUTO_COMPACTION_ENABLED,
             AGENT_SUBAGENT_ENABLED,
+            AGENT_SUBAGENT_BACKGROUND_ENABLED,
+            AGENT_SUBAGENT_SOFT_CAP_ENABLED,
+            AGENT_GOAL_MODE_ENABLED,
             AGENT_SKILL_GITHUB_TOOLS,
             AGENT_VIRTUAL_DISPLAY_ENABLED,
             AGENT_KEEP_SCREEN_ON_ENABLED,
@@ -235,6 +247,10 @@ internal object Prefs {
         preferences: SharedPreferences? = localAgent ?: remote,
     ): String = runCatching {
         preferences?.getString(key, defaultValue)
+    }.getOrNull() ?: defaultValue
+
+    fun getLocalInt(key: String, defaultValue: Int): Int = runCatching {
+        (localAgent ?: remote)?.getInt(key, defaultValue)
     }.getOrNull() ?: defaultValue
 
     fun defaultReasoningEffort(

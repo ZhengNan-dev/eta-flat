@@ -149,6 +149,7 @@ internal object AgentModelClient {
         earlyStopToolName: String? = null,
         maxRounds: Int? = null,
         repeatToolBreakerEnabled: Boolean = false,
+        goalToolsEnabled: Boolean = false,
         onLoopStopMeta: ((AgentLoop.StopMeta) -> Unit)? = null,
         onEvent: (AgentEvent) -> Unit = {},
     ): ModelResponse.Text {
@@ -177,6 +178,7 @@ internal object AgentModelClient {
                 memoryWritable = roleplayContext == null,
                 capabilities = capabilities,
                 localWebSearch = !effectiveConfig.usesHostedWebSearch,
+                goalTools = goalToolsEnabled,
                 disabledTools = Prefs.disabledTools(),
             )
             for (index in 0 until additionalTools.length()) {

@@ -77,6 +77,9 @@
 
     <!-- 三期 3B：实时底部任务清单与工作过程归档 -->
     <string name="tool_update_task_list">Update task list</string>
+    <string name="tool_create_goal">Create goal</string>
+    <string name="tool_get_goal">Check goal</string>
+    <string name="tool_update_goal">Update goal</string>
     <string name="task_list_progress_running">%1$d/%2$d · Active: %3$s</string>
     <string name="task_list_progress_completed">%1$d/%2$d · All completed</string>
     <string name="task_list_progress_paused">%1$d/%2$d · %3$s</string>

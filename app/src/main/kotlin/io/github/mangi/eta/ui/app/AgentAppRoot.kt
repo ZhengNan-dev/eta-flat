@@ -625,6 +625,9 @@ fun AgentAppRoot(
                                         is AgentHomeAction.RecallQueuedMessage -> agentState.recallQueuedMessage(action.id, action.currentDraftText)
                                         is AgentHomeAction.RemoveQueuedMessage -> agentState.removeQueuedMessage(action.id)
                                         AgentHomeAction.StopRun -> agentState.stopCurrentRun()
+                                        AgentHomeAction.GoalPause -> agentState.pauseCurrentGoal()
+                                        AgentHomeAction.GoalResume -> agentState.resumeCurrentGoal()
+                                        AgentHomeAction.GoalClear -> agentState.clearCurrentGoal()
                                         is AgentHomeAction.ImageAttached -> agentState.attachImage(action.uri)
                                         is AgentHomeAction.RemoveImage -> agentState.removePendingImage(action.id)
                                         is AgentHomeAction.FilesAttached -> agentState.attachFiles(action.uris)
@@ -833,6 +836,15 @@ fun AgentAppRoot(
                                 agentState.prefillDraft("请使用 plugin-builder 技能帮我制作一个 Eta 插件：")
                             },
                             onDismissNotice = plugins::dismissNotice,
+                            onMarketEnabledChange = plugins::setMarketEnabled,
+                            onMarketTabVisible = plugins::ensureMarketLoaded,
+                            onRefreshMarket = plugins::refreshMarket,
+                            onSelectMarketCategory = plugins::selectMarketCategory,
+                            onAddMarketSource = plugins::addMarketSource,
+                            onRemoveMarketSource = plugins::removeMarketSource,
+                            onRestoreDefaultMarketSources = plugins::restoreDefaultMarketSources,
+                            onInstallMarketEntry = plugins::installMarketEntry,
+                            onImportFromLink = plugins::importFromLink,
                         )
                     }
                     entry<AppRoute.PluginDetail>(swipeDismiss = activeSwipeDismiss) { route ->

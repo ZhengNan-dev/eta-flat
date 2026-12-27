@@ -17,7 +17,16 @@ internal class SubagentStepTracker(
     private val prompt: String,
     private val model: String,
     private val resumed: Boolean,
+    private val jobKey: String = "",
+    background: Boolean = false,
 ) {
+    @Volatile
+    var background: Boolean = background
+        private set
+
+    fun markBackground() {
+        background = true
+    }
     private val lock = Any()
     private val steps = mutableListOf<SubagentStepSnapshot>()
     private var totalToolSteps = 0
@@ -193,6 +202,13 @@ internal class SubagentStepTracker(
         }
     }
 
+    fun markSoftCap(content: String) = synchronized(lock) {
+        finishRunningThinkingSteps()
+        status = SubagentActivitySnapshot.STATUS_SOFT_CAP
+        finalOutput = content.trim().takeUtf16Safe(MAX_OUTPUT_CHARS)
+        currentAction = "软上限收尾 · ${toolCount()} 次工具调用"
+    }
+
     fun markCompleted(content: String) = synchronized(lock) {
         finishRunningThinkingSteps()
         status = SubagentActivitySnapshot.STATUS_COMPLETED
@@ -341,6 +357,8 @@ internal class SubagentStepTracker(
             usage = usageSnapshot,
             totalToolSteps = totalToolSteps,
             omittedSteps = (steps.size - retainedSteps.size).coerceAtLeast(0),
+            background = background,
+            jobKey = jobKey,
         )
     }
 

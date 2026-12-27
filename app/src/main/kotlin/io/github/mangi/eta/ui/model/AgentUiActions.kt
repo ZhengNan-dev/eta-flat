@@ -17,6 +17,9 @@ sealed interface AgentHomeAction {
     data class RecallQueuedMessage(val id: String, val currentDraftText: String) : AgentHomeAction
     data class RemoveQueuedMessage(val id: String) : AgentHomeAction
     data object StopRun : AgentHomeAction
+    data object GoalPause : AgentHomeAction
+    data object GoalResume : AgentHomeAction
+    data object GoalClear : AgentHomeAction
     data class ImageAttached(val uri: String) : AgentHomeAction
     data class RemoveImage(val id: String) : AgentHomeAction
     data class FilesAttached(val uris: List<String>) : AgentHomeAction

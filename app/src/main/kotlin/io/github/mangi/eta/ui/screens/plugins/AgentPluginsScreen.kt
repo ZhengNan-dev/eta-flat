@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.plugin.connector.BuiltinConnectorTemplate
+import io.github.mangi.eta.agent.plugin.market.PluginMarketEntry
 import io.github.mangi.eta.agent.plugin.model.InstalledPluginRecord
 import io.github.mangi.eta.agent.plugin.model.PluginAuthType
 import io.github.mangi.eta.ui.components.DialogActions
@@ -105,11 +106,28 @@ internal fun AgentPluginsScreen(
     onOpenDetail: (String) -> Unit,
     onAskAiBuildPlugin: () -> Unit,
     onDismissNotice: () -> Unit,
+    onMarketEnabledChange: (Boolean) -> Unit,
+    onMarketTabVisible: () -> Unit,
+    onRefreshMarket: () -> Unit,
+    onSelectMarketCategory: (String?) -> Unit,
+    onAddMarketSource: (name: String, url: String) -> Unit,
+    onRemoveMarketSource: (String) -> Unit,
+    onRestoreDefaultMarketSources: () -> Unit,
+    onInstallMarketEntry: (PluginMarketEntry) -> Unit,
+    onImportFromLink: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberFlatChatPalette()
     var showGuideDialog by remember { mutableStateOf(false) }
     var showCustomSiteDialog by remember { mutableStateOf(false) }
+    var showLinkImportDialog by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableStateOf(PluginsTab.Installed) }
+
+    LaunchedEffect(selectedTab, state.marketEnabled) {
+        if (selectedTab == PluginsTab.Market && state.marketEnabled) {
+            onMarketTabVisible()
+        }
+    }
     var retainedNotice by remember { mutableStateOf(state.notice) }
     if (state.notice != null) retainedNotice = state.notice
 
@@ -130,6 +148,9 @@ internal fun AgentPluginsScreen(
             arrayOf(
                 "application/zip",
                 "application/x-zip-compressed",
+                "application/gzip",
+                "application/x-gzip",
+                "application/x-tar",
                 "application/octet-stream",
                 "*/*",
             ),
@@ -160,7 +181,7 @@ internal fun AgentPluginsScreen(
         title = "连接器与插件说明",
         summary = "1. 什么是连接器：你可以一键启用 Pixiv、GitHub、小红书、B 站或自定义任何需要登录的网站，并在内置浏览器完成登录，让 Eta 安全代为检索与下载。\n\n" +
             "2. 隐私隔离：网页 Cookie 仅由系统宿主向声明的白名单域名注入，脚本无法读取 Cookie 原文；Token 使用 Android Keystore 加密存储。\n\n" +
-            "3. 本地插件：也支持导入 .etaplugin / .zip 包或让 Eta 现场写脚本扩展原生面板、工具与局域网小服务。\n\n" +
+            "3. 本地插件与市场：支持导入 .etaplugin / .zip / .tgz 包、链接导入，或在「插件市场」页签浏览 dsh 索引安装；只有 package.json 的 DSH/Node 插件需先让 AI 移植适配。\n\n" +
             "4. 零后台耗电：所有插件与连接器仅在触发工具或面板时按需运行，平时不常驻后台。",
         onDismissRequest = { showGuideDialog = false },
     ) {
@@ -248,6 +269,17 @@ internal fun AgentPluginsScreen(
                 )
             }
         }
+    }
+
+    if (showLinkImportDialog) {
+        PluginLinkImportDialog(
+            importing = state.isImporting,
+            onDismiss = { showLinkImportDialog = false },
+            onConfirm = { url ->
+                showLinkImportDialog = false
+                onImportFromLink(url)
+            },
+        )
     }
 
     val navInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
@@ -347,9 +379,62 @@ internal fun AgentPluginsScreen(
             }
         }
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(palette.surfaceMuted, RoundedCornerShape(18.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            PluginsTab.entries.forEach { tab ->
+                val selected = selectedTab == tab
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (selected) palette.accentBackground else palette.surfaceMuted,
+                            RoundedCornerShape(14.dp),
+                        )
+                        .clickable { selectedTab = tab }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = tab.label,
+                        style = MiuixTheme.textStyles.body2.copy(
+                            fontSize = 14.sp,
+                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                        ),
+                        color = if (selected) palette.accentForeground else palette.textSecondary,
+                    )
+                }
+            }
+        }
+
+        if (selectedTab == PluginsTab.Market) {
+            PluginMarketTab(
+                state = state,
+                onEnabledChange = onMarketEnabledChange,
+                onRefresh = onRefreshMarket,
+                onSelectCategory = onSelectMarketCategory,
+                onAddSource = onAddMarketSource,
+                onRemoveSource = onRemoveMarketSource,
+                onRestoreDefaultSources = onRestoreDefaultMarketSources,
+                onInstallEntry = onInstallMarketEntry,
+                onImportFromLink = onImportFromLink,
+                onImportLocal = launchPicker,
+                onConfirmPending = onConfirmPending,
+                onDismissPending = onDismissPending,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .windowInsetsPadding(navInsets),
             contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -536,7 +621,49 @@ internal fun AgentPluginsScreen(
                                 color = palette.textPrimary,
                             )
                             Text(
-                                text = "支持 .etaplugin 或标准 .zip 压缩包",
+                                text = "支持 .etaplugin / .zip / .tgz 压缩包",
+                                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
+                                color = palette.textSecondary,
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = palette.borderSubtle,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !state.isImporting) { showLinkImportDialog = true }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(palette.surfaceMuted, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Link,
+                                contentDescription = null,
+                                tint = palette.textPrimary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "从链接导入插件",
+                                style = MiuixTheme.textStyles.body1.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                                color = palette.textPrimary,
+                            )
+                            Text(
+                                text = "粘贴 .etaplugin / .zip / .tgz 直链，校验后确认权限安装",
                                 style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
                                 color = palette.textSecondary,
                             )
@@ -587,7 +714,13 @@ internal fun AgentPluginsScreen(
                 }
             }
         }
+        }
     }
+}
+
+private enum class PluginsTab(val label: String) {
+    Installed("已安装"),
+    Market("插件市场"),
 }
 
 private fun connectorIconForId(pluginId: String, category: String): ImageVector = when {

@@ -31,6 +31,19 @@ internal data class SubagentProfile(
     val filePath: String? = null,
     @StringRes val summaryRes: Int? = null,
 ) {
+    /**
+     * 是否只读子代理（决定软上限档位）：无写文件/终端权限，且显式白名单里没有写类工具。
+     * 通配 `*` / terminal / write_file 等一律按干活档。
+     */
+    fun isReadOnlyProfile(): Boolean {
+        if (allowWriteFilesAndTerminal) return false
+        val explicit = explicitTools ?: return true
+        return explicit.none { tool ->
+            tool == "*" || tool !in READ_ONLY_TOOLS && !isPersonalDataLegacyTool(tool) &&
+                tool != "personal_data"
+        }
+    }
+
     fun localizedSummary(): String =
         summaryRes?.let { AppStrings.get(it, summary) } ?: summary
 

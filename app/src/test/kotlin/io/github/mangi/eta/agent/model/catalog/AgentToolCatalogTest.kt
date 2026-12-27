@@ -187,6 +187,23 @@ class AgentToolCatalogTest {
         )
     }
 
+    @Test
+    fun goalToolsOnlyRegisteredWhenGoalModeEnabled() {
+        val goalTools = setOf("create_goal", "get_goal", "update_goal")
+        val disabled = AgentToolCatalog.build(
+            terminalTools = false,
+            browserTools = false,
+        ).toolNames().toSet()
+        assertTrue(disabled.none { it in goalTools })
+
+        val enabled = AgentToolCatalog.build(
+            terminalTools = false,
+            browserTools = false,
+            goalTools = true,
+        ).toolNames().toSet()
+        assertEquals(disabled + goalTools, enabled)
+    }
+
     private fun JSONArray.toolNames(): List<String> =
         (0 until length()).map { index ->
             getJSONObject(index).getJSONObject("function").getString("name")

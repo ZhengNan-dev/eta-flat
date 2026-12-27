@@ -76,6 +76,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.mangi.eta.agent.subagent.SubagentBackgroundRegistry
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -870,6 +871,47 @@ internal fun AgentChatInputBar(
             },
     ) {
         if (recognitionEnabled) SpeechInputFeedback(dictation, holdCancelling = holdCancelling)
+        // 子代理条：汇总运行中数量（前台+后台），后台结果完成后自动注入下一轮。
+        val subagentJobs by SubagentBackgroundRegistry.jobs.collectAsStateWithLifecycle()
+        val runningSubagents = subagentJobs.filter { it.running }
+        val backgroundLabel = stringResource(R.string.subagent_background_running)
+        AnimatedVisibility(
+            visible = runningSubagents.isNotEmpty(),
+            enter = fadeIn(tween(160)) + expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                expandFrom = Alignment.Bottom,
+            ),
+            exit = fadeOut(tween(100)) + shrinkVertically(tween(150)),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .squircleSurface(
+                        color = MiuixTheme.colorScheme.surfaceContainer,
+                        cornerRadius = 16.dp,
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.subagent_strip_running,
+                        runningSubagents.size,
+                    ) + runningSubagents.joinToString(" · ", prefix = " · ") { job ->
+                        (if (job.background) "$backgroundLabel " else "") +
+                            job.description.ifBlank { job.subagentType }
+                    },
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         AnimatedVisibility(
             visible = queuedMessages.isNotEmpty(),
             enter = fadeIn(tween(160)) + expandVertically(

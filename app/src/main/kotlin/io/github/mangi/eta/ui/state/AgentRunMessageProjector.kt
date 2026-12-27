@@ -824,7 +824,11 @@ internal class AgentRunMessageProjector(
         if (targetIndex < 0) return messages
         val target = messages[targetIndex] as? ToolActivityMessageUi ?: return messages
         // 忽略终态后迟到进度、重复进度与损坏快照，避免把正常详情覆盖回退态。
-        if (target.status != ToolActivityStatusUi.Running) return messages
+        // 例外：已转后台的子代理工具行虽已返回 ack，快照仍在 running，继续接受进度。
+        val incomingSnapshot = SubagentActivitySnapshot.decode(event.snapshotJson)
+        val backgroundRunning = incomingSnapshot?.background == true &&
+            incomingSnapshot.status == SubagentActivitySnapshot.STATUS_RUNNING
+        if (target.status != ToolActivityStatusUi.Running && !backgroundRunning) return messages
         if (target.command == event.snapshotJson) return messages
         if (SubagentActivitySnapshot.decode(event.snapshotJson) == null) return messages
         return messages.mapIndexed { index, message ->

@@ -8,6 +8,7 @@ import io.github.mangi.eta.agent.accessibility.AgentAccessibilityKeeper
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
+import io.github.mangi.eta.agent.goal.GoalStore
 import io.github.mangi.eta.agent.mind.MindDeepResearchRunner
 import io.github.mangi.eta.agent.mind.MindPulseSandboxRegistry
 import io.github.mangi.eta.agent.mind.ProactiveActionGate
@@ -40,6 +41,7 @@ import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunContext
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolCatalog
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolExecutor
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
+import io.github.mangi.eta.agent.subagent.SubagentBackgroundRegistry
 import io.github.mangi.eta.agent.subagent.SubagentExecutor
 import io.github.mangi.eta.agent.mcp.McpRunSnapshot
 import io.github.mangi.eta.agent.mcp.McpToolExecutor
@@ -361,6 +363,7 @@ internal class AgentRuntimeRunExecutor(
                         }
                     }
                 },
+                goalConversationId = conversationId,
                 skillIndexService = skillIndexService,
                 skillLoader = skillLoader,
                 skillResourceReader = skillResourceReader,
@@ -438,6 +441,11 @@ internal class AgentRuntimeRunExecutor(
                     )
                 },
             )
+            // 后台子代理完成结果注入点：当前 run 还活着就 steering 进下一轮，
+            // 已结束则由注册表排队、下一轮 run 启动时取走（见下方 extraSystemContext）。
+            SubagentBackgroundRegistry.setSteerTarget(browserKey) { text ->
+                session.steer(text)
+            }
             val scheduledToolExecutor = ScheduledTaskToolExecutor(
                 context = appContext,
                 activeRunContext = scheduledRunContext,
@@ -472,6 +480,15 @@ internal class AgentRuntimeRunExecutor(
                         RuntimeConfigRepository.cardGenerationRuntimeConfig() != null
                     }.getOrDefault(false)
                 }
+            // 目标模式只进主聊天：角色会话、定时任务、Mind 主动运行与纯对话都不注册目标工具，
+            // 子代理经 AgentModelClient.complete 的默认参数同样拿不到（goalToolsEnabled 默认 false）。
+            val goalToolsEnabled = request.operation == AgentRuntimeWire.OP_CHAT &&
+                conversationId != null &&
+                roleplayContext == null &&
+                scheduledRunContext == null &&
+                !isMindPulseRun &&
+                activeProfile != AgentToolProfile.PURE_CHAT &&
+                GoalStore.isEnabled()
             val widgetToolExecutor = WidgetToolExecutor(
                 runController = runController,
                 loadConfig = { RuntimeConfigRepository.cardGenerationRuntimeConfig() },
@@ -597,7 +614,14 @@ internal class AgentRuntimeRunExecutor(
             } else {
                 baseRunToolExecutor
             }
+            val pendingBackgroundResults = if (request.operation == AgentRuntimeWire.OP_CHAT) {
+                SubagentBackgroundRegistry.drainPendingInjections(browserKey)
+            } else {
+                emptyList()
+            }
             val effectiveExtraSystemContext = listOfNotNull(
+                pendingBackgroundResults.takeIf { it.isNotEmpty() }
+                    ?.joinToString("\n\n"),
                 baseExtraSystemContext.takeIf { it.isNotBlank() },
                 if (ultraActive && subagentAllowed()) {
                     AgentUltraGuidance.TEXT
@@ -644,6 +668,7 @@ internal class AgentRuntimeRunExecutor(
                 toolFilter = scheduledToolFilter,
                 maxRounds = if (isMindPulseRun) MindDeepResearchRunner.MAX_RESEARCH_ROUNDS else null,
                 repeatToolBreakerEnabled = isMindPulseRun,
+                goalToolsEnabled = goalToolsEnabled,
                 toolExecutor = runToolExecutor,
                 images = request.images,
                 history = request.history,

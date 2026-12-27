@@ -153,8 +153,8 @@ class TaskListSnapshotTest {
         val many = (1..40).joinToString(",", prefix = "[", postfix = "]") { """{"title":"t$it"}""" }
         val capped = TaskListSnapshot.fromArgumentsJson(many)
         assertNotNull(capped)
-        assertTrue("必须按上限截断", capped!!.items.size <= 24)
-        assertEquals(24, capped.items.size)
+        assertTrue("必须按上限截断", capped!!.items.size <= 20)
+        assertEquals(20, capped.items.size)
     }
 
     @Test

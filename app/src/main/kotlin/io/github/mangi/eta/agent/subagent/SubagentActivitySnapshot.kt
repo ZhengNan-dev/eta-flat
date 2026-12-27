@@ -61,6 +61,10 @@ internal data class SubagentActivitySnapshot(
     val totalToolSteps: Int = 0,
     /** 因步骤上限或 Wire 预算折叠的早期步骤数。 */
     val omittedSteps: Int = 0,
+    /** 是否已转后台运行（父代理不再等待，结果完成后自动注入下一轮）。 */
+    val background: Boolean = false,
+    /** 后台注册表键，卡片据此订阅实时进度 / 手动转后台；旧快照为空。 */
+    val jobKey: String = "",
 ) {
     val toolStepCount: Int
         get() = maxOf(totalToolSteps, steps.count { it.kind == SubagentStepSnapshot.KIND_TOOL })
@@ -191,6 +195,8 @@ internal data class SubagentActivitySnapshot(
                 usage = candidate.usage,
                 totalToolSteps = preservedToolSteps,
                 omittedSteps = candidate.omittedSteps,
+                background = candidate.background,
+                jobKey = candidate.jobKey.takeUtf16Safe(96),
             )
         }
         return candidate
@@ -201,6 +207,8 @@ internal data class SubagentActivitySnapshot(
         const val STATUS_COMPLETED = "completed"
         const val STATUS_FAILED = "failed"
         const val STATUS_CANCELLED = "cancelled"
+        /** 触达工具软上限后以阶段小结收尾（非失败）。 */
+        const val STATUS_SOFT_CAP = "soft_cap"
 
         /** 默认 Wire 序列化上限，留足余量避免触达 IPC 通用 16,000 字符裁剪线。 */
         const val WIRE_BUDGET_CHARS = 12_000
@@ -252,6 +260,7 @@ internal data class SubagentActivitySnapshot(
                 .truncateWithEllipsis(80)
             val prompt = args.optString("prompt").trim().truncateWithEllipsis(MAX_PROMPT_CHARS)
             SubagentActivitySnapshot(
+                background = args.optBoolean("run_in_background", false),
                 subagentId = resumeId,
                 subagentType = type,
                 description = description,

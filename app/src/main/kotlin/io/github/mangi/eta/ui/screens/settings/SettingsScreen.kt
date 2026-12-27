@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.ImportContacts
 import androidx.compose.material.icons.rounded.Info
@@ -664,6 +665,8 @@ private fun SettingsPageContent(
     val tokenUsageSummary = stringResource(R.string.token_usage_settings_summary)
     val thinkingTitle = stringResource(R.string.ui_deep_thinking_enabled_by_default_c032d6)
     val autoCompactionTitle = stringResource(R.string.settings_auto_compaction)
+    val goalModeTitle = stringResource(R.string.settings_goal_mode)
+    val goalModeSummary = stringResource(R.string.settings_goal_mode_summary)
     val conversationTitleSettingsTitle = stringResource(R.string.conversation_title_settings_title)
     val cardGenerationSettingsTitle = stringResource(R.string.card_generation_settings_title)
     val memoryTitle = stringResource(R.string.ui_memory_b55ff5)
@@ -800,6 +803,17 @@ private fun SettingsPageContent(
                             title = autoCompactionTitle,
                             key = Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED,
                             icon = Icons.Rounded.Compress,
+                            history = enhancementHistory,
+                        )
+                    },
+                    SettingsRowSpec(listOf(goalModeTitle, goalModeSummary, "目标", "goal", "续跑")) {
+                        SwitchPref(
+                            context = context,
+                            prefs = agentPrefs,
+                            title = goalModeTitle,
+                            summary = goalModeSummary,
+                            key = Prefs.Keys.AGENT_GOAL_MODE_ENABLED,
+                            icon = Icons.Rounded.Flag,
                             history = enhancementHistory,
                         )
                     },

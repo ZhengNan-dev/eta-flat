@@ -4,14 +4,17 @@ import io.github.mangi.eta.agent.plugin.model.PluginManifestParser
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import java.io.PushbackInputStream
+import java.util.zip.GZIPInputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * `.etaplugin` / `.zip` 安全解包与打包工具。
+ * `.etaplugin` / `.zip` / `.tgz`（gzip+tar，npm/dsh 包形态）安全解包与打包工具。
  *
  * 严格限制压缩包体积、解压总字节数、文件总数与相对路径安全，防止 Zip Slip / Zip Bomb。
+ * 格式按魔数识别，不依赖文件扩展名。
  */
 internal object PluginPackageArchive {
     const val MAX_ARCHIVE_BYTES = 32L * 1024L * 1024L
@@ -32,7 +35,18 @@ internal object PluginPackageArchive {
         var totalBytes = 0L
 
         val boundedInput = BoundedInputStream(input, MAX_ARCHIVE_BYTES)
-        ZipInputStream(boundedInput).use { zis ->
+        val sniffed = PushbackInputStream(boundedInput, 2)
+        val magic = ByteArray(2)
+        val magicRead = sniffed.read(magic)
+        if (magicRead > 0) sniffed.unread(magic, 0, magicRead)
+        val isGzip = magicRead == 2 &&
+            magic[0] == 0x1f.toByte() && magic[1] == 0x8b.toByte()
+        if (isGzip) {
+            unpackTar(GZIPInputStream(sniffed), rootCanonical, rootPrefix)
+            unwrapSingleTopDirectoryIfNeeded(rootCanonical)
+            return
+        }
+        ZipInputStream(sniffed).use { zis ->
             val buffer = ByteArray(8192)
             while (true) {
                 val entry = zis.nextEntry ?: break
@@ -83,6 +97,172 @@ internal object PluginPackageArchive {
         }
         // 自动识别并提升单层包裹目录（如 my-plugin/manifest.json）
         unwrapSingleTopDirectoryIfNeeded(rootCanonical)
+    }
+
+    /**
+     * ustar/pax/GNU 长名 tar 解包（.tgz 内容），限制与路径安全规则与 zip 路径一致。
+     * 只落普通文件与目录；符号链接/设备等条目直接跳过（不跟随、不创建）。
+     */
+    private fun unpackTar(input: InputStream, rootCanonical: File, rootPrefix: String) {
+        val seenEntries = mutableSetOf<String>()
+        var totalEntries = 0
+        var totalBytes = 0L
+        var pendingLongName: String? = null
+        var pendingPaxPath: String? = null
+        val header = ByteArray(512)
+        val buffer = ByteArray(8192)
+        input.use { stream ->
+            while (true) {
+                if (!readFully(stream, header)) break
+                if (header.all { it == 0.toByte() }) break
+                val name = pendingPaxPath ?: pendingLongName ?: tarName(header)
+                pendingLongName = null
+                pendingPaxPath = null
+                val size = tarSize(header)
+                val type = header[156].toInt().toChar()
+                val paddedSize = ((size + 511) / 512) * 512
+
+                when (type) {
+                    'L' -> { // GNU 长文件名，内容是下一条目的名字
+                        pendingLongName = readTarText(stream, size, paddedSize)
+                        continue
+                    }
+                    'x', 'g' -> { // pax 扩展头，取 path= 覆盖
+                        val text = readTarText(stream, size, paddedSize)
+                        if (type == 'x') pendingPaxPath = parsePaxPath(text)
+                        continue
+                    }
+                }
+
+                totalEntries++
+                if (totalEntries > MAX_ENTRY_COUNT) {
+                    throw IllegalArgumentException("插件压缩包条目数超过上限 $MAX_ENTRY_COUNT")
+                }
+                val rawName = name.replace('\\', '/').trim('/')
+                val isDirectory = type == '5' || rawName.endsWith("/")
+                if (rawName.isEmpty() || rawName == ".") {
+                    skipFully(stream, paddedSize, buffer)
+                    continue
+                }
+                if (!PluginManifestParser.isSafeRelativePath(rawName)) {
+                    throw SecurityException("插件包包含非法路径: $name")
+                }
+                if (!seenEntries.add(rawName.lowercase())) {
+                    skipFully(stream, paddedSize, buffer)
+                    continue
+                }
+                val dest = File(rootCanonical, rawName).canonicalFile
+                if (!dest.path.startsWith(rootPrefix)) {
+                    throw SecurityException("插件包路径逃逸: $name")
+                }
+                when {
+                    isDirectory -> {
+                        dest.mkdirs()
+                        skipFully(stream, paddedSize, buffer)
+                    }
+                    type == '0' || type == '\u0000' -> {
+                        if (size > MAX_SINGLE_FILE_BYTES) {
+                            throw IllegalArgumentException("插件包单文件超过 16 MiB 上限: $rawName")
+                        }
+                        totalBytes += size
+                        if (totalBytes > MAX_UNPACKED_BYTES) {
+                            throw IllegalArgumentException("插件包解压总大小超过 128 MiB 上限")
+                        }
+                        dest.parentFile?.mkdirs()
+                        dest.outputStream().use { out ->
+                            var remaining = size
+                            while (remaining > 0) {
+                                val read = stream.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                                if (read <= 0) throw IllegalArgumentException("插件包已损坏：tar 条目 $rawName 提前结束")
+                                out.write(buffer, 0, read)
+                                remaining -= read
+                            }
+                        }
+                        skipFully(stream, paddedSize - size, buffer)
+                    }
+                    else -> skipFully(stream, paddedSize, buffer)
+                }
+            }
+        }
+    }
+
+    private fun tarName(header: ByteArray): String {
+        val name = tarString(header, 0, 100)
+        val prefix = tarString(header, 345, 155)
+        return if (prefix.isNotEmpty()) "$prefix/$name" else name
+    }
+
+    private fun tarString(header: ByteArray, offset: Int, length: Int): String {
+        var end = offset
+        val limit = offset + length
+        while (end < limit && header[end] != 0.toByte()) end++
+        return String(header, offset, end - offset, Charsets.UTF_8).trim()
+    }
+
+    private fun tarSize(header: ByteArray): Long {
+        // base-256 编码（高位为 1）用于超大文件；插件包场景直接按数值解。
+        if (header[124].toInt() and 0x80 != 0) {
+            var value = (header[124].toInt() and 0x7f).toLong()
+            for (i in 125 until 136) {
+                value = (value shl 8) or (header[i].toInt() and 0xff).toLong()
+            }
+            return value
+        }
+        val text = tarString(header, 124, 12).trim()
+        if (text.isEmpty()) return 0L
+        return text.toLongOrNull(8)
+            ?: throw IllegalArgumentException("插件包已损坏：tar 条目大小字段非法")
+    }
+
+    private fun parsePaxPath(text: String): String? {
+        // pax 记录格式："<长度> <key>=<value>\n"
+        var index = 0
+        while (index < text.length) {
+            val space = text.indexOf(' ', index)
+            if (space < 0) break
+            val recordLength = text.substring(index, space).toIntOrNull() ?: break
+            if (recordLength <= 0 || index + recordLength > text.length) break
+            val record = text.substring(space + 1, index + recordLength).trimEnd('\n')
+            if (record.startsWith("path=")) return record.removePrefix("path=").trim()
+            index += recordLength
+        }
+        return null
+    }
+
+    private fun readTarText(stream: InputStream, size: Long, paddedSize: Long): String {
+        require(size in 0..(1024L * 1024L)) { "插件包已损坏：tar 扩展头过大" }
+        val bytes = ByteArray(size.toInt())
+        var offset = 0
+        while (offset < bytes.size) {
+            val read = stream.read(bytes, offset, bytes.size - offset)
+            if (read <= 0) throw IllegalArgumentException("插件包已损坏：tar 扩展头提前结束")
+            offset += read
+        }
+        val buffer = ByteArray(512)
+        skipFully(stream, paddedSize - size, buffer)
+        return String(bytes, Charsets.UTF_8).trimEnd('\u0000', '\n').trim()
+    }
+
+    private fun readFully(stream: InputStream, target: ByteArray): Boolean {
+        var offset = 0
+        while (offset < target.size) {
+            val read = stream.read(target, offset, target.size - offset)
+            if (read < 0) return offset > 0 && throwTruncated()
+            offset += read
+        }
+        return true
+    }
+
+    private fun throwTruncated(): Nothing =
+        throw IllegalArgumentException("插件包已损坏：tar 头不完整")
+
+    private fun skipFully(stream: InputStream, bytes: Long, buffer: ByteArray) {
+        var remaining = bytes
+        while (remaining > 0) {
+            val read = stream.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+            if (read <= 0) throw IllegalArgumentException("插件包已损坏：tar 数据提前结束")
+            remaining -= read
+        }
     }
 
     private fun unwrapSingleTopDirectoryIfNeeded(rootDir: File) {
