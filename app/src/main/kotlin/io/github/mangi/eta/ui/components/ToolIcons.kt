@@ -80,6 +80,7 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "get_current_context" -> Icons.Rounded.Smartphone
     "open_app", "launch_app" -> Icons.Rounded.Apps
     "open_uri" -> Icons.AutoMirrored.Rounded.OpenInNew
+    "app_functions" -> Icons.Rounded.Dashboard
     "browser_use", "网页浏览", "網頁瀏覽", "Web browsing", "Browse web" -> Icons.Rounded.Language
     "web_search", "web_search_call", "网页搜索", "網頁搜尋", "Web search" -> Icons.Rounded.TravelExplore
     "image_search", "搜图", "搜尋圖片", "Image search" -> Icons.Rounded.Image
@@ -93,8 +94,11 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "image_generation", "image_generation_call", "generate_image", "图像生成", "影像生成", "圖片生成", "Image generation" -> Icons.Rounded.Image
     "generate_widget", "交互卡片", "互動卡片", "Interactive card" -> Icons.Rounded.Dashboard
     "mcp_call", "MCP 工具", "MCP tool" -> Icons.Rounded.Extension
-    "memory_get", "memory_write", "character_memory_get", "character_memory_write" ->
+    "memory_get", "memory_write", "character_memory_get", "character_memory_write",
+    "mind_read", "mind_update" ->
         Icons.Rounded.Psychology
+    "mind_write_brief" -> Icons.Rounded.Description
+    "mind_forget" -> Icons.AutoMirrored.Rounded.Backspace
     "release_gui" -> Icons.Rounded.Smartphone
     "present_to_user" -> Icons.AutoMirrored.Rounded.OpenInNew
     "press_key" -> Icons.Rounded.KeyboardCommandKey

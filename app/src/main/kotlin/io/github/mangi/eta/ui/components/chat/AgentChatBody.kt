@@ -1,6 +1,11 @@
 package io.github.mangi.eta.ui.components.chat
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
@@ -49,10 +54,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +89,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -133,9 +143,16 @@ import io.github.mangi.eta.ui.model.LiveTurnUsageUi
 import io.github.mangi.eta.ui.model.MessageEditUiState
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
+import io.github.mangi.eta.ui.model.ProactiveConversationLeadUi
+import io.github.mangi.eta.ui.model.ProactiveDispatchUi
+import io.github.mangi.eta.ui.model.ProactiveHomeCallbacks
 import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.model.QuotedMessageUi
-import io.github.mangi.eta.ui.model.SkillItemUi
+import io.github.mangi.eta.ui.components.chat.composer.ComposerOverflowDockLayout
+import io.github.mangi.eta.ui.components.chat.composer.ComposerPopupOverlay
+import io.github.mangi.eta.ui.model.ComposerCallbacks
+import io.github.mangi.eta.ui.model.ComposerUiState
+import io.github.mangi.eta.ui.model.QuietDeskFocusOverviewUi
 import io.github.mangi.eta.ui.model.SessionStatsPrefixState
 import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
@@ -173,6 +190,8 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import kotlin.math.exp
 import kotlin.math.min
 import io.github.mangi.eta.ui.components.CharacterAvatar
+import io.github.mangi.eta.ui.components.EtaMascotLogo
+import java.util.Calendar
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
@@ -213,7 +232,6 @@ internal fun AgentChatBody(
     orchestratorEnabled: Boolean = false,
     orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
     onOrchestratorModeChange: (OrchestratorMode) -> Unit = {},
-    skills: List<SkillItemUi> = emptyList(),
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -243,6 +261,7 @@ internal fun AgentChatBody(
     onOpenSuggestionSettings: () -> Unit = {},
     onRunTraceClick: () -> Unit,
     onOpenBrowser: () -> Unit,
+    conversationKey: String? = null,
     hasEarlierMessages: Boolean = false,
     messageStartIndex: Int = 0,
     earlierStatsPrefix: SessionStatsPrefixState = SessionStatsPrefixState.Empty,
@@ -250,6 +269,10 @@ internal fun AgentChatBody(
     historyLoadState: ConversationHistoryLoadState = ConversationHistoryLoadState.Idle,
     onLoadEarlierMessages: () -> Unit = {},
     onHistoryViewportChanged: (Boolean) -> Unit = {},
+    proactiveLead: ProactiveConversationLeadUi? = null,
+    quietDeskDispatches: List<ProactiveDispatchUi> = emptyList(),
+    focusOverview: QuietDeskFocusOverviewUi = QuietDeskFocusOverviewUi(),
+    proactiveCallbacks: ProactiveHomeCallbacks = ProactiveHomeCallbacks.Empty,
     isDrawerOpen: Boolean = false,
     topInset: Dp = 0.dp,
     pendingPluginInstall: PendingPluginInstall? = null,
@@ -260,6 +283,8 @@ internal fun AgentChatBody(
     onRunPluginMessageAction: (PluginMessageActionEntry, String, String, String) -> Unit = { _, _, _, _ -> },
     emptyContent: (@Composable (Modifier) -> Unit)? = null,
     inputPlaceholderOverride: String? = null,
+    composerState: ComposerUiState = ComposerUiState(),
+    composerCallbacks: ComposerCallbacks = ComposerCallbacks.Empty,
     modifier: Modifier = Modifier,
 ) {
     val visibleMessages = remember(messages, messageEdit?.targetMessageId, messageEdit?.preserveFollowingMessages) {
@@ -275,10 +300,11 @@ internal fun AgentChatBody(
     val messageStructureKey = remember(visibleMessages) {
         visibleMessages.messageStructureKey()
     }
-    val initialScrollIndex = remember {
-        visibleMessages.toTimelineEntries().size + if (hasEarlierMessages) 1 else 0
-    }
-    val scrollState = rememberLazyListState(initialFirstVisibleItemIndex = initialScrollIndex)
+    val conversationCompositionKey = chatConversationCompositionKey(conversationKey)
+    val startsAtTopForProactive = proactiveLead != null &&
+        !isStreaming &&
+        !hasEarlierMessages &&
+        visibleMessages.none { it is UserMessageUi }
     val keyboard = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
     val imeBottomPx = WindowInsets.ime.getBottom(density)
@@ -315,7 +341,9 @@ internal fun AgentChatBody(
         }
     }
     var sentFromKeyboard by remember { mutableStateOf(false) }
-    var keepBottomAnchored by rememberSaveable { mutableStateOf(true) }
+    var keepBottomAnchored by rememberSaveable(conversationCompositionKey) {
+        mutableStateOf(!startsAtTopForProactive)
+    }
     var localDraftText by remember { mutableStateOf<String?>(null) }
     var localDraftVersion by remember { mutableIntStateOf(0) }
     LaunchedEffect(inputSyncVersion) {
@@ -374,9 +402,11 @@ internal fun AgentChatBody(
         var actionSheetTarget by remember { mutableStateOf<MessageActionSheetTarget?>(null) }
         CompositionLocalProvider(LocalRichMarkdownHost provides richMarkdownHost) {
             AgentChatScaffold(
+                conversationKey = conversationKey,
+                conversationCompositionKey = conversationCompositionKey,
+                startsAtTopForProactive = startsAtTopForProactive,
                 visibleMessages = visibleMessages,
                 hasMessages = visibleMessages.isNotEmpty() || hasEarlierMessages,
-                scrollState = scrollState,
                 input = localDraftText ?: input,
                 modelPickerState = modelPickerState,
                 isCompacting = isCompacting,
@@ -422,7 +452,6 @@ internal fun AgentChatBody(
                 orchestratorEnabled = orchestratorEnabled,
                 orchestratorMode = orchestratorMode,
                 onOrchestratorModeChange = onOrchestratorModeChange,
-                skills = skills,
                 onCompactContext = onCompactContext,
                 canCompactContext = canCompactContext,
                 onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
@@ -461,6 +490,10 @@ internal fun AgentChatBody(
                 historyLoadState = historyLoadState,
                 onLoadEarlierMessages = onLoadEarlierMessages,
                 onHistoryViewportChanged = onHistoryViewportChanged,
+                proactiveLead = proactiveLead,
+                quietDeskDispatches = quietDeskDispatches,
+                focusOverview = focusOverview,
+                proactiveCallbacks = proactiveCallbacks,
                 topInset = topInset,
                 pendingPluginInstall = pendingPluginInstall,
                 pendingPluginInstallBusy = pendingPluginInstallBusy,
@@ -468,6 +501,8 @@ internal fun AgentChatBody(
                 onDismissPluginInstall = onDismissPluginInstall,
                 emptyContent = emptyContent,
                 inputPlaceholderOverride = inputPlaceholderOverride,
+                composerState = composerState,
+                composerCallbacks = composerCallbacks,
                 modifier = modifier,
             )
         }
@@ -488,9 +523,11 @@ internal fun AgentChatBody(
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 private fun AgentChatScaffold(
+    conversationKey: String?,
+    conversationCompositionKey: String,
+    startsAtTopForProactive: Boolean,
     visibleMessages: List<AgentChatMessageUi>,
     hasMessages: Boolean,
-    scrollState: LazyListState,
     input: String,
     modelPickerState: AgentModelPickerUiState,
     isCompacting: Boolean,
@@ -521,7 +558,6 @@ private fun AgentChatScaffold(
     orchestratorEnabled: Boolean = false,
     orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
     onOrchestratorModeChange: (OrchestratorMode) -> Unit = {},
-    skills: List<SkillItemUi> = emptyList(),
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -555,6 +591,10 @@ private fun AgentChatScaffold(
     historyLoadState: ConversationHistoryLoadState,
     onLoadEarlierMessages: () -> Unit,
     onHistoryViewportChanged: (Boolean) -> Unit,
+    proactiveLead: ProactiveConversationLeadUi?,
+    quietDeskDispatches: List<ProactiveDispatchUi>,
+    focusOverview: QuietDeskFocusOverviewUi,
+    proactiveCallbacks: ProactiveHomeCallbacks,
     topInset: Dp,
     pendingPluginInstall: PendingPluginInstall? = null,
     pendingPluginInstallBusy: Boolean = false,
@@ -564,6 +604,8 @@ private fun AgentChatScaffold(
     onRunPluginMessageAction: (PluginMessageActionEntry, String, String, String) -> Unit = { _, _, _, _ -> },
     emptyContent: (@Composable (Modifier) -> Unit)? = null,
     inputPlaceholderOverride: String? = null,
+    composerState: ComposerUiState = ComposerUiState(),
+    composerCallbacks: ComposerCallbacks = ComposerCallbacks.Empty,
     modifier: Modifier = Modifier,
 ) {
     val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
@@ -596,12 +638,25 @@ private fun AgentChatScaffold(
     val compositeInputBackdrop: Backdrop? =
         rememberCompositeBackdrop(wallpaperBackdrop, chatBackdrop)
     val inputGlassBackdrop: Backdrop? = if (useLiquidGlass) compositeInputBackdrop else chatBackdrop
+    // 补全浮层与底部栏共用同一份 insets，锚点高度由输入栏实测回传（上游 ComposerOverflowDockLayout）。
+    val bottomBarInsets = rememberFloatingBottomBarInsets(
+        baseInsets = WindowInsets.navigationBars,
+        fixedBottomPadding = 10.dp,
+    )
+    var inputBarHeightPx by remember { mutableIntStateOf(0) }
     val taskListSnapshotCache = remember { TaskListSnapshotDecodeCache() }
     val activeTaskSnapshot = remember(visibleMessages, isStreaming) {
         if (!isStreaming) null else extractCurrentTurnTaskListSnapshot(visibleMessages, taskListSnapshotCache)
     }
+    ComposerOverflowDockLayout(
+        imeAvoidanceEnabled = !isDrawerOpen,
+        bottomBarInsets = bottomBarInsets,
+        anchorHeightPx = { inputBarHeightPx },
+        topSafeInset = topInset,
+        modifier = modifier,
+        stageContent = {
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(
             left = 0.dp,
@@ -611,12 +666,14 @@ private fun AgentChatScaffold(
         ),
         bottomBar = {
             AgentChatBottomBar(
+                conversationKey = conversationKey,
                 input = input,
                 imeAvoidanceEnabled = !isDrawerOpen,
                 isCompacting = isCompacting,
                 contextUsage = contextUsage,
                 currentProviderId = modelPickerState.selectedModel?.providerId,
                 showContextUsage = hasMessages,
+                hasMessages = hasMessages,
                 isStreaming = isStreaming,
                 activeTaskSnapshot = activeTaskSnapshot,
                 reasoningEffort = reasoningEffort,
@@ -640,7 +697,6 @@ private fun AgentChatScaffold(
                 orchestratorEnabled = orchestratorEnabled,
                 orchestratorMode = orchestratorMode,
                 onOrchestratorModeChange = onOrchestratorModeChange,
-                skills = skills,
                 onCompactContext = onCompactContext,
                 canCompactContext = canCompactContext,
                 onOpenTokenUsageDashboard = onOpenTokenUsageDashboard,
@@ -657,17 +713,98 @@ private fun AgentChatScaffold(
                 pendingPluginInstallBusy = pendingPluginInstallBusy,
                 onConfirmPluginInstall = onConfirmPluginInstall,
                 onDismissPluginInstall = onDismissPluginInstall,
+                composerState = composerState,
+                composerCallbacks = composerCallbacks,
+                onInputBarHeightChanged = { inputBarHeightPx = it },
+                bottomBarInsetsOverride = bottomBarInsets,
                 placeholderOverride = inputPlaceholderOverride,
             )
         },
     ) { innerPadding ->
         val bottomPadding = innerPadding.calculateBottomPadding()
+        val density = LocalDensity.current
+        val exitDriftPx = with(density) { 20.dp.roundToPx() }
+        val enterDriftPx = with(density) { 24.dp.roundToPx() }
+        val emptyEnterDriftPx = with(density) { 10.dp.roundToPx() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .then(bodyCaptureModifier),
         ) {
-            if (!hasMessages) {
+            AnimatedContent(
+                targetState = hasMessages,
+                transitionSpec = {
+                    if (targetState) {
+                        // 空态 -> 首条对话：徽标与问候柔和上抬淡出，首条消息自下轻盈上浮承接。
+                        (fadeIn(
+                            animationSpec = tween(
+                                durationMillis = 280,
+                                delayMillis = 60,
+                                easing = EmptyChatContentEnterEasing,
+                            ),
+                        ) + slideInVertically(
+                            animationSpec = tween(
+                                durationMillis = 300,
+                                delayMillis = 60,
+                                easing = EmptyChatContentEnterEasing,
+                            ),
+                            initialOffsetY = { enterDriftPx },
+                        )).togetherWith(
+                            fadeOut(
+                                animationSpec = tween(
+                                    durationMillis = 220,
+                                    easing = FastOutLinearInEasing,
+                                ),
+                            ) + slideOutVertically(
+                                animationSpec = tween(
+                                    durationMillis = 240,
+                                    easing = FastOutLinearInEasing,
+                                ),
+                                targetOffsetY = { -exitDriftPx },
+                            ) + scaleOut(
+                                animationSpec = tween(
+                                    durationMillis = 240,
+                                    easing = FastOutLinearInEasing,
+                                ),
+                                targetScale = 0.94f,
+                            ),
+                        ).using(SizeTransform(clip = false))
+                    } else {
+                        // 对话 -> 空态（新建对话）：消息轻淡退场，静案徽标与问候柔缓浮现。
+                        (fadeIn(
+                            animationSpec = tween(
+                                durationMillis = 260,
+                                delayMillis = 40,
+                                easing = EmptyChatContentEnterEasing,
+                            ),
+                        ) + slideInVertically(
+                            animationSpec = tween(
+                                durationMillis = 280,
+                                delayMillis = 40,
+                                easing = EmptyChatContentEnterEasing,
+                            ),
+                            initialOffsetY = { emptyEnterDriftPx },
+                        ) + scaleIn(
+                            animationSpec = tween(
+                                durationMillis = 280,
+                                delayMillis = 40,
+                                easing = EmptyChatContentEnterEasing,
+                            ),
+                            initialScale = 0.95f,
+                        )).togetherWith(
+                            fadeOut(
+                                animationSpec = tween(
+                                    durationMillis = 160,
+                                    easing = FastOutLinearInEasing,
+                                ),
+                            ),
+                        ).using(SizeTransform(clip = false))
+                    }
+                },
+                label = "empty_to_chat_transition",
+                modifier = Modifier.fillMaxSize(),
+            ) { showingMessages ->
+            if (!showingMessages) {
                 val emptyModifier = Modifier
                     .fillMaxSize()
                     .padding(top = topInset, bottom = bottomPadding)
@@ -679,10 +816,28 @@ private fun AgentChatScaffold(
                         onSuggestionClick = onSuggestionClick,
                         onSuggestionPrefill = onSuggestionPrefill,
                         onOpenSuggestionSettings = onOpenSuggestionSettings,
+                        quietDeskDispatches = quietDeskDispatches,
+                        focusOverview = focusOverview,
+                        proactiveCallbacks = proactiveCallbacks,
                         modifier = emptyModifier,
                     )
                 }
             } else {
+                // 仅对消息流作用域施加会话 key：切换历史会话时重建 LazyListState 与流式
+                // Markdown 缓存；从首页草稿发送首条消息时外层 AnimatedContent 不被销毁。
+                key(conversationCompositionKey) {
+                val initialScrollIndex = remember {
+                    if (startsAtTopForProactive) {
+                        0
+                    } else {
+                        visibleMessages.toTimelineEntries().size +
+                            (if (hasEarlierMessages) 1 else 0) +
+                            (if (proactiveLead != null) 1 else 0)
+                    }
+                }
+                val scrollState = rememberLazyListState(
+                    initialFirstVisibleItemIndex = initialScrollIndex,
+                )
                 AgentConversationMessages(
                     visibleMessages = visibleMessages,
                     scrollState = scrollState,
@@ -712,11 +867,24 @@ private fun AgentChatScaffold(
                     historyLoadState = historyLoadState,
                     onLoadEarlierMessages = onLoadEarlierMessages,
                     onHistoryViewportChanged = onHistoryViewportChanged,
+                    proactiveLead = proactiveLead,
+                    proactiveCallbacks = proactiveCallbacks,
                     modifier = Modifier.fillMaxSize(),
                 )
+                }
+            }
             }
         }
     }
+        },
+        overlayContent = {
+            ComposerPopupOverlay(
+                state = composerState.popup,
+                callbacks = composerCallbacks,
+                backdrop = inputGlassBackdrop,
+            )
+        },
+    )
 }
 
 @Composable
@@ -753,6 +921,8 @@ internal fun AgentConversationMessages(
     historyLoadState: ConversationHistoryLoadState = ConversationHistoryLoadState.Idle,
     onLoadEarlierMessages: () -> Unit = {},
     onHistoryViewportChanged: (Boolean) -> Unit = {},
+    proactiveLead: ProactiveConversationLeadUi? = null,
+    proactiveCallbacks: ProactiveHomeCallbacks = ProactiveHomeCallbacks.Empty,
     modifier: Modifier = Modifier,
 ) {
     // 上一版条目只作复用比对，不参与组合观察。
@@ -799,7 +969,20 @@ internal fun AgentConversationMessages(
             }
     }
     val earlierMessagesItemCount = if (hasEarlierMessages) 1 else 0
-    val bottomItemIndex = timelineEntries.size + earlierMessagesItemCount
+    val proactiveHeaderItemCount = if (!assistantOverlay && proactiveLead != null) 1 else 0
+    val bottomItemIndex = timelineEntries.size + earlierMessagesItemCount + proactiveHeaderItemCount
+    val openingProactiveReplyId = remember(visibleMessages, proactiveLead, isStreaming, hasEarlierMessages, assistantOverlay) {
+        if (assistantOverlay || proactiveLead == null || hasEarlierMessages) {
+            null
+        } else {
+            val openingSegment = visibleMessages.takeWhile { it !is UserMessageUi }
+            val openingAgentReply = openingSegment.filterIsInstance<AgentMessageUi>().lastOrNull()
+            openingAgentReply?.takeIf { !it.isStreaming }?.id
+        }
+    }
+    var showProactiveSheet by remember { mutableStateOf(false) }
+    var sheetIncludeOrigin by remember { mutableStateOf(true) }
+    var sheetBriefSlug by remember { mutableStateOf<String?>(null) }
     val isUserDragging by scrollState.interactionSource.collectIsDraggedAsState()
     val isAtBottom by remember(scrollState) {
         derivedStateOf { !scrollState.canScrollForward }
@@ -1139,6 +1322,18 @@ internal fun AgentConversationMessages(
                         )
                     }
                 }
+                if (!assistantOverlay && proactiveLead != null) {
+                    item(key = "proactive_origin_marker") {
+                        ProactiveOriginMarker(
+                            lead = proactiveLead,
+                            onClick = {
+                                sheetIncludeOrigin = true
+                                sheetBriefSlug = proactiveLead.briefSlug
+                                showProactiveSheet = true
+                            },
+                        )
+                    }
+                }
                 itemsIndexed(
                     items = timelineEntries,
                     key = { _, it -> it.key },
@@ -1160,41 +1355,54 @@ internal fun AgentConversationMessages(
                             val message = entry.message
                             val mergeTopWithWorkProcess = message is AgentMessageUi &&
                                 timelineEntries.getOrNull(index - 1) is AgentTimelineEntry.WorkProcess
-                            val messageShowActions = !assistantOverlay && (
-                                message.id in finalResultMessageIds ||
-                                    (message is AgentMessageUi && message.characterEditable)
-                                )
+                            val messageShowActions = !assistantOverlay &&
+                                message.id != openingProactiveReplyId && (
+                                    message.id in finalResultMessageIds ||
+                                        (message is AgentMessageUi && message.characterEditable)
+                                    )
                             val messageShowBranch = !assistantOverlay && message.id in branchMessageIds
-                            ChatMessageItem(
-                                message = message,
-                                assistantOverlay = assistantOverlay,
-                                mergeTopWithWorkProcess = mergeTopWithWorkProcess,
-                                retainedStreamingState = (message as? AgentMessageUi)
-                                    ?.let { streamingMarkdownStates[it.id] },
-                                onSuggestionClick = onSuggestionClick,
-                                onRunTraceClick = onRunTraceClick,
-                                onOpenBrowser = onOpenBrowser,
-                                showBrowserShortcut = message is ToolActivityMessageUi &&
-                                    message.toolName == "browser_use" &&
-                                    message.id == currentBrowserMessageId,
-                                showCopyAction = message !is AgentMessageUi ||
-                                    message.characterEditable || message.id in finalResultMessageIds,
-                                showMessageActions = messageShowActions,
-                                messageActionsEnabled = messageActionsEnabled,
-                                showBranchAction = messageShowBranch,
-                                onBranchMessage = onBranchMessage,
-                                isEditing = message.id == editTargetMessageId,
-                                onEditMessage = onEditMessage,
-                                onDeleteMessage = onDeleteMessage,
-                                onRegenerateMessage = onRegenerateMessage,
-                                onSelectReplyCandidate = onSelectReplyCandidate,
-                                onEditGeneratedImage = if (!assistantOverlay) onEditGeneratedImage else null,
-                                onSubmitUserQuestionReply = if (!assistantOverlay) onSubmitUserQuestionReply else null,
-                                answeredQuestionMessageIds = answeredQuestionMessageIds,
-                                onQuoteSelectedText = if (!assistantOverlay) onQuoteSelectedText else null,
-                                onOpenMessageMenu = onOpenMessageMenu,
-                                modifier = itemModifier,
-                            )
+                            Column(modifier = itemModifier) {
+                                ChatMessageItem(
+                                    message = message,
+                                    assistantOverlay = assistantOverlay,
+                                    mergeTopWithWorkProcess = mergeTopWithWorkProcess,
+                                    retainedStreamingState = (message as? AgentMessageUi)
+                                        ?.let { streamingMarkdownStates[it.id] },
+                                    onSuggestionClick = onSuggestionClick,
+                                    onRunTraceClick = onRunTraceClick,
+                                    onOpenBrowser = onOpenBrowser,
+                                    showBrowserShortcut = message is ToolActivityMessageUi &&
+                                        message.toolName == "browser_use" &&
+                                        message.id == currentBrowserMessageId,
+                                    showCopyAction = message !is AgentMessageUi ||
+                                        message.characterEditable || message.id in finalResultMessageIds,
+                                    showMessageActions = messageShowActions,
+                                    messageActionsEnabled = messageActionsEnabled,
+                                    showBranchAction = messageShowBranch,
+                                    onBranchMessage = onBranchMessage,
+                                    isEditing = message.id == editTargetMessageId,
+                                    onEditMessage = onEditMessage,
+                                    onDeleteMessage = onDeleteMessage,
+                                    onRegenerateMessage = onRegenerateMessage,
+                                    onSelectReplyCandidate = onSelectReplyCandidate,
+                                    onEditGeneratedImage = if (!assistantOverlay) onEditGeneratedImage else null,
+                                    onSubmitUserQuestionReply = if (!assistantOverlay) onSubmitUserQuestionReply else null,
+                                    answeredQuestionMessageIds = answeredQuestionMessageIds,
+                                    onQuoteSelectedText = if (!assistantOverlay) onQuoteSelectedText else null,
+                                    onOpenMessageMenu = onOpenMessageMenu,
+                                    )
+                                if (!assistantOverlay && proactiveLead != null && message.id == openingProactiveReplyId) {
+                                    ProactiveLeadActionBlock(
+                                        lead = proactiveLead,
+                                        callbacks = proactiveCallbacks,
+                                        onOpenBrief = { slug ->
+                                            sheetIncludeOrigin = false
+                                            sheetBriefSlug = slug
+                                            showProactiveSheet = true
+                                        },
+                                    )
+                                }
+                            }
                         }
 
                         is AgentTimelineEntry.WorkProcess -> {
@@ -1328,6 +1536,16 @@ internal fun AgentConversationMessages(
                     }
                 }
             }
+            if (!assistantOverlay && proactiveLead != null) {
+                ProactiveOriginAndBriefSheet(
+                    show = showProactiveSheet,
+                    originSummary = if (sheetIncludeOrigin) proactiveLead.originSummary else "",
+                    briefSlug = sheetBriefSlug,
+                    loadBrief = proactiveCallbacks.onLoadBrief,
+                    exportBrief = proactiveCallbacks.onExportBriefToWorkspace,
+                    onDismiss = { showProactiveSheet = false },
+                )
+            }
         }
     }
 }
@@ -1446,6 +1664,12 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
 
     fun flushWorkProcess() {
         if (workMessages.isEmpty()) return
+        // 纯重试记录没有相邻的思考/工具步骤时直接独立渲染，避免出现空壳“已完成分析”标题。
+        if (workMessages.all { it is SystemNoticeMessageUi && it.code == SystemNoticeCode.ModelRetry }) {
+            workMessages.forEach { add(AgentTimelineEntry.Message(it)) }
+            workMessages.clear()
+            return
+        }
         // 历史页可能从同一工作过程的中间开始；前插补齐后保留已显示分组的身份和滚动锚点。
         val messageIds = workMessages.mapTo(HashSet()) { it.id }
         val previousEntry = workMessages.firstNotNullOfOrNull { previousWorkByMessageId[it.id] }
@@ -1460,6 +1684,9 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
     }
 
     this@toTimelineEntries.forEach { message ->
+        if (message is ThinkingMessageUi && !message.isVisible) {
+            return@forEach
+        }
         if (message.isWorkProcessMessage()) {
             workMessages += message
         } else {
@@ -1496,7 +1723,8 @@ private fun AgentChatMessageUi.isWorkProcessMessage(): Boolean =
         (this is ToolActivityMessageUi &&
             toolName != ImageGenToolCatalog.TOOL_NAME &&
             toolName != AgentWidgetToolCatalog.TOOL_NAME &&
-            toolName != AgentUserQuestionToolCatalog.TOOL_NAME)
+            toolName != AgentUserQuestionToolCatalog.TOOL_NAME) ||
+        (this is SystemNoticeMessageUi && code == SystemNoticeCode.ModelRetry)
 
 /**
  * 消息列表结构签名：只混入 id、类型、工具名、流式标记、系统通知码与
@@ -1531,6 +1759,7 @@ private fun List<AgentChatMessageUi>.messageStructureKey(): Long {
             is SystemNoticeMessageUi -> {
                 mix(5)
                 mix(message.code.ordinal)
+                mix(if (message.running) 1 else 0)
             }
             is ToolSummaryMessageUi -> mix(6)
             else -> mix(7)
@@ -1605,16 +1834,20 @@ internal fun resolveFinalResultMessageIds(
 }
 
 private fun SystemNoticeMessageUi.isTurnTerminalNotice(): Boolean =
-    code != SystemNoticeCode.ContextCompaction && !id.startsWith("rewrite-result-")
+    code != SystemNoticeCode.ContextCompaction &&
+        code != SystemNoticeCode.ModelRetry &&
+        !id.startsWith("rewrite-result-")
 
 @Composable
 private fun AgentChatBottomBar(
     imeAvoidanceEnabled: Boolean,
+    conversationKey: String? = null,
     input: String,
     isCompacting: Boolean,
     contextUsage: AgentContextUsageUi,
     currentProviderId: String? = null,
     showContextUsage: Boolean,
+    hasMessages: Boolean = showContextUsage,
     isStreaming: Boolean,
     activeTaskSnapshot: TaskListSnapshot?,
     reasoningEffort: ReasoningEffort,
@@ -1638,7 +1871,6 @@ private fun AgentChatBottomBar(
     orchestratorEnabled: Boolean = false,
     orchestratorMode: OrchestratorMode = OrchestratorMode.OFF,
     onOrchestratorModeChange: (OrchestratorMode) -> Unit = {},
-    skills: List<SkillItemUi> = emptyList(),
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onOpenTokenUsageDashboard: () -> Unit = {},
@@ -1655,6 +1887,10 @@ private fun AgentChatBottomBar(
     pendingPluginInstallBusy: Boolean = false,
     onConfirmPluginInstall: (String) -> Unit = {},
     onDismissPluginInstall: (String) -> Unit = {},
+    composerState: ComposerUiState = ComposerUiState(),
+    composerCallbacks: ComposerCallbacks = ComposerCallbacks.Empty,
+    onInputBarHeightChanged: ((Int) -> Unit)? = null,
+    bottomBarInsetsOverride: WindowInsets? = null,
     placeholderOverride: String? = null,
 ) {
     val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
@@ -1663,7 +1899,7 @@ private fun AgentChatBottomBar(
     val hasCustomBg = flatShell &&
         appearance.chatBackground.type != ChatBackgroundType.NONE
     val surface = flatPalette?.pageBackground ?: MiuixTheme.colorScheme.surface
-    val bottomBarInsets = rememberFloatingBottomBarInsets(
+    val bottomBarInsets = bottomBarInsetsOverride ?: rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.navigationBars,
         fixedBottomPadding = 10.dp,
     )
@@ -1744,11 +1980,13 @@ private fun AgentChatBottomBar(
                 }
             }
             AgentChatInputBar(
+                conversationKey = conversationKey,
                 input = input,
                 isCompacting = isCompacting,
                 contextUsage = contextUsage,
                 currentProviderId = currentProviderId,
                 showContextUsage = showContextUsage,
+                hasMessages = hasMessages,
                 isStreaming = isStreaming,
                 reasoningEffort = reasoningEffort,
                 availableReasoningEfforts = availableReasoningEfforts,
@@ -1784,8 +2022,10 @@ private fun AgentChatBottomBar(
                 onAttachFilePath = onAttachFilePath,
                 onRemoveFileReference = onRemoveFileReference,
                 onCancelMessageEdit = onCancelMessageEdit,
+                composerState = composerState,
+                composerCallbacks = composerCallbacks,
+                onInputBarHeightChanged = onInputBarHeightChanged,
                 glassBackdrop = glassBackdrop,
-                skills = skills,
                 placeholderOverride = placeholderOverride,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1858,18 +2098,42 @@ internal fun shouldRequestInitialBottom(
     isUserDragging: Boolean,
 ): Boolean = isStreaming && keepBottomAnchored && !isUserDragging
 
+private val EmptyChatContentEnterEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+internal fun resolveHomeGreetingRes(hourOfDay: Int): Int = when (hourOfDay) {
+    in 6..8 -> R.string.home_greeting_early_morning
+    in 9..11 -> R.string.home_greeting_morning
+    in 12..13 -> R.string.home_greeting_noon
+    in 14..17 -> R.string.home_greeting_afternoon
+    in 18..22 -> R.string.home_greeting_evening
+    else -> R.string.home_greeting_late_night
+}
+
 @Composable
 private fun EmptyChatState(
     showSuggestions: Boolean,
     onSuggestionClick: (String) -> Unit,
     onSuggestionPrefill: (String) -> Unit,
     onOpenSuggestionSettings: () -> Unit,
+    quietDeskDispatches: List<ProactiveDispatchUi> = emptyList(),
+    focusOverview: QuietDeskFocusOverviewUi = QuietDeskFocusOverviewUi(),
+    proactiveCallbacks: ProactiveHomeCallbacks = ProactiveHomeCallbacks.Empty,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val appearance = LocalAppearanceSettings.current
     val character = LocalRoleplayChat.current
     val isCharacterConversation = character != null
+    var currentHour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        }
+    }
+    var showFocusOverviewSheet by remember { mutableStateOf(false) }
+    var activeBriefSlug by remember { mutableStateOf<String?>(null) }
+    var showBriefSheet by remember { mutableStateOf(false) }
     var batchSeed by rememberSaveable { mutableIntStateOf(0) }
     var recentCrashTs by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(Unit) {
@@ -1913,6 +2177,7 @@ private fun EmptyChatState(
     val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
     if (flatShell && character == null) {
         FlatEmptyChatState(
+            greetingRes = resolveHomeGreetingRes(currentHour),
             showSuggestions = effectiveShowSuggestions,
             hideGreeting = appearance.hideEmptyStateGreeting &&
                 appearance.emptyStateSuggestionMode == EmptyStateSuggestionMode.HIDDEN,
@@ -1967,18 +2232,22 @@ private fun EmptyChatState(
             } else if (!appearance.hideEmptyStateGreeting ||
                 appearance.emptyStateSuggestionMode != EmptyStateSuggestionMode.HIDDEN
             ) {
+                EtaMascotLogo()
+                Spacer(modifier = Modifier.height(16.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.ui_how_can_i_help_you_e75391),
+                        text = stringResource(resolveHomeGreetingRes(currentHour)),
                         style = MiuixTheme.textStyles.title2.copy(
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 21.sp,
+                            lineHeight = 28.sp,
+                            fontWeight = FontWeight.Medium,
                             letterSpacing = (-0.2).sp,
                         ),
-                        color = MiuixTheme.colorScheme.onSurface,
+                        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                        textAlign = TextAlign.Center,
                     )
                     if (effectiveShowSuggestions && appearance.emptyStateSuggestionMode == EmptyStateSuggestionMode.SMART) {
                         Box(
@@ -1998,6 +2267,33 @@ private fun EmptyChatState(
                     }
                 }
                 Spacer(modifier = Modifier.height(26.dp))
+            }
+
+            if (!isCharacterConversation && quietDeskDispatches.isNotEmpty()) {
+                QuietDeskNoteList(
+                    dispatches = quietDeskDispatches,
+                    compact = false,
+                    onOpenDispatch = proactiveCallbacks.onOpenDispatch,
+                    onDismissDispatch = proactiveCallbacks.onDismissDispatch,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+            } else if (!isCharacterConversation) {
+                AnimatedVisibility(
+                    visible = focusOverview.activeCount > 0,
+                    enter = fadeIn(animationSpec = tween(durationMillis = 220)) +
+                        expandVertically(expandFrom = Alignment.Top),
+                    exit = fadeOut(animationSpec = tween(durationMillis = 140)) +
+                        shrinkVertically(shrinkTowards = Alignment.Top),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        QuietDeskFocusSubtitle(
+                            activeCount = focusOverview.activeCount,
+                            onClick = { showFocusOverviewSheet = true },
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                    }
+                }
             }
 
             AnimatedVisibility(
@@ -2039,6 +2335,27 @@ private fun EmptyChatState(
                     }
                 }
             }
+        }
+
+        if (!isCharacterConversation) {
+            QuietDeskFocusOverviewSheet(
+                show = showFocusOverviewSheet,
+                overview = focusOverview,
+                onSelectBrief = { brief ->
+                    showFocusOverviewSheet = false
+                    activeBriefSlug = brief.slug
+                    showBriefSheet = true
+                },
+                onDismiss = { showFocusOverviewSheet = false },
+            )
+            ProactiveOriginAndBriefSheet(
+                show = showBriefSheet,
+                originSummary = "",
+                briefSlug = activeBriefSlug,
+                loadBrief = proactiveCallbacks.onLoadBrief,
+                exportBrief = proactiveCallbacks.onExportBriefToWorkspace,
+                onDismiss = { showBriefSheet = false },
+            )
         }
     }
 }
@@ -2103,6 +2420,7 @@ private fun SuggestionCard(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FlatEmptyChatState(
+    greetingRes: Int,
     showSuggestions: Boolean,
     hideGreeting: Boolean,
     isSmartMode: Boolean,
@@ -2161,8 +2479,10 @@ private fun FlatEmptyChatState(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    EtaMascotLogo(compact = true)
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = stringResource(R.string.ui_how_can_i_help_you_e75391),
+                        text = stringResource(greetingRes),
                         style = MiuixTheme.textStyles.title2.copy(
                             fontSize = 24.sp,
                             fontWeight = FontWeight.SemiBold,

@@ -5,7 +5,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -121,6 +121,7 @@ internal fun AgentAppShell(
     onConversationTogglePin: (ConversationSummaryUi) -> Unit,
     onConversationRename: (ConversationSummaryUi) -> Unit,
     onConversationExport: (ConversationSummaryUi) -> Unit,
+    onConversationCopyId: (ConversationSummaryUi) -> Unit = {},
     onConversationDelete: (ConversationSummaryUi) -> Unit,
     onConversationsBatchDelete: (List<String>) -> Unit = {},
     onCreateProject: () -> Unit = {},
@@ -203,6 +204,11 @@ internal fun AgentAppShell(
             ),
             topBar = {
                 if (currentRoute !is AppRoute.Settings) {
+                    val isPaneOpen = isConversationPaneOpen
+                    val showProactiveDot = currentRoute is AppRoute.Home &&
+                        homeTitle != null &&
+                        !isPaneOpen &&
+                        conversationPaneState?.proactiveDispatches?.isNotEmpty() == true
                     AgentTopBar(
                         route = currentRoute,
                         isCurrentRoute = isCurrentRoute,
@@ -212,6 +218,7 @@ internal fun AgentAppShell(
                         hasCustomHomeBackground = hasCustomHomeBg,
                         onBack = onBack,
                         onOpenConversationPane = onOpenConversationPane,
+                        showProactiveDot = showProactiveDot,
                         onNewConversation = onHomeNewConversationInContext ?: onNewConversation,
                         onOpenTerminal = onOpenTerminal,
                         onOpenBrowser = onOpenBrowser,
@@ -271,6 +278,7 @@ internal fun AgentAppShell(
                 onConversationTogglePin = onConversationTogglePin,
                 onConversationRename = onConversationRename,
                 onConversationExport = onConversationExport,
+                onConversationCopyId = onConversationCopyId,
                 onConversationDelete = onConversationDelete,
                 onConversationsBatchDelete = onConversationsBatchDelete,
                 onCreateProject = onCreateProject,
@@ -321,6 +329,7 @@ private fun AgentTopBar(
     hasCustomHomeBackground: Boolean,
     onBack: () -> Unit,
     onOpenConversationPane: () -> Unit,
+    showProactiveDot: Boolean = false,
     onNewConversation: () -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
@@ -341,6 +350,7 @@ private fun AgentTopBar(
             FlatHomeTopBar(
                 isCurrentRoute = isCurrentRoute,
                 onOpenConversationPane = onOpenConversationPane,
+                showProactiveDot = showProactiveDot,
                 onNewConversation = onNewConversation,
                 onOpenTerminal = onOpenTerminal,
                 onOpenBrowser = onOpenBrowser,
@@ -365,6 +375,7 @@ private fun AgentTopBar(
             hasCustomBackground = hasCustomHomeBackground,
             isCurrentRoute = isCurrentRoute,
             onOpenConversationPane = onOpenConversationPane,
+            showProactiveDot = showProactiveDot,
             onNewConversation = onNewConversation,
             onOpenTerminal = onOpenTerminal,
             onOpenBrowser = onOpenBrowser,
@@ -399,6 +410,7 @@ private fun AgentTopBar(
 private fun FlatHomeTopBar(
     isCurrentRoute: Boolean,
     onOpenConversationPane: () -> Unit,
+    showProactiveDot: Boolean = false,
     onNewConversation: () -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
@@ -426,12 +438,22 @@ private fun FlatHomeTopBar(
                 contentDescription = stringResource(R.string.action_conversation_history),
                 palette = palette,
             ) {
-                Icon(
-                    imageVector = MiuixIcons.Glass.Sidebar,
-                    modifier = Modifier.size(22.dp),
-                    tint = palette.textPrimary,
-                    contentDescription = null,
-                )
+                Box {
+                    Icon(
+                        imageVector = MiuixIcons.Glass.Sidebar,
+                        modifier = Modifier.size(22.dp),
+                        tint = palette.textPrimary,
+                        contentDescription = null,
+                    )
+                    if (showProactiveDot) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(6.dp)
+                                .background(MiuixTheme.colorScheme.primary, CircleShape),
+                        )
+                    }
+                }
             }
             Box(
                 modifier = Modifier
@@ -460,6 +482,7 @@ private fun HomeTopBar(
     hasCustomBackground: Boolean = false,
     isCurrentRoute: Boolean,
     onOpenConversationPane: () -> Unit,
+    showProactiveDot: Boolean = false,
     onNewConversation: () -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
@@ -521,12 +544,22 @@ private fun HomeTopBar(
                 onClick = onOpenConversationPane,
                 backdrop = buttonBackdrop,
             ) {
-                Icon(
-                    imageVector = MiuixIcons.Glass.Sidebar,
-                    modifier = Modifier.size(28.dp),
-                    tint = MiuixTheme.colorScheme.onSurface,
-                    contentDescription = stringResource(R.string.action_conversation_history),
-                )
+                Box {
+                    Icon(
+                        imageVector = MiuixIcons.Glass.Sidebar,
+                        modifier = Modifier.size(28.dp),
+                        tint = MiuixTheme.colorScheme.onSurface,
+                        contentDescription = stringResource(R.string.action_conversation_history),
+                    )
+                    if (showProactiveDot) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(6.dp)
+                                .background(MiuixTheme.colorScheme.primary, CircleShape),
+                        )
+                    }
+                }
             }
             Box(
                 modifier = Modifier
@@ -729,7 +762,7 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.TokenUsage -> stringResource(R.string.token_usage_title)
     is AppRoute.SelfHelpDoctor -> stringResource(R.string.self_help_doctor_title)
     is AppRoute.DataBackup -> stringResource(R.string.data_backup_title)
-    is AppRoute.Memory -> stringResource(R.string.route_memory)
+    is AppRoute.Memory -> stringResource(R.string.mind_studio_title)
     is AppRoute.LinuxEnvironment -> stringResource(R.string.route_linux_environment)
     is AppRoute.Workspace -> stringResource(R.string.capability_workspace)
     is AppRoute.SharedFolders -> stringResource(R.string.route_shared_folders)

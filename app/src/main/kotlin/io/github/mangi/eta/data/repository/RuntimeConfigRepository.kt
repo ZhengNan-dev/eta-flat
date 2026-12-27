@@ -176,7 +176,7 @@ internal object RuntimeConfigRepository {
      *
      * 未选择模型、模型被停用/删除或服务商缺失时返回 `null`，由调用方安全回退到原有内联
      * eta-widget，而不是悄悄改用主模型走额外调用。模型可用时强制关闭全部工具、托管联网、
-     * 自动压缩、子代理与编排器，并把思考降到模型支持的最低档（不得对强制思考模型硬设 OFF）。
+     * 自动压缩、子代理与编排器，思考默认降到模型支持的最低档（不得对强制思考模型硬设 OFF）；用户在卡片生成设置里显式选了档位时按所选档位（经能力表归一化）。
      */
     suspend fun cardGenerationRuntimeConfig(): AgentModelClient.ModelConfig? {
         val settings = SettingsDataStore.cardGenerationSettings()
@@ -184,24 +184,32 @@ internal object RuntimeConfigRepository {
         ProviderRepository.ensureBuiltInsMerged()
         val (provider, model) = ProviderRepository.allProviders().enabledModel(customModelId)
             ?: return null
-        return applyCardGenerationSettings(buildRuntimeConfig(provider, model))
+        return applyCardGenerationSettings(buildRuntimeConfig(provider, model), settings)
     }
 
     internal fun applyCardGenerationSettings(
         base: AgentModelClient.ModelConfig,
+        settings: CardGenerationSettings,
     ): AgentModelClient.ModelConfig {
+        val explicitEffort = settings.resolvedReasoningEffort
         val capabilities = base.reasoningCapabilities
-        val effort = if (capabilities != null) {
-            val selectable = capabilities.selectableEfforts
-            when {
-                !capabilities.mandatory && ReasoningEffort.OFF in selectable -> ReasoningEffort.OFF
-                else -> selectable
-                    .filter { it != ReasoningEffort.OFF && it != ReasoningEffort.DEFAULT }
-                    .minByOrNull(ReasoningEffort::rank)
-                    ?: ReasoningEffort.DEFAULT
+        val effort = when {
+            explicitEffort != null -> when {
+                capabilities != null -> capabilities.normalize(explicitEffort)
+                explicitEffort == ReasoningEffort.OFF -> ReasoningEffort.OFF
+                else -> base.effectiveReasoningEffort
             }
-        } else {
-            ReasoningEffort.OFF
+            capabilities != null -> {
+                val selectable = capabilities.selectableEfforts
+                when {
+                    !capabilities.mandatory && ReasoningEffort.OFF in selectable -> ReasoningEffort.OFF
+                    else -> selectable
+                        .filter { it != ReasoningEffort.OFF && it != ReasoningEffort.DEFAULT }
+                        .minByOrNull(ReasoningEffort::rank)
+                        ?: ReasoningEffort.DEFAULT
+                }
+            }
+            else -> ReasoningEffort.OFF
         }
         return base.copy(
             hostedWebSearchEnabled = false,
@@ -489,7 +497,6 @@ internal object RuntimeConfigRepository {
             ProviderConnectionProfile.forAuthMode(provider.authMode) == null
         val effectiveProtocol = provider.effectiveProtocolFor(model)
         if (effectiveProtocol.isGemini) {
-            if (effectiveProtocol.isVertexAi) return GeminiModelCapabilities.resolveVertexReasoning(model)
             if (effectiveProtocol == ApiProtocol.GEMINI_GENERATE_CONTENT) {
                 return GeminiModelCapabilities.resolveGenerateContentReasoning(model)
                     ?: ReasoningCapabilityResolver.gatewayDefaultCapabilities(model.modelId)

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.key
@@ -79,6 +80,8 @@ import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardBorder
 import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardSurface
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownState
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
+import io.github.mangi.eta.ui.model.SystemNoticeCode
+import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
@@ -111,7 +114,8 @@ internal fun AgentWorkProcess(
 ) {
     val running = messages.any { message ->
         (message is ThinkingMessageUi && message.isStreaming) ||
-            (message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running)
+            (message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running) ||
+            (message is SystemNoticeMessageUi && message.code == SystemNoticeCode.ModelRetry && message.running)
     }
     val steps = remember(messages) { messages.toWorkSteps() }
     // null 表示自动模式；用户点过之后只认手动选择。
@@ -242,6 +246,9 @@ private fun AgentWorkHeader(
     val runningTool = messages.lastOrNull { message ->
         message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Running
     } as? ToolActivityMessageUi
+    val activeRetry = messages.lastOrNull { message ->
+        message is SystemNoticeMessageUi && message.code == SystemNoticeCode.ModelRetry && message.running
+    } as? SystemNoticeMessageUi
     val summary = remember(messages) { messages.workSummary() }
     val text = when {
         runningTool != null -> {
@@ -271,6 +278,7 @@ private fun AgentWorkHeader(
                 summary.toolCount,
             ) + " · " + actionLabel
         }
+        activeRetry != null -> rememberModelRetryStatusText(activeRetry)
         working -> stringResource(R.string.work_analyzing)
         else -> workSummaryText(summary)
     }
@@ -290,6 +298,7 @@ private fun AgentWorkHeader(
             Icon(
                 imageVector = when {
                     runningTool != null -> iconForTool(runningTool.toolName)
+                    activeRetry != null -> Icons.Rounded.Refresh
                     working -> Icons.Rounded.Lightbulb
                     else -> Icons.Rounded.Checklist
                 },
@@ -391,6 +400,16 @@ private fun AgentWorkStepNode(
                     showBrowserShortcut = false,
                     compact = true,
                 )
+            }
+
+            is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ModelRetry) {
+                WorkTimelineNode(
+                    icon = Icons.Rounded.Refresh,
+                    tone = if (message.running) WorkNodeTone.Running else WorkNodeTone.Done,
+                    isLast = isLast,
+                ) {
+                    ModelRetryInlineRow(message = message)
+                }
             }
 
             else -> Unit

@@ -46,11 +46,11 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -110,6 +110,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -119,6 +120,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -151,7 +153,15 @@ import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.model.QuotedMessageUi
-import io.github.mangi.eta.ui.model.SkillItemUi
+import io.github.mangi.eta.ui.components.chat.composer.ComposerGhostArgumentHint
+import io.github.mangi.eta.ui.components.chat.composer.ComposerTextFieldSyncEffect
+import io.github.mangi.eta.ui.components.chat.composer.composerHardwareKeyHandler
+import io.github.mangi.eta.ui.components.chat.composer.drawComposerInlineTokenPills
+import io.github.mangi.eta.ui.components.chat.composer.rememberComposerInputTransformation
+import io.github.mangi.eta.ui.components.chat.composer.rememberComposerOutputTransformation
+import io.github.mangi.eta.ui.model.ComposerCallbacks
+import io.github.mangi.eta.ui.model.ComposerTriggerKind
+import io.github.mangi.eta.ui.model.ComposerUiState
 import io.github.mangi.eta.ui.components.SpeechDictationButton
 import io.github.mangi.eta.ui.components.SpeechInputFeedback
 import io.github.mangi.eta.ui.components.rememberSpeechInput
@@ -187,9 +197,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 // 低饱和紫色系：避免荧光紫的廉价感，靠明度层次而不是饱和度出质感。
+// 编排「开」档用紫色，「自动」档用同明度层次的蓝色，一眼分清当前档位。
 private val OrchestratorBorderSoft = Color(0xFFC4A8F2)
 private val OrchestratorBorderMid = Color(0xFF9A7BDB)
 private val OrchestratorBorderHighlight = Color(0xFFEDE6FF)
+private val OrchestratorBorderDeep = Color(0xFF6E56CF)
+private val OrchestratorAutoBorderSoft = Color(0xFFA3C0F2)
+private val OrchestratorAutoBorderMid = Color(0xFF6E97E0)
+private val OrchestratorAutoBorderHighlight = Color(0xFFE6EFFF)
+private val OrchestratorAutoBorderDeep = Color(0xFF4A72C4)
 
 // 流光 7.2 秒绕一圈，相位量化到每圈 216 步即 30fps：60/120Hz 屏幕
 // 都整除，不跳帧；慢速流动下与全帧率观感一致，但静止聊天时不再
@@ -217,12 +233,16 @@ uniform float uInset;
 uniform float uPhase;
 uniform float uProgress;
 uniform float uDensity;
+uniform float3 uDeep;
+uniform float3 uMid;
+uniform float3 uSoft;
+uniform float3 uHighlight;
 
 float4 flowGradient(float t) {
-    float3 deep = float3(0.431, 0.337, 0.812);
-    float3 mid = float3(0.604, 0.482, 0.859);
-    float3 soft = float3(0.769, 0.659, 0.949);
-    float3 highlight = float3(0.929, 0.902, 1.0);
+    float3 deep = uDeep;
+    float3 mid = uMid;
+    float3 soft = uSoft;
+    float3 highlight = uHighlight;
     if (t <= 0.0) return float4(deep, 0.0);
     if (t < 0.28) return float4(deep, mix(0.0, 0.55, t / 0.28));
     if (t < 0.55) {
@@ -280,7 +300,7 @@ float4 addArc(float4 result, float u, float dist, float head, float breathing) {
     if (delta <= 0.2376) {
         float t = 1.0 - delta / 0.2376;
         result = over(
-            result, float3(0.929, 0.902, 1.0),
+            result, uHighlight,
             highlightFactor(t) * 0.80 * bandCoverage(dist, 0.4 * uDensity)
                 * uProgress * breathing
         );
@@ -345,7 +365,7 @@ half4 main(float2 fragCoord) {
     float4 result = float4(0.0);
     // 极淡的发丝底边勾勒整圈轮廓，随编排开关淡入淡出。
     result = over(
-        result, float3(0.769, 0.659, 0.949),
+        result, uSoft,
         0.50 * bandCoverage(dist, 0.4 * uDensity) * uProgress
     );
     // 两条完全等长、等亮、等宽的光弧，相差半个周长对着分布，
@@ -512,6 +532,7 @@ private fun DrawScope.drawOrchestratorBorderSegment(
 @Composable
 private fun OrchestratorBorderFlowOverlay(
     progress: () -> Float,
+    mode: OrchestratorMode,
     cornerRadiusDp: Float,
     // 与容器圆角同款：玻璃容器 GlassShape 连续曲率传 1，扁平普通圆角传 0。
     smoothing: Float,
@@ -550,6 +571,13 @@ private fun OrchestratorBorderFlowOverlay(
         }
     }
     val shaderBrush = remember(shader) { shader?.let { ShaderBrush(it) } }
+    // 自动档蓝色、开档紫色；只换色板，流光机制/帧率/模糊不变。
+    val autoMode = mode == OrchestratorMode.AUTO
+    val borderSoft = if (autoMode) OrchestratorAutoBorderSoft else OrchestratorBorderSoft
+    val borderMid = if (autoMode) OrchestratorAutoBorderMid else OrchestratorBorderMid
+    val borderHighlight =
+        if (autoMode) OrchestratorAutoBorderHighlight else OrchestratorBorderHighlight
+    val borderDeep = if (autoMode) OrchestratorAutoBorderDeep else OrchestratorBorderDeep
     val geometry = remember { OrchestratorFlowGeometry() }
     val segmentPath = remember { Path() }
     val density = LocalDensity.current
@@ -585,6 +613,15 @@ private fun OrchestratorBorderFlowOverlay(
                     shader.setFloatUniform("uPhase", phase)
                     shader.setFloatUniform("uProgress", flowProgress)
                     shader.setFloatUniform("uDensity", density.density)
+                    shader.setFloatUniform("uDeep", borderDeep.red, borderDeep.green, borderDeep.blue)
+                    shader.setFloatUniform("uMid", borderMid.red, borderMid.green, borderMid.blue)
+                    shader.setFloatUniform("uSoft", borderSoft.red, borderSoft.green, borderSoft.blue)
+                    shader.setFloatUniform(
+                        "uHighlight",
+                        borderHighlight.red,
+                        borderHighlight.green,
+                        borderHighlight.blue,
+                    )
                     // 只画边框一圈的窄带（上下整宽、左右中间段，无重叠），
                     // 不整框跑着色器；pad 让光晕完整溢出边框外不被截断。
                     // band 必须盖住圆角斜边：斜边中点距上下/左右边都有
@@ -653,7 +690,7 @@ private fun OrchestratorBorderFlowOverlay(
                     }
                     drawPath(
                         path = geometry.path,
-                        color = OrchestratorBorderSoft,
+                        color = borderSoft,
                         alpha = 0.50f * flowProgress,
                         style = baseStroke,
                     )
@@ -668,7 +705,7 @@ private fun OrchestratorBorderFlowOverlay(
                                 head = arcHead,
                                 segmentLength = arcLength,
                                 totalLength = perimeter,
-                                color = OrchestratorBorderSoft,
+                                color = borderSoft,
                                 stroke = bloomStroke,
                                 alpha = 0.18f * flowProgress,
                             )
@@ -678,7 +715,7 @@ private fun OrchestratorBorderFlowOverlay(
                                 head = arcHead,
                                 segmentLength = arcLength,
                                 totalLength = perimeter,
-                                color = OrchestratorBorderMid,
+                                color = borderMid,
                                 stroke = flowStroke,
                                 alpha = 0.90f * flowProgress,
                             )
@@ -688,7 +725,7 @@ private fun OrchestratorBorderFlowOverlay(
                                 head = arcHead,
                                 segmentLength = arcLength * 0.66f,
                                 totalLength = perimeter,
-                                color = OrchestratorBorderHighlight,
+                                color = borderHighlight,
                                 stroke = highlightStroke,
                                 alpha = 0.80f * flowProgress,
                             )
@@ -708,11 +745,13 @@ private val StopIconSize = 10.dp
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AgentChatInputBar(
+    conversationKey: String? = null,
     input: String,
     isCompacting: Boolean,
     contextUsage: AgentContextUsageUi,
     currentProviderId: String? = null,
     showContextUsage: Boolean,
+    hasMessages: Boolean = showContextUsage,
     isStreaming: Boolean,
     reasoningEffort: ReasoningEffort,
     availableReasoningEfforts: List<ReasoningEffort>,
@@ -748,8 +787,10 @@ internal fun AgentChatInputBar(
     onAttachFilePath: (String) -> Unit,
     onRemoveFileReference: (String) -> Unit,
     onCancelMessageEdit: () -> Unit,
+    composerState: ComposerUiState = ComposerUiState(),
+    composerCallbacks: ComposerCallbacks = ComposerCallbacks.Empty,
+    onInputBarHeightChanged: ((Int) -> Unit)? = null,
     glassBackdrop: Backdrop? = null,
-    skills: List<SkillItemUi> = emptyList(),
     placeholderOverride: String? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -793,6 +834,16 @@ internal fun AgentChatInputBar(
     LaunchedEffect(isHoldingSpeech) {
         if (!isHoldingSpeech) holdCancelling = false
     }
+    var syncedConversationKey by remember { mutableStateOf(conversationKey) }
+    LaunchedEffect(conversationKey) {
+        if (conversationKey != syncedConversationKey) {
+            syncedConversationKey = conversationKey
+            dictation.cancel()
+            if (textFieldState.text.toString() != input) {
+                textFieldState.setTextAndPlaceCursorAtEnd(input)
+            }
+        }
+    }
     LaunchedEffect(isEditingMessage, recognitionEnabled) { dictation.cancel() }
     var wasEditingMessage by remember { mutableStateOf(isEditingMessage) }
     var syncedVersion by remember { mutableIntStateOf(inputSyncVersion) }
@@ -815,9 +866,18 @@ internal fun AgentChatInputBar(
         syncedVersion = inputSyncVersion
     }
 
+    ComposerTextFieldSyncEffect(
+        textFieldState = textFieldState,
+        composerState = composerState,
+        callbacks = composerCallbacks,
+    )
+
     Column(
         modifier = modifier
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .onSizeChanged { size ->
+                onInputBarHeightChanged?.invoke(size.height)
+            },
     ) {
         if (recognitionEnabled) SpeechInputFeedback(dictation, holdCancelling = holdCancelling)
         AnimatedVisibility(
@@ -1021,6 +1081,9 @@ internal fun AgentChatInputBar(
         val submitDraftFromKeyboard: () -> Unit = {
             if (canSend && !isCompacting) {
                 dictation.cancel()
+                if (composerState.isPopupVisible) {
+                    composerCallbacks.onDismissPopup()
+                }
                 val submittedText = textFieldState.text.toString()
                 textFieldState.clearText()
                 if (isStreaming) {
@@ -1067,20 +1130,46 @@ internal fun AgentChatInputBar(
                                 stringResource(R.string.chat_character_input_hint, character.characterName)
                             isStreaming -> stringResource(R.string.chat_eta_working)
                             !placeholderOverride.isNullOrBlank() -> placeholderOverride
+                            hasMessages -> stringResource(R.string.chat_input_reply_hint)
                             else -> stringResource(R.string.chat_input_hint)
                         },
                         style = inputTextStyle,
                         color = hintColor,
                     )
                 }
+                val textScrollState = rememberScrollState()
+                var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+                val composerInputTransformation = rememberComposerInputTransformation(
+                    textFieldState = textFieldState,
+                    tokens = composerState.inlineTokens,
+                    armedTokenId = composerState.armedTokenId,
+                    onSyncInlineTokens = composerCallbacks.onSyncInlineTokens,
+                )
+                val composerOutputTransformation = rememberComposerOutputTransformation(
+                    tokens = composerState.inlineTokens,
+                    armedTokenId = composerState.armedTokenId,
+                )
                 BasicTextField(
                     state = textFieldState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focusRequester)
                         .onFocusChanged { isInputFocused = it.isFocused }
+                        .composerHardwareKeyHandler(
+                            isPopupVisible = composerState.isPopupVisible,
+                            isComposing = { textFieldState.composition != null },
+                            callbacks = composerCallbacks,
+                        )
+                        .drawComposerInlineTokenPills(
+                            textLayoutResultProvider = { textLayoutResult },
+                            scrollState = textScrollState,
+                            tokens = composerState.inlineTokens,
+                            armedTokenId = composerState.armedTokenId,
+                            primaryColor = MiuixTheme.colorScheme.primary,
+                            isDark = isDark,
+                        )
                         .onPreviewKeyEvent { keyEvent ->
-                            if (enterToSend &&
+                            if (enterToSend && !composerState.isPopupVisible &&
                                 keyEvent.type == KeyEventType.KeyDown &&
                                 (keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) &&
                                 !keyEvent.isShiftPressed &&
@@ -1101,6 +1190,10 @@ internal fun AgentChatInputBar(
                     } else {
                         null
                     },
+                    inputTransformation = composerInputTransformation,
+                    outputTransformation = composerOutputTransformation,
+                    scrollState = textScrollState,
+                    onTextLayout = { getResult -> textLayoutResult = getResult() },
                     textStyle = inputTextStyle.copy(color = MiuixTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
                     lineLimits = TextFieldLineLimits.MultiLine(
@@ -1108,107 +1201,16 @@ internal fun AgentChatInputBar(
                         maxHeightInLines = 6,
                     ),
                 )
-            }
-        }
-
-
-        // 斜杠只用于选择 Skills：光标前是 /查询（位于开头或空白之后、查询内无空白）
-        // 时，在输入框上方弹出已启用 Skills 列表，继续输入按名称/id/描述过滤。
-        val slashDraftText = textFieldState.text.toString()
-        val slashCursor = textFieldState.selection.end.coerceIn(0, slashDraftText.length)
-        val slashBeforeCursor = slashDraftText.substring(0, slashCursor)
-        val slashIndex = slashBeforeCursor.lastIndexOf('/')
-        val slashQuery = if (
-            slashIndex >= 0 &&
-            (slashIndex == 0 || slashBeforeCursor[slashIndex - 1].isWhitespace())
-        ) {
-            slashBeforeCursor.substring(slashIndex + 1)
-                .takeIf { query -> query.none { it.isWhitespace() } }
-        } else {
-            null
-        }
-        val slashSkills = if (slashQuery == null) {
-            emptyList()
-        } else {
-            skills.filter { skill ->
-                skill.installed && skill.enabled && (
-                    slashQuery.isEmpty() ||
-                        skill.name.contains(slashQuery, ignoreCase = true) ||
-                        skill.id.contains(slashQuery, ignoreCase = true) ||
-                        skill.description.contains(slashQuery, ignoreCase = true)
-                    )
-            }
-        }
-        AnimatedVisibility(
-            visible = slashQuery != null && slashSkills.isNotEmpty() && !isEditingMessage,
-            enter = fadeIn(tween(160)) + expandVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-                expandFrom = Alignment.Bottom,
-            ),
-            exit = fadeOut(tween(100)) + shrinkVertically(tween(140)),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-                    .background(
-                        MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f),
-                        RoundedCornerShape(20.dp),
-                    )
-                    .border(
-                        0.5.dp,
-                        MiuixTheme.colorScheme.outline.copy(alpha = 0.35f),
-                        RoundedCornerShape(20.dp),
-                    )
-                    .clip(RoundedCornerShape(20.dp))
-                    .padding(vertical = 6.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.skills_slash_picker_title),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                ComposerGhostArgumentHint(
+                    hint = composerState.ghostArgumentHint,
+                    leadingCommandToken = composerState.claimedCommandToken,
+                    textLayoutResult = textLayoutResult,
+                    scrollState = textScrollState,
+                    textStyle = inputTextStyle,
                 )
-                LazyColumn(modifier = Modifier.heightIn(max = 264.dp)) {
-                    items(slashSkills, key = { it.id }) { skill ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    val insertion = "/${skill.id} "
-                                    textFieldState.edit {
-                                        replace(slashIndex, slashCursor, insertion)
-                                        selection = TextRange(slashIndex + insertion.length)
-                                    }
-                                    focusRequester.requestFocus()
-                                }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                        ) {
-                            Text(
-                                text = "/${skill.name}",
-                                style = MiuixTheme.textStyles.body1,
-                                fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (skill.description.isNotBlank()) {
-                                Text(
-                                    text = skill.description,
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
             }
         }
+
 
         Box(
             modifier = Modifier
@@ -1300,6 +1302,9 @@ internal fun AgentChatInputBar(
                 val submitCurrentDraft: (Boolean) -> Unit = { interrupt ->
                     if (canSend) {
                         dictation.cancel()
+                        if (composerState.isPopupVisible) {
+                            composerCallbacks.onDismissPopup()
+                        }
                         val submittedText = textFieldState.text.toString()
                         textFieldState.clearText()
                         if (interrupt) {
@@ -1390,6 +1395,16 @@ internal fun AgentChatInputBar(
                                         onAttachFiles = onAttachFiles,
                                         onAttachFolder = onAttachFolder,
                                         onAttachFilePath = onAttachFilePath,
+                                        onTriggerReference = {
+                                            focusRequester.requestFocus()
+                                            keyboard?.show()
+                                            composerCallbacks.onTriggerShortcut(ComposerTriggerKind.AT)
+                                        },
+                                        onTriggerCommand = {
+                                            focusRequester.requestFocus()
+                                            keyboard?.show()
+                                            composerCallbacks.onTriggerShortcut(ComposerTriggerKind.SLASH)
+                                        },
                                     )
                                 }
                                 if ((isFlatExpanded || expandProgress > 0.02f) && availableReasoningEfforts.isNotEmpty()) {
@@ -1674,6 +1689,16 @@ internal fun AgentChatInputBar(
                                 onAttachFiles = onAttachFiles,
                                 onAttachFolder = onAttachFolder,
                                 onAttachFilePath = onAttachFilePath,
+                                onTriggerReference = {
+                                    focusRequester.requestFocus()
+                                    keyboard?.show()
+                                    composerCallbacks.onTriggerShortcut(ComposerTriggerKind.AT)
+                                },
+                                onTriggerCommand = {
+                                    focusRequester.requestFocus()
+                                    keyboard?.show()
+                                    composerCallbacks.onTriggerShortcut(ComposerTriggerKind.SLASH)
+                                },
                             )
 
                             Spacer(modifier = Modifier.width(2.dp))
@@ -1718,6 +1743,9 @@ internal fun AgentChatInputBar(
                         val submitCurrentDraft: (Boolean) -> Unit = { interrupt ->
                             if (canSend) {
                                 dictation.cancel()
+                                if (composerState.isPopupVisible) {
+                                    composerCallbacks.onDismissPopup()
+                                }
                                 val submittedText = textFieldState.text.toString()
                                 textFieldState.clearText()
                                 if (interrupt) {
@@ -1837,6 +1865,7 @@ internal fun AgentChatInputBar(
             // 自带图层隔离重绘，相位更新不逼毛玻璃重合成。
             OrchestratorBorderFlowOverlay(
                 progress = { orchestratorBorderProgressState.value },
+                mode = orchestratorMode,
                 cornerRadiusDp = when {
                     useLiquidGlassInput -> 26f
                     flatPalette != null -> flatCornerRadius.value

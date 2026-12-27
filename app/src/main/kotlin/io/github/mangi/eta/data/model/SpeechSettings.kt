@@ -44,13 +44,72 @@ data class MimoAsrConfig(
     val language: MimoAsrLanguage = MimoAsrLanguage.AUTO,
 )
 
+internal const val DEFAULT_DOUBAO_SPEECH_BASE_URL = "https://openspeech.bytedance.com"
+internal const val DEFAULT_DOUBAO_TTS_3_BASE_URL = "https://voice.cn-beijing.volces.com"
+
 @Serializable
 data class DoubaoSpeechConfig(
-    val baseUrl: String = "https://openspeech.bytedance.com",
+    val baseUrl: String = DEFAULT_DOUBAO_SPEECH_BASE_URL,
     val legacyAuth: Boolean = false,
     val appId: String = "",
+    /** 请求头 X-Api-Resource-Id（2.0 / 复刻）或 3.0 模型 ID；留空时由所选默认预设提供。 */
     val resourceId: String = "",
-)
+    /** 可选子模型标识：TTS 2.0 对应 req_params.model，ASR 对应 request.model_name。 */
+    val model: String = "",
+) {
+    /**
+     * 按豆包 TTS 协议版本解析实际服务地址：
+     * 未改写或仍为另一协议官方默认域名时自动切到当前协议默认域名，用户自定义网关地址原样保留。
+     */
+    fun resolvedTtsBaseUrl(isV3: Boolean): String {
+        val trimmed = baseUrl.trim().trimEnd('/')
+        if (isV3) {
+            return if (trimmed.isEmpty() || trimmed.equals(DEFAULT_DOUBAO_SPEECH_BASE_URL, ignoreCase = true)) {
+                DEFAULT_DOUBAO_TTS_3_BASE_URL
+            } else {
+                trimmed
+            }
+        }
+        return if (trimmed.isEmpty() || trimmed.equals(DEFAULT_DOUBAO_TTS_3_BASE_URL, ignoreCase = true)) {
+            DEFAULT_DOUBAO_SPEECH_BASE_URL
+        } else {
+            trimmed
+        }
+    }
+}
+
+
+internal const val DOUBAO_TTS_3_MODEL_ID = "doubao-seed-tts-3.0"
+internal const val DOUBAO_TTS_3_LEGACY_RESOURCE_ID = "seed-tts-3.0"
+internal const val DEFAULT_DOUBAO_TTS_RESOURCE_ID = "seed-tts-2.0"
+
+/** 豆包 TTS 实际模型/资源 ID：resourceId 留空走 2.0 默认，旧 seed-tts-3.0 归一化为官方 3.0 模型 ID。 */
+internal fun DoubaoSpeechConfig.resolvedTtsModelId(): String {
+    val trimmed = resourceId.trim()
+    return when {
+        trimmed.isEmpty() -> DEFAULT_DOUBAO_TTS_RESOURCE_ID
+        trimmed.equals(DOUBAO_TTS_3_LEGACY_RESOURCE_ID, ignoreCase = true) -> DOUBAO_TTS_3_MODEL_ID
+        else -> trimmed
+    }
+}
+
+internal fun isDoubaoTtsV3Model(modelId: String): Boolean {
+    val normalized = modelId.trim()
+    return normalized.equals(DOUBAO_TTS_3_MODEL_ID, ignoreCase = true) ||
+        normalized.equals(DOUBAO_TTS_3_LEGACY_RESOURCE_ID, ignoreCase = true) ||
+        normalized.startsWith("doubao-seed-tts-3", ignoreCase = true) ||
+        normalized.startsWith("dola-seed-tts-3", ignoreCase = true)
+}
+
+internal fun DoubaoSpeechConfig.isDoubaoTtsV3(): Boolean = isDoubaoTtsV3Model(resolvedTtsModelId())
+
+/** 兼容早期版本曾内置但官方 3.0 音色表不存在的预置 ID，升级后平滑迁移到有效 3.0 音色。 */
+internal fun normalizeDoubaoV3Voice(voice: String): String = when (voice.trim()) {
+    "multi_female_vv_v3_uranus_bigtts" -> "multi_female_tuanzi_v3_uranus_bigtts"
+    "multi_female_xiaohe_v3_uranus_bigtts" -> "multi_female_xiaohe_taiwan_v3_uranus_bigtts"
+    "multi_male_alex_v3_uranus_bigtts" -> "multi_male_jamie_v3_uranus_bigtts"
+    else -> voice.trim()
+}
 
 @Serializable
 enum class GeminiTtsModel(val apiId: String) {

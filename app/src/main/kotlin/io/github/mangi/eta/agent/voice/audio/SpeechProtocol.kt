@@ -6,6 +6,8 @@ import io.github.mangi.eta.data.model.AsrProvider
 import io.github.mangi.eta.data.model.SpeechCredentials
 import io.github.mangi.eta.data.model.SpeechSettings
 import io.github.mangi.eta.data.model.TtsProvider
+import io.github.mangi.eta.data.model.isDoubaoTtsV3Model
+import io.github.mangi.eta.data.model.resolvedTtsModelId
 import io.github.mangi.eta.data.repository.SpeechCredentialsUnavailable
 import java.io.IOException
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -88,10 +90,17 @@ internal fun validateSpeechSettings(
                 speechBaseUrl(settings.qwenTts.endpoint())
             }
             TtsProvider.DOUBAO -> {
+                val modelId = settings.doubaoTts.resolvedTtsModelId()
+                val isV3 = isDoubaoTtsV3Model(modelId)
                 required(secrets.doubaoTts, R.string.voice_i18n_field_doubao_tts_credentials, "豆包播报凭据")
+                if (isV3) {
+                    required(modelId, R.string.voice_i18n_field_tts_model, "语音模型")
+                } else {
+                    required(modelId, R.string.voice_i18n_field_doubao_resource_id, "资源 ID")
+                }
                 required(settings.doubaoVoice, R.string.voice_i18n_field_voice, "音色")
-                speechBaseUrl(settings.doubaoTts.baseUrl)
-                if (settings.doubaoTts.legacyAuth) {
+                speechBaseUrl(settings.doubaoTts.resolvedTtsBaseUrl(isV3))
+                if (!isV3 && settings.doubaoTts.legacyAuth) {
                     required(settings.doubaoTts.appId, R.string.voice_i18n_field_doubao_app_id, "豆包 App ID")
                 }
             }
