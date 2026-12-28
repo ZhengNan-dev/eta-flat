@@ -44,11 +44,6 @@ internal object AgentToolCatalog {
             if (appInspectTools) {
                 AppInspectToolCatalog.appendTo(tools, advanced = appInspectAdvanced)
             }
-            AgentContextAppToolCatalog.appendAppFunctions(
-                tools = tools,
-                allowList = deviceDirectTools,
-                allowExecute = deviceSensitiveActionTools,
-            )
             AgentGestureToolCatalog.appendTo(tools)
             AgentTextSystemToolCatalog.appendTo(tools)
             AgentDeviceToolCatalog.appendTo(

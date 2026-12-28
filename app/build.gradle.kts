@@ -114,8 +114,6 @@ android {
         }
         create("coexist") {
             initWith(getByName("release"))
-            isMinifyEnabled = false
-            isShrinkResources = false
             applicationIdSuffix = ".X"
             versionNameSuffix = "-X" + buildMetadataSuffix
             matchingFallbacks += listOf("release")
