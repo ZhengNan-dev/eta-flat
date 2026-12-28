@@ -668,13 +668,18 @@ private fun BrowserStatusDot(
     modifier: Modifier = Modifier,
 ) {
     val color = if (active) StatusRunning else StatusSuccess
-    val haloTransition = rememberInfiniteTransition(label = "browserStatusHalo")
-    val halo by haloTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1_350, easing = LinearEasing), RepeatMode.Restart),
-        label = "browserStatusHaloPhase",
-    )
+    val halo = if (active) {
+        val haloTransition = rememberInfiniteTransition(label = "browserStatusHalo")
+        val phase by haloTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1_350, easing = LinearEasing), RepeatMode.Restart),
+            label = "browserStatusHaloPhase",
+        )
+        phase
+    } else {
+        0f
+    }
 
     Canvas(modifier = modifier.size(12.dp)) {
         val coreR = 3.dp.toPx()
