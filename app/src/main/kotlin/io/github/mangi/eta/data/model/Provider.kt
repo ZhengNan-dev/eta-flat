@@ -224,6 +224,14 @@ internal fun ProviderSetting.withApiKey(apiKey: String): ProviderSetting =
         is CustomProviderSetting -> copy(apiKey = apiKey)
     }
 
+internal fun ProviderSetting.withEnabled(enabled: Boolean): ProviderSetting =
+    when (this) {
+        is OpenAiCompatibleProviderSetting -> copy(isEnabled = enabled)
+        is AnthropicProviderSetting -> copy(isEnabled = enabled)
+        is GeminiProviderSetting -> copy(isEnabled = enabled)
+        is CustomProviderSetting -> copy(isEnabled = enabled)
+    }
+
 internal data class ProviderModel(val provider: ProviderSetting, val model: Model)
 
 /** 服务商与模型都启用时才视为可用；会话绑定、选择器与发送共用这一判定。 */

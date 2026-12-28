@@ -80,12 +80,13 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import io.github.mangi.eta.R
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Share
+import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.GeneratedImageStore
+import io.github.mangi.eta.ui.components.chat.ChatNetworkImageLoader
 import io.github.mangi.eta.ui.components.chat.rememberChatImageBitmap
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -94,7 +95,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import io.github.mangi.eta.ui.components.chat.ChatNetworkImageLoader
 
 @Stable
 internal class ChatImagePreviewer {

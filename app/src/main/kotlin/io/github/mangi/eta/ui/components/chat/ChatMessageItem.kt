@@ -668,8 +668,6 @@ private fun UserMessageBubble(
     val overlayBubbleColor = if (isDark) Color(0xFF37393D) else Color(0xFFE5E7EA)
     val imagePreviewer = LocalChatImagePreviewer.current
     val hasTextBubble = visiblePrompt.hasVisibleContent
-    val canCopy = message.content.isNotBlank()
-    val canSelectText = visiblePrompt.request.isNotBlank()
     val primaryColor = MiuixTheme.colorScheme.primary
     val formattedRequest = remember(visiblePrompt.request, sentMentions, primaryColor, isDark) {
         buildSentMentionAnnotatedText(
@@ -697,17 +695,20 @@ private fun UserMessageBubble(
             )
         }
         if (visiblePrompt.request.isNotBlank()) {
-            // 不在气泡内直接包裹 SelectionContainer，避免长按同时触发
-            // 自定义操作面板与系统文本选择工具栏（原版 Eta 2a410cc 修复）。
-            // 选择文本改走操作面板的「选择文本」底表。
-            Text(
-                text = formattedRequest,
-                style = MiuixTheme.textStyles.body1.copy(
-                    lineHeight = 23.sp,
-                    lineHeightStyle = EditorialLineHeightStyle,
-                ),
-                color = MiuixTheme.colorScheme.onSurface,
-            )
+            MessageSelectableText(
+                fallbackContent = visiblePrompt.request,
+                onQuoteText = if (assistantOverlay) null else onQuoteText,
+                onOpenMenu = if (assistantOverlay) null else onOpenMenu,
+            ) {
+                Text(
+                    text = formattedRequest,
+                    style = MiuixTheme.textStyles.body1.copy(
+                        lineHeight = 23.sp,
+                        lineHeightStyle = EditorialLineHeightStyle,
+                    ),
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+            }
         }
         if (bubbleFooterText.isNotEmpty()) {
             Text(
@@ -1456,10 +1457,7 @@ internal fun ThinkingRow(
     // 自动模式下高度上限覆盖到收起动画结束，退出过程不会先撑开再收拢。
     val tailWindow = manualExpanded == null
 
-    val pulseAlpha = rememberActivePulse(
-        active = message.isStreaming,
-        label = "thinking_pulse",
-    )
+    val pulse = rememberDrawPhasePulse(active = message.isStreaming, minAlpha = 0.58f)
 
     // compact 模式渲染在工作过程时间线内，节点徽章已承担图标，这里只保留文字与展开控制。
     val containerModifier = if (compact) {
@@ -1505,7 +1503,7 @@ internal fun ThinkingRow(
                     contentDescription = null,
                     modifier = Modifier
                         .size(15.dp)
-                        .graphicsLayer { alpha = pulseAlpha?.value ?: 1f },
+                        .graphicsLayer { alpha = pulse?.value ?: 1f },
                     tint = if (message.isStreaming) {
                         MiuixTheme.colorScheme.primary
                     } else {

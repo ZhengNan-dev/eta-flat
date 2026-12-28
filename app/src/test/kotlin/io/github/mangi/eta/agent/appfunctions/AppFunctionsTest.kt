@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.appfunctions
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.model.AgentPromptBuilder
+import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
 import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
@@ -530,6 +531,9 @@ class AppFunctionsTest {
                 """{"action":"execute","package_name":"com.example.demo","function_id":"stop"}""",
             ),
         )
+        assertTrue(AgentToolProfile.ALL.isToolAllowed("app_functions"))
+        assertFalse(AgentToolProfile.FOCUS_DEV.isToolAllowed("app_functions"))
+        assertFalse(AgentToolProfile.PURE_CHAT.isToolAllowed("app_functions"))
 
         val formatter = AgentTraceFormatter()
         val argSummary = formatter.summarizeArguments(

@@ -33,11 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.key
@@ -90,9 +86,10 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.StatusError
+import io.github.mangi.eta.ui.components.WorkProcessIcons
 import io.github.mangi.eta.ui.components.color
-import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.components.label
+import io.github.mangi.eta.ui.components.workTimelineIconForTool
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -297,13 +294,13 @@ private fun AgentWorkHeader(
         Box(modifier = Modifier.width(WorkGutterWidth), contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = when {
-                    runningTool != null -> iconForTool(runningTool.toolName)
-                    activeRetry != null -> Icons.Rounded.Refresh
-                    working -> Icons.Rounded.Lightbulb
-                    else -> Icons.Rounded.Checklist
+                    runningTool != null -> workTimelineIconForTool(runningTool.toolName)
+                    activeRetry != null -> WorkProcessIcons.Retry
+                    working -> WorkProcessIcons.Thinking
+                    else -> WorkProcessIcons.Summary
                 },
                 contentDescription = null,
-                modifier = Modifier.size(14.5.dp),
+                modifier = Modifier.size(15.dp),
                 tint = if (working) colors.primary else iconInk,
             )
         }
@@ -351,7 +348,7 @@ private fun AgentWorkStepNode(
 ) {
     when (step) {
         is AgentWorkStep.ToolGroup -> WorkTimelineNode(
-            icon = iconForTool(step.toolName),
+            icon = workTimelineIconForTool(step.toolName),
             tone = when {
                 step.running -> WorkNodeTone.Running
                 step.failedCount > 0 -> WorkNodeTone.Failed
@@ -364,7 +361,7 @@ private fun AgentWorkStepNode(
 
         is AgentWorkStep.Single -> when (val message = step.message) {
             is ToolActivityMessageUi -> WorkTimelineNode(
-                icon = iconForTool(message.toolName),
+                icon = workTimelineIconForTool(message.toolName),
                 tone = message.status.nodeTone(),
                 isLast = isLast,
             ) {
@@ -376,7 +373,7 @@ private fun AgentWorkStepNode(
             }
 
             is ThinkingMessageUi -> WorkTimelineNode(
-                icon = Icons.Rounded.Lightbulb,
+                icon = WorkProcessIcons.Thinking,
                 tone = if (message.isStreaming) WorkNodeTone.Running else WorkNodeTone.Done,
                 isLast = isLast,
             ) {
@@ -388,7 +385,7 @@ private fun AgentWorkStepNode(
             }
 
             is ToolSummaryMessageUi -> WorkTimelineNode(
-                icon = Icons.Rounded.Build,
+                icon = WorkProcessIcons.Tool,
                 tone = WorkNodeTone.Done,
                 isLast = isLast,
             ) {
@@ -404,7 +401,7 @@ private fun AgentWorkStepNode(
 
             is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ModelRetry) {
                 WorkTimelineNode(
-                    icon = Icons.Rounded.Refresh,
+                    icon = WorkProcessIcons.Retry,
                     tone = if (message.running) WorkNodeTone.Running else WorkNodeTone.Done,
                     isLast = isLast,
                 ) {
@@ -502,7 +499,7 @@ private fun WorkNodeBadge(icon: ImageVector, tone: WorkNodeTone, isDark: Boolean
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(12.dp),
+                modifier = Modifier.size(13.dp),
                 tint = colors.primary,
             )
         }
@@ -516,7 +513,7 @@ private fun WorkNodeBadge(icon: ImageVector, tone: WorkNodeTone, isDark: Boolean
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(12.dp),
+                modifier = Modifier.size(13.dp),
                 tint = StatusError,
             )
         }
@@ -534,13 +531,14 @@ private fun WorkNodeBadge(icon: ImageVector, tone: WorkNodeTone, isDark: Boolean
 internal fun rememberDrawPhasePulse(
     active: Boolean,
     minAlpha: Float = 0.55f,
+    maxAlpha: Float = 1f,
     periodMs: Int = 820,
 ): State<Float>? {
     if (!active) return null
     val transition = rememberInfiniteTransition(label = "work_node_pulse")
     return transition.animateFloat(
         initialValue = minAlpha,
-        targetValue = 1f,
+        targetValue = maxAlpha,
         animationSpec = infiniteRepeatable(
             animation = tween(periodMs, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
@@ -645,7 +643,7 @@ internal val WorkRowHeight: Dp = 30.dp
 internal val WorkGutterWidth: Dp = 18.dp
 internal val WorkGutterGap: Dp = 8.dp
 private val WorkNodeHaloSize: Dp = 18.dp
-private val WorkDoneIconSize: Dp = 13.5.dp
+private val WorkDoneIconSize: Dp = 14.5.dp
 
 /**
  * 用户点击展开列表中的折叠项（工作过程、思考或工具详情）时触发，

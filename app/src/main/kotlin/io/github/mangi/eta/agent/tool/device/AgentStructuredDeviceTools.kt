@@ -97,10 +97,9 @@ internal class AgentStructuredDeviceTools(
                 ) {
                     return text(
                         PhoneOperation.failure(
-                                "DEVICE_UNSUPPORTED",
-                                "当前设备不支持按内容索引检索，请改用 match=\"name\" 按文件名检索",
-                            )
-                            .toString()
+                            "DEVICE_UNSUPPORTED",
+                            "当前设备不支持按内容索引检索，请改用 match=\"name\" 按文件名检索",
+                        ).toString()
                     )
                 }
             }

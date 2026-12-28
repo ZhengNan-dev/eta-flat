@@ -2293,6 +2293,7 @@ internal class AgentAppState(
 
     fun prefillDraft(text: String) {
         if (!homeState.isConversationLoaded) return
+        composerController.reset(initialText = text)
         updateCurrentConversation(
             homeState.copy(
                 input = text,
@@ -2360,7 +2361,7 @@ internal class AgentAppState(
     ) {
         if (!homeState.isConversationLoaded || homeState.isCompacting ||
             selectedConversationId in pendingConversationDeletes) return
-        val rawInput = (submittedText ?: homeState.input)
+        val rawInput = submittedText ?: homeState.input
         val activeInlineTokens = composerUiState.inlineTokens
 
         // 直接键入本地斜杠控制指令时前置截断执行，绝不入队也不发往模型。
@@ -2379,6 +2380,7 @@ internal class AgentAppState(
 
         val pendingImages = homeState.pendingImages
         val pendingFileReferences = homeState.pendingFileReferences
+        val activeQuote = if (homeState.messageEdit == null) homeState.quotedMessage else null
         val resolved = ComposerSubmissionResolver.resolveSubmission(
             rawText = rawInput,
             inlineTokens = activeInlineTokens,
@@ -2386,12 +2388,9 @@ internal class AgentAppState(
             conversationsById = conversationPaneState.conversations.associateBy { it.id },
             currentConversationId = selectedConversationId,
         )
-        val activeQuote = if (homeState.messageEdit == null) homeState.quotedMessage else null
-        val prompt = prependQuotedMessage(activeQuote, resolved.requestText)
         val mergedFileReferences = resolved.mergedFileReferences
         val explicitSkills = resolved.explicitSkills
         val directives = resolved.directives
-
         if (
             resolved.requestText.isBlank() &&
             pendingImages.isEmpty() &&
@@ -2401,6 +2400,7 @@ internal class AgentAppState(
         ) {
             return
         }
+        val prompt = prependQuotedMessage(activeQuote, resolved.requestText)
         if (!homeState.isStreaming) {
             homeState.messageEdit?.takeIf { it.preserveFollowingMessages }?.let { edit ->
                 val updated = RoleplayConversationReducer.edit(homeState, edit.targetMessageId, prompt) ?: return

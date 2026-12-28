@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -66,6 +68,12 @@ import io.github.mangi.eta.ui.components.EtaMonospace
 import io.github.mangi.eta.ui.components.cachedGlassMaterial
 import io.github.mangi.eta.ui.components.cachedGlassStroke
 import io.github.mangi.eta.ui.components.chat.rememberDrawPhasePulse
+import io.github.mangi.eta.data.model.ChatChromeStyle
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.components.chat.shell.ChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
+import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
+import io.github.mangi.eta.ui.components.runtimeShaderSupported
 import io.github.mangi.eta.ui.model.ComposerBreadcrumb
 import io.github.mangi.eta.ui.model.ComposerCallbacks
 import io.github.mangi.eta.ui.model.ComposerItemIcon
@@ -171,7 +179,15 @@ internal fun ComposerPopupOverlay(
     val displayState = if (visible) state else retainedState
     val colors = MiuixTheme.colorScheme
     val isDark = colors.surface.luminance() < 0.5f
+    val flatShell = LocalChatShellMode.current == ChatShellMode.FlatMinimal
+    val flatPalette = if (flatShell) rememberFlatChatPalette() else null
+    val appearance = LocalAppearanceSettings.current
+    val useLiquidGlass = flatShell &&
+        appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
+        backdrop != null &&
+        runtimeShaderSupported
     val panelShape = remember { GlassShape(ComposerPanelCornerRadius) }
+    val flatShape = remember { RoundedCornerShape(ComposerPanelCornerRadius) }
     val shadow = GlassShadows.Regular
     val shadowOutsets = remember(shadow) {
         val reach = (shadow.radius / GlassDefaults.SourceDensity).dp
@@ -206,25 +222,40 @@ internal fun ComposerPopupOverlay(
                 }
                 outsets = shadowOutsets
             }
-            .glassPanel(
-                backdrop = backdrop,
-                shape = panelShape,
-                style = GlassDefaults.style(isDark),
-                alpha = 1f,
-                material = panelMaterial,
-                stroke = panelStroke,
-                shadow = shadow,
-                shading = false,
-                fallback = Modifier
-                    .squircleSurface(
-                        color = colors.surfaceContainer,
-                        cornerRadius = ComposerPanelCornerRadius,
+            .then(
+                if (flatPalette != null && !useLiquidGlass) {
+                    Modifier
+                        .shadow(
+                            elevation = 10.dp,
+                            shape = flatShape,
+                            ambientColor = flatPalette.shadowColor,
+                            spotColor = flatPalette.shadowColor,
+                        )
+                        .clip(flatShape)
+                        .background(flatPalette.surfaceElevated, flatShape)
+                        .border(0.5.dp, flatPalette.borderSubtle, flatShape)
+                } else {
+                    Modifier.glassPanel(
+                        backdrop = backdrop,
+                        shape = panelShape,
+                        style = GlassDefaults.style(isDark),
+                        alpha = 1f,
+                        material = panelMaterial,
+                        stroke = panelStroke,
+                        shadow = shadow,
+                        shading = false,
+                        fallback = Modifier
+                            .squircleSurface(
+                                color = flatPalette?.surfaceElevated ?: colors.surfaceContainer,
+                                cornerRadius = ComposerPanelCornerRadius,
+                            )
+                            .squircleBorder(
+                                width = 0.5.dp,
+                                color = flatPalette?.borderSubtle ?: colors.outline.copy(alpha = 0.45f),
+                                cornerRadius = ComposerPanelCornerRadius,
+                            ),
                     )
-                    .squircleBorder(
-                        width = 0.5.dp,
-                        color = colors.outline.copy(alpha = 0.45f),
-                        cornerRadius = ComposerPanelCornerRadius,
-                    ),
+                },
             )
             .animateContentSize(
                 animationSpec = folmeSpring(damping = 0.92f, response = 0.22f),

@@ -1799,4 +1799,20 @@
   <string name="app_inspect_risk_dialog_summary">解锁深度运行时透视前，请确认以下风险提示：</string>
   <string name="app_inspect_risk_dialog_bullets">1. 可读取目标进程私有 Java 对象图与活跃内存实例，可能涉及内部运行态数据。\n2. 提取到的文本与字段会发送给你当前配置的大模型服务商。\n3. 放宽敏感字段过滤或 FLAG_SECURE 窗口拦截后，隐私与安全责任需由你自行把控。</string>
   <string name="app_inspect_risk_dialog_confirm">已知晓风险并开启</string>
+  <string name="browser_stage_running">Eta 正在浏览</string>
+  <string name="browser_stage_user_controlling">你正在接管浏览器</string>
+  <string name="browser_stage_takeover">接管</string>
+  <string name="browser_stage_resume_ai">交还 Eta</string>
+  <string name="browser_stage_expand">展开浏览器舞台</string>
+  <string name="browser_stage_collapse">收起为微缩胶囊</string>
+  <string name="browser_stage_fullscreen">全屏打开浏览器</string>
+  <string name="browser_stage_dismiss">隐藏浏览器预览</string>
+  <string name="browser_stage_desktop_mode">桌面版视图</string>
+  <string name="browser_stage_mobile_mode">移动版视图</string>
+  <string name="browser_stage_dialog_confirm">确定</string>
+  <string name="browser_stage_dialog_cancel">取消</string>
+  <string name="browser_stage_dialog_title">网页弹窗</string>
+  <string name="browser_stage_receipt_strip">操作轨迹回执</string>
+  <string name="browser_stage_sensitive_hidden">隐私输入已隐藏</string>
+  <string name="browser_stage_companion_title">伴随浏览器</string>
 </resources>

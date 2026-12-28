@@ -3,8 +3,15 @@ package io.github.mangi.eta.ui.components
 import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.atomic.AtomicBoolean
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,14 +85,30 @@ private val glassShapeCache = HashMap<Dp, GlassShape>()
 internal fun cachedGlassShape(cornerRadius: Dp): GlassShape =
     glassShapeCache.getOrPut(cornerRadius) { GlassShape(cornerRadius) }
 
+internal class BackdropRecordingGuard {
+    @Volatile
+    var isRecording: Boolean = false
+}
+
 @Composable
 internal fun rememberGlassBackdrop(
     containerColor: Color = MiuixTheme.colorScheme.surface,
+    recordingGuard: BackdropRecordingGuard? = null,
 ): LayerBackdrop? {
     if (!runtimeShaderSupported) return null
     return rememberLayerBackdrop {
-        drawRect(containerColor)
-        drawContent()
+        if (recordingGuard != null) {
+            recordingGuard.isRecording = true
+            try {
+                drawRect(containerColor)
+                drawContent()
+            } finally {
+                recordingGuard.isRecording = false
+            }
+        } else {
+            drawRect(containerColor)
+            drawContent()
+        }
     }
 }
 
@@ -190,6 +213,7 @@ internal fun rememberCompositeBackdrop(vararg delegates: Backdrop?): Backdrop? {
 internal class DemandSceneBackdrop(
     private val delegate: LayerBackdrop,
     private val fallbackColor: Color = Color.Transparent,
+    private val recordingGuard: BackdropRecordingGuard? = null,
 ) : Backdrop {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -237,6 +261,12 @@ internal class DemandSceneBackdrop(
         layerBlock: (GraphicsLayerScope.() -> Unit)?,
         downscaleFactor: Float,
     ) {
+        if (recordingGuard?.isRecording == true) {
+            if (fallbackColor.alpha > 0f) {
+                drawRect(fallbackColor)
+            }
+            return
+        }
         // 空闲超时是 350ms，采样时间戳最多每 50ms 更新一次即可，
         // 不必每次采样都写 volatile 字段。
         val nowNanos = System.nanoTime()
@@ -284,3 +314,28 @@ internal fun glassOverlayFieldBackgroundColor(): Color =
 @Composable
 internal fun glassOverlayTextFieldColors(): TextFieldColors =
     GlassTextFieldDefaults.textFieldColors()
+
+/**
+ * 呼吸脉冲（60FPS 现有动画，不走上游 30fps 步进时钟）：只在 [active] 时持有
+ * 无限动画，返回 [State] 供调用方在 graphicsLayer 中读取，帧间不触发重组。
+ * [periodMs] 为完整往返周期，与上游 Browser Use 2.0 调用方语义一致。
+ */
+@Composable
+internal fun rememberDrawPhasePulse(
+    active: Boolean,
+    minAlpha: Float = 0.55f,
+    maxAlpha: Float = 1f,
+    periodMs: Int = 1_640,
+): State<Float>? {
+    if (!active) return null
+    val transition = rememberInfiniteTransition(label = "draw_phase_pulse")
+    return transition.animateFloat(
+        initialValue = minAlpha,
+        targetValue = maxAlpha,
+        animationSpec = infiniteRepeatable(
+            animation = tween(periodMs / 2, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "draw_phase_pulse_alpha",
+    )
+}

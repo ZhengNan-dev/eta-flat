@@ -26,6 +26,7 @@ import io.github.mangi.eta.data.model.normalizeInterfaceScale
 import io.github.mangi.eta.ui.components.DemandSceneBackdrop
 import io.github.mangi.eta.ui.components.TopLayerHost
 import io.github.mangi.eta.ui.components.TopLayerState
+import io.github.mangi.eta.ui.components.BackdropRecordingGuard
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import kotlinx.coroutines.delay
@@ -123,9 +124,20 @@ fun AgentAppTheme(
             ) {
                 if (provideGlassHost) {
                     val surfaceColor = themedColors.surface
-                    val delegateBackdrop = if (captureSceneBackdrop) rememberGlassBackdrop(surfaceColor) else null
-                    val sceneBackdrop = remember(delegateBackdrop, surfaceColor) {
-                        delegateBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
+                    val recordingGuard = remember { BackdropRecordingGuard() }
+                    val delegateBackdrop = if (captureSceneBackdrop) {
+                        rememberGlassBackdrop(surfaceColor, recordingGuard = recordingGuard)
+                    } else {
+                        null
+                    }
+                    val sceneBackdrop = remember(delegateBackdrop, surfaceColor, recordingGuard) {
+                        delegateBackdrop?.let {
+                            DemandSceneBackdrop(
+                                it,
+                                fallbackColor = surfaceColor,
+                                recordingGuard = recordingGuard,
+                            )
+                        }
                     }
                     val topLayer = remember { TopLayerState() }
                     var hasActiveMiuixPopup by remember { mutableStateOf(false) }

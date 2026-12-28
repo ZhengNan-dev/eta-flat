@@ -212,16 +212,17 @@ private class BuiltinSkillAssetStore(
             if (Files.isSymbolicLink(target.toPath())) return
             val localBytes = runCatching { target.readBytes() }.getOrNull()
             if (localBytes != null && localBytes.contentEquals(assetBytes)) return
-            target.parentFile?.mkdirs()
             // 若文件曾被特权进程改写或置为只读导致当前 UID 无法直接覆写，先 unlink 旧 inode 再重建。
             val rewritten = runCatching {
                 if (localBytes == null) {
                     Files.deleteIfExists(target.toPath())
                 }
+                target.parentFile?.mkdirs()
                 target.writeBytes(assetBytes)
             }.isSuccess
             if (!rewritten) {
                 Files.deleteIfExists(target.toPath())
+                target.parentFile?.mkdirs()
                 target.writeBytes(assetBytes)
             }
             return

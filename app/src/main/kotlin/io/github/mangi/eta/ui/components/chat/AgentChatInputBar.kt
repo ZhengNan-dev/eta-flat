@@ -1214,6 +1214,10 @@ internal fun AgentChatInputBar(
                                 false
                             }
                         },
+                    inputTransformation = composerInputTransformation,
+                    outputTransformation = composerOutputTransformation,
+                    scrollState = textScrollState,
+                    onTextLayout = { getResult -> textLayoutResult = getResult() },
                     keyboardOptions = KeyboardOptions(
                         imeAction = if (enterToSend) ImeAction.Send else ImeAction.Default,
                     ),
@@ -1222,10 +1226,6 @@ internal fun AgentChatInputBar(
                     } else {
                         null
                     },
-                    inputTransformation = composerInputTransformation,
-                    outputTransformation = composerOutputTransformation,
-                    scrollState = textScrollState,
-                    onTextLayout = { getResult -> textLayoutResult = getResult() },
                     textStyle = inputTextStyle.copy(color = MiuixTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
                     lineLimits = TextFieldLineLimits.MultiLine(
@@ -1328,6 +1328,11 @@ internal fun AgentChatInputBar(
                     }
                 })
 
+            val triggerFromShortcut: (ComposerTriggerKind) -> Unit = { kind ->
+                focusRequester.requestFocus()
+                keyboard?.show()
+                composerCallbacks.onTriggerShortcut(kind)
+            }
             if (flatPalette != null) {
                 val inputClickSource = remember { MutableInteractionSource() }
                 val showStreamingSend = isStreaming && !isCompacting && canSend
@@ -1426,11 +1431,7 @@ internal fun AgentChatInputBar(
                                         onAttachFiles = onAttachFiles,
                                         onAttachFolder = onAttachFolder,
                                         onAttachFilePath = onAttachFilePath,
-                                        onTriggerCommand = {
-                                            focusRequester.requestFocus()
-                                            keyboard?.show()
-                                            composerCallbacks.onTriggerShortcut(ComposerTriggerKind.SLASH)
-                                        },
+                                        onTriggerCommand = { triggerFromShortcut(ComposerTriggerKind.SLASH) },
                                     )
                                 }
                                 if ((isFlatExpanded || expandProgress > 0.02f) && availableReasoningEfforts.isNotEmpty()) {
@@ -1714,11 +1715,7 @@ internal fun AgentChatInputBar(
                                 onAttachFiles = onAttachFiles,
                                 onAttachFolder = onAttachFolder,
                                 onAttachFilePath = onAttachFilePath,
-                                onTriggerCommand = {
-                                    focusRequester.requestFocus()
-                                    keyboard?.show()
-                                    composerCallbacks.onTriggerShortcut(ComposerTriggerKind.SLASH)
-                                },
+                                onTriggerCommand = { triggerFromShortcut(ComposerTriggerKind.SLASH) },
                             )
 
                             Spacer(modifier = Modifier.width(2.dp))

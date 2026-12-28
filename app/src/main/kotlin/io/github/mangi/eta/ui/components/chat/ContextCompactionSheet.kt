@@ -162,7 +162,7 @@ internal fun ContextCompactionMarker(
     val canInspect = succeeded && (resolvedSummary != null || hasMetrics)
     var showSheet by rememberSaveable(message.id) { mutableStateOf(false) }
 
-    val pulseAlpha = rememberActivePulse(active = running, label = "compaction_pulse")
+    val pulse = rememberDrawPhasePulse(active = running, minAlpha = 0.58f)
     val colors = MiuixTheme.colorScheme
     val hasCustomBg = LocalAppearanceSettings.current.chatBackground.type != ChatBackgroundType.NONE
     val pillShape = if (failed) RoundedCornerShape(16.dp) else RoundedCornerShape(percent = 50)
@@ -225,7 +225,7 @@ internal fun ContextCompactionMarker(
                 contentDescription = null,
                 modifier = Modifier
                     .size(12.5.dp)
-                    .graphicsLayer { alpha = pulseAlpha?.value ?: 1f },
+                    .graphicsLayer { alpha = pulse?.value ?: 1f },
                 tint = iconTint,
             )
             Spacer(modifier = Modifier.width(6.dp))

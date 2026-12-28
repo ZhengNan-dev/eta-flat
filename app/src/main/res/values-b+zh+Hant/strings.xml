@@ -1699,4 +1699,20 @@
   <string name="voice_i18n_system_tts_unavailable">目前手機未偵測到可用的系統語音播報引擎，請在系統文字轉語音設定中啟用或安裝語音引擎</string>
   <string name="voice_i18n_system_tts_failed">系統語音播報失敗，請檢查系統語音引擎</string>
   <string name="voice_i18n_system_tts_failed_code">系統語音播報失敗（錯誤碼 %1$d）</string>
+  <string name="browser_stage_running">Eta 正在瀏覽</string>
+  <string name="browser_stage_user_controlling">你正在接管瀏覽器</string>
+  <string name="browser_stage_takeover">接管</string>
+  <string name="browser_stage_resume_ai">交還 Eta</string>
+  <string name="browser_stage_expand">展開瀏覽器舞台</string>
+  <string name="browser_stage_collapse">收合為微縮膠囊</string>
+  <string name="browser_stage_fullscreen">全螢幕開啟瀏覽器</string>
+  <string name="browser_stage_dismiss">隱藏瀏覽器預覽</string>
+  <string name="browser_stage_desktop_mode">桌面版檢視</string>
+  <string name="browser_stage_mobile_mode">行動版檢視</string>
+  <string name="browser_stage_dialog_confirm">確定</string>
+  <string name="browser_stage_dialog_cancel">取消</string>
+  <string name="browser_stage_dialog_title">網頁彈窗</string>
+  <string name="browser_stage_receipt_strip">操作軌跡回執</string>
+  <string name="browser_stage_sensitive_hidden">隱私輸入已隱藏</string>
+  <string name="browser_stage_companion_title">伴隨瀏覽器</string>
 </resources>
