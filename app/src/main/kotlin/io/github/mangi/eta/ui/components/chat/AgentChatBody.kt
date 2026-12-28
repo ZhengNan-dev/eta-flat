@@ -1187,24 +1187,24 @@ internal fun AgentConversationMessages(
     } else {
         Modifier
     }
-    CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem) {
-        Box(modifier = modifier.clipToBounds()) {
+    val messagesContent: @Composable () -> Unit = {
+        Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
-                state = scrollState,
-                verticalArrangement = Arrangement.Top,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(edgeFadeModifier)
-                    .then(listCaptureModifier)
-                    .scrollEndHaptic()
-                    .nestedScroll(historyPaging.scrollConnection)
-                    .overScrollVertical(),
-                contentPadding = PaddingValues(
-                    top = topInset + if (assistantOverlay) 8.dp else 10.dp,
-                    bottom = bottomInset + 14.dp,
-                ),
-                overscrollEffect = null,
-            ) {
+            state = scrollState,
+            verticalArrangement = Arrangement.Top,
+            modifier = Modifier
+                .fillMaxSize()
+                .then(edgeFadeModifier)
+                .then(listCaptureModifier)
+                .scrollEndHaptic()
+                .nestedScroll(historyPaging.scrollConnection)
+                .overScrollVertical(),
+            contentPadding = PaddingValues(
+                top = topInset + if (assistantOverlay) 8.dp else 10.dp,
+                bottom = bottomInset + 14.dp,
+            ),
+            overscrollEffect = null,
+        ) {
                 if (hasEarlierMessages) {
                     item(key = ChatHistoryBoundaryKey) {
                         AgentHistoryLoadStatus(
@@ -1415,6 +1415,20 @@ internal fun AgentConversationMessages(
                         )
                     }
                 }
+            }
+        }
+    }
+    CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem) {
+        if (!assistantOverlay) {
+            ChatTextContextMenuHost(
+                modifier = modifier.clipToBounds(),
+                topSafePadding = topInset,
+                bottomSafePadding = bottomInset,
+                content = messagesContent,
+            )
+        } else {
+            Box(modifier = modifier.clipToBounds()) {
+                messagesContent()
             }
         }
     }
