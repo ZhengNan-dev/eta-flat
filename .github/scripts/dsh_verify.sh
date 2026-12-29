@@ -28,7 +28,7 @@ echo "== installed $(node -p "require('$PLUGIN_DIR/package.json').name")@$(node 
 cat > "$WORK/probe.mjs" <<'EOF'
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const [host, dir, ws] = process.argv.slice(2);
 // 与 Maple PluginProcessLaunch 相同的探测：Node 支持 --allow-net 才加（22 不支持，24+ 支持）
@@ -37,12 +37,14 @@ let extra = [];
 try { execSync('node --allow-net --version', { stdio: 'ignore' }); extra = ['--allow-net']; } catch {}
 // 与 Maple hostCommand 完全一致的权限白名单：host/插件目录/临时目录/workspaces 可读，后三者可写
 const tmp = await (await import('node:fs/promises')).mkdtemp('/tmp/dsh-probe-');
-const H = resolve(host), D = resolve(dir), W = resolve(ws);
+// Node 权限模型按 realpath 比对；runner 的 checkout 目录可能经符号链接，必须用 realpath
+const { realpath: rp } = await import('node:fs/promises');
+const H = await rp(resolve(host)), D = await rp(resolve(dir)), W = await rp(resolve(ws)), T = await rp(tmp);
 const perm = [
-  `--allow-fs-read=${H}`, `--allow-fs-read=${D}`, `--allow-fs-read=${tmp}`, `--allow-fs-read=${W}`,
-  `--allow-fs-write=${D}`, `--allow-fs-write=${tmp}`, `--allow-fs-write=${W}`,
+  `--allow-fs-read=${H}`, `--allow-fs-read=${D}`, `--allow-fs-read=${T}`, `--allow-fs-read=${W}`,
+  `--allow-fs-write=${D}`, `--allow-fs-write=${T}`, `--allow-fs-write=${W}`,
 ];
-const child = spawn('node', ['--permission', ...extra, ...perm, H, D, W], {
+const child = spawn('node', ['--permission', ...extra, ...perm, join(H, 'host.mjs'), D, W], {
   stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, NODE_NO_WARNINGS: '1' },
 });
 const pending = new Map();
