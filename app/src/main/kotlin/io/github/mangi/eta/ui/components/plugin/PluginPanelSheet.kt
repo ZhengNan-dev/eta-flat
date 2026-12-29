@@ -43,9 +43,6 @@ import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.maple.SettingsGroupCard
-import io.github.mangi.eta.ui.theme.LocalThemePageWallpaper
-import io.github.mangi.eta.ui.theme.LocalPluginThemeBackdrop
-import io.github.mangi.eta.ui.theme.ThemePageHost
 import io.github.mangi.eta.ui.navigation.AppRoute
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
@@ -65,7 +62,6 @@ internal val LocalPluginPageSlot = staticCompositionLocalOf<MutableState<PluginE
 
 @Composable
 internal fun Modifier.pluginPageBackground(): Modifier {
-    if (LocalThemePageWallpaper.current != null || LocalPluginThemeBackdrop.current) return this
     val colors = MiuixTheme.colorScheme
     return background(colors.surface).background(
         Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.10f), Color.Transparent, Color.Transparent)),
@@ -98,7 +94,7 @@ internal fun PluginPanelPageHost() {
         if (shown == null) return@MapleCrossfade
         val (owner, page) = shown
         CompositionLocalProvider(LocalPluginSession provides page.ownerSession) {
-            ThemePageHost(route = AppRoute.Plugins, modifier = Modifier.background(MiuixTheme.colorScheme.background)) {
+            Box(modifier = Modifier.background(MiuixTheme.colorScheme.background)) {
                 ScaffoldPage(
                     title = pluginLabel(page.target.item), onBack = owner::backPanel,
                     modifier = Modifier.pluginPageBackground().imePadding()

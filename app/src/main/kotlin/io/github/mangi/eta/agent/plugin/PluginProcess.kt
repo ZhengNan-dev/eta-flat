@@ -7,7 +7,11 @@ import io.github.mangi.eta.agent.terminal.LinuxDistribution
 import io.github.mangi.eta.agent.terminal.LinuxExecutionBackend
 import io.github.mangi.eta.agent.terminal.ShellProcessSupervisor
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
+import io.github.mangi.eta.agent.terminal.linux.DebianEnvironmentInstaller
+import io.github.mangi.eta.agent.terminal.linux.DebianInstallResult
 import io.github.mangi.eta.agent.terminal.linux.InstallOutputText
+import io.github.mangi.eta.agent.terminal.linux.LinuxPackageProfileInstaller
+import io.github.mangi.eta.agent.terminal.linux.PackageProfileInstallResult
 import io.github.mangi.eta.agent.terminal.linux.LinuxEnvironmentPaths
 import io.github.mangi.eta.agent.terminal.linux.LinuxPackageProfiles
 import io.github.mangi.eta.agent.terminal.linux.ProotCommandBuilder
@@ -15,12 +19,6 @@ import io.github.mangi.eta.agent.terminal.linux.linuxPackageProfileReady
 import io.github.mangi.eta.agent.terminal.shellQuote
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.repository.LinuxEnvironmentSettingsRepository
-import io.github.mangi.eta.ui.state.DependencyInstallState
-import io.github.mangi.eta.ui.state.DependencyInstallStore
-import io.github.mangi.eta.ui.state.labelRes
-import io.github.mangi.eta.ui.state.titleRes
-import io.github.mangi.eta.ui.state.DependencyTarget
-import io.github.mangi.eta.ui.state.DependencyTargetId
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
@@ -401,43 +399,36 @@ internal class PluginProcess(
             }
             stage(context.getString(R.string.maple_plugin_store_environment), null)
             log(context.getString(R.string.maple_plugin_process_preparing))
-            val store = DependencyInstallStore.get(context)
-            coroutineScope {
-                val ids = listOf(DependencyTarget.BASE, DependencyTarget.BASE_TOOLS, DependencyTarget.NODE)
-                    .map { DependencyTargetId(LinuxDistribution.DEBIAN, it) }
-                val progress = launch {
-                    store.states.collect { states ->
-                        for (id in ids) {
-                            val state = states[id.value] as? DependencyInstallState.Installing ?: continue
-                            val title = context.getString(id.target.titleRes)
-                            val step = context.getString(state.stage.labelRes())
-                            val message = listOfNotNull(title, step, state.currentPackage ?: state.item).joinToString(" · ")
-                            stage(message, state.fraction)
-                            break
-                        }
-                    }
-                }
-                val since = System.currentTimeMillis()
-                val observers = ids.map { id ->
-                    val stream = store.log(id)
-                    var lastSequence = stream.value?.lines?.lastOrNull()?.sequence ?: 0L
-                    launch {
-                        stream.collect { snapshot ->
-                            val lines = snapshot?.lines ?: return@collect
-                            val recent = lines.asReversed().takeWhile { it.sequence > lastSequence && it.timeMillis >= since }
-                            lastSequence = lines.lastOrNull()?.sequence ?: lastSequence
-                            if (recent.isNotEmpty()) log(recent.asReversed().takeLast(160).joinToString("\n") { it.text })
-                        }
-                    }
-                }
-                try {
-                    store.prepareAndAwait(DependencyTargetId(LinuxDistribution.DEBIAN, DependencyTarget.NODE))
-                } finally {
-                    progress.cancel()
-                    observers.forEach { it.cancel() }
-                }
+            // Eta 的 Debian 安装器与 Maple 的 DependencyInstallStore 接口不同：
+            // 这里直接串起 base -> tools -> Node profile，进度从各自回调上报。
+            val debian = DebianEnvironmentInstaller(context)
+            when (val base = debian.installBase { progress ->
+                val fraction = if (progress.totalBytes > 0) progress.downloadedBytes.toFloat() / progress.totalBytes else null
+                stage(progress.stage.name, fraction)
+            }) {
+                is DebianInstallResult.Failed -> throw IOException(
+                    base.message ?: base.code ?: context.getString(R.string.maple_plugin_process_environment_changed),
+                )
+                is DebianInstallResult.BaseInstalled, DebianInstallResult.AlreadyReady -> Unit
+                else -> throw IOException(context.getString(R.string.maple_plugin_process_environment_changed))
             }
-            if (!LinuxEnvironmentPaths.rootfsReady(rootfs.absolutePath) || !linuxPackageProfileReady(rootfs, LinuxPackageProfiles.NODE)) {
+            when (val tools = debian.installTools { progress ->
+                val fraction = if (progress.totalBytes > 0) progress.downloadedBytes.toFloat() / progress.totalBytes else null
+                stage(progress.stage.name, fraction)
+            }) {
+                is DebianInstallResult.Failed -> throw IOException(
+                    tools.message ?: tools.code ?: context.getString(R.string.maple_plugin_process_environment_changed),
+                )
+                is DebianInstallResult.ToolsInstalled, DebianInstallResult.AlreadyReady -> Unit
+                else -> throw IOException(context.getString(R.string.maple_plugin_process_environment_changed))
+            }
+            when (val node = LinuxPackageProfileInstaller(context, LinuxDistribution.DEBIAN, LinuxPackageProfiles.NODE)
+                .install { progress -> stage(progress.stage.name, null) }) {
+                PackageProfileInstallResult.Failed ->
+                    throw IOException(context.getString(R.string.maple_plugin_process_environment_changed))
+                else -> Unit
+            }
+(rootfs.absolutePath) || !linuxPackageProfileReady(rootfs, LinuxPackageProfiles.NODE)) {
                 throw IOException(context.getString(R.string.maple_plugin_process_environment_changed))
             }
         }
