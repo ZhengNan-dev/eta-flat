@@ -285,7 +285,7 @@ internal class PluginProcess(
 
     /** 安装日志里常混入进度条控制符；去掉控制字符并限制长度，避免撑爆 UI。 */
     private fun sanitizeLogLine(raw: String): String =
-        raw.replace(Regex("\u001B\[[0-9;]*[A-Za-z]"), "")
+        raw.replace(Regex("\u001B\\[[0-9;]*[A-Za-z]"), "")
             .replace(Regex("[\u0000-\u0008\u000B\u000C\u000E-\u001F]"), "")
             .trim()
             .take(2_000)
