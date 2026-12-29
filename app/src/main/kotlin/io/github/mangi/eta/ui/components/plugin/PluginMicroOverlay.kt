@@ -32,7 +32,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.mangi.eta.R
-import io.github.mangi.eta.agent.approval.ApprovalCenter
 import io.github.mangi.eta.agent.plugin.PluginHooks
 import io.github.mangi.eta.agent.plugin.PluginStore
 import io.github.mangi.eta.ui.components.maple.MapleDimens
@@ -131,14 +130,13 @@ private fun PluginCaption(text: String) {
 internal fun PluginMicroOverlay(modifier: Modifier = Modifier, allowed: Boolean = true) {
     val host = LocalPluginOverlaySlot.current?.value ?: return
     val overlay = host.overlay ?: return
-    val approval by ApprovalCenter.state.collectAsStateWithLifecycle()
     val prompt by PluginHooks.prompt.collectAsStateWithLifecycle()
     val definitions = overlay.target.entry.native.optJSONObject("contributes")?.optJSONArray("overlays")
     val definition = definitions?.let { list ->
         (0 until list.length()).mapNotNull(list::optJSONObject).firstOrNull { it.optString("id") == overlay.effect.optString("id") }
     } ?: return
     val channel = definition.optString("channel")
-    MapleExpand(visible = allowed && approval.isEmpty && prompt == null && host.panel == null &&
+    MapleExpand(visible = allowed && prompt == null && host.panel == null &&
         host.confirmation == null && host.result == null && host.notice == null, modifier = modifier) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(start = MapleDimens.CardContentPadding, end = MapleDimens.PageTopSpacing),

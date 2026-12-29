@@ -2,7 +2,6 @@ package io.github.mangi.eta.ui.state
 
 import android.content.Context
 import io.github.mangi.eta.R
-import io.github.mangi.eta.agent.mcp.McpStdioProcessPool
 import io.github.mangi.eta.agent.terminal.LinuxDistribution
 import io.github.mangi.eta.agent.terminal.linux.InstallLogSink
 import io.github.mangi.eta.ui.app.launchForegroundExecution
@@ -482,11 +481,7 @@ internal class DependencyInstallStore(
         private var instance: DependencyInstallStore? = null
 
         fun get(context: Context): DependencyInstallStore = instance ?: synchronized(this) {
-            instance ?: create(context.applicationContext).also { store ->
-                instance = store
-                // 启动预热会先取一次 Store；在 Linux 环境里运行的 stdio MCP 进程池随之拿到应用上下文。
-                McpStdioProcessPool.initialize(context.applicationContext)
-            }
+            instance ?: create(context.applicationContext).also { store -> instance = store }
         }
 
         private fun create(context: Context): DependencyInstallStore = DependencyInstallStore(
