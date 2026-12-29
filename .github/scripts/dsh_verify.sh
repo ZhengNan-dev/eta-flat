@@ -88,7 +88,8 @@ function request(op, params) {
   });
 }
 const die = m => { console.error('FAIL:', JSON.stringify(m)); child.kill(); process.exit(1); };
-child.on('exit', (code, sig) => { console.error(`FAIL: host exited code=${code} sig=${sig}`); process.exit(1); });
+let closing = false;
+child.on('exit', (code, sig) => { if (!closing) { console.error(`FAIL: host exited unexpectedly code=${code} sig=${sig}`); process.exit(1); } });
 
 const init = await request('init', { config: {}, locale: 'zh-CN', app: '2.3.3' });
 if (init.error) die(init);
@@ -98,7 +99,7 @@ console.log(`== init ok, tools: ${tools.length}`);
 if (!tools.length) {
   if (process.env.REQUIRE_TOOLS === '1') die({ msg: 'no tools registered', result: init.result });
   console.log('== init ok (no tools contributed by this package)');
-  child.stdin.end(); process.exit(0);
+  closing = true; child.stdin.end(); process.exit(0);
 }
 for (const t of tools) console.log('   -', t.name ?? t.function?.name);
 
@@ -117,7 +118,7 @@ const text = call.result?.text;
 if (typeof text !== 'string') die({ msg: 'tool returned no text', result: call.result });
 console.log(`== tool "${name}" -> isError=${call.result.isError === true}, text: ${JSON.stringify(text.slice(0, 200))}`);
 if (call.result.isError === true) die({ msg: 'tool reported isError', result: call.result });
-child.stdin.end();
+closing = true; child.stdin.end();
 EOF
 
 node "$WORK/probe.mjs" "$GITHUB_WORKSPACE/$HOST_DIR/host.mjs" "$PLUGIN_DIR" "$WS_DIR"
