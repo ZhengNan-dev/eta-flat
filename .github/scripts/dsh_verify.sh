@@ -31,7 +31,11 @@ import { createInterface } from 'node:readline';
 import { resolve } from 'node:path';
 
 const [host, dir, ws] = process.argv.slice(2);
-const child = spawn('node', ['--permission', '--allow-net', resolve(host), resolve(dir), resolve(ws)], {
+// 与 Maple PluginProcessLaunch 相同的探测：Node 支持 --allow-net 才加（22 不支持，24+ 支持）
+const { execSync } = await import('node:child_process');
+let extra = [];
+try { execSync('node --allow-net --version', { stdio: 'ignore' }); extra = ['--allow-net']; } catch {}
+const child = spawn('node', ['--permission', ...extra, resolve(host), resolve(dir), resolve(ws)], {
   stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, NODE_NO_WARNINGS: '1' },
 });
 const pending = new Map();
@@ -49,6 +53,7 @@ function request(op, params) {
   });
 }
 const die = m => { console.error('FAIL:', JSON.stringify(m)); child.kill(); process.exit(1); };
+child.on('exit', (code, sig) => { console.error(`FAIL: host exited code=${code} sig=${sig}`); process.exit(1); });
 
 const init = await request('init', { config: {}, locale: 'zh-CN', app: '2.3.3' });
 if (init.error) die(init);
