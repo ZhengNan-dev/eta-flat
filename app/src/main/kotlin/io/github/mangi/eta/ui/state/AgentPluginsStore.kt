@@ -51,9 +51,9 @@ internal data class PluginMessageActionEntry(
     val title: String,
 )
 
-@Immutable
 private const val DSH_ID_PREFIX = "dsh:"
 
+@Immutable
 internal data class AgentPluginsUiState(
     val plugins: List<InstalledPluginRecord> get() = etaPlugins + dshPlugins
     /** Eta 原生（manifest.json）已安装插件。 */
