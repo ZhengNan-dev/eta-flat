@@ -24,8 +24,7 @@ internal object SkillParser {
         if (markerIndex <= 0) {
             return ParsedSkillFile(frontmatter = emptyMap(), body = raw.trim())
         }
-        val frontmatterText = raw.substring(3, markerIndex).trim('
-', '')
+        val frontmatterText = raw.substring(3, markerIndex).trim('\n', '\r')
         return ParsedSkillFile(
             frontmatter = parseSimpleFrontmatter(frontmatterText),
             body = raw.substring(markerIndex + 4).trim(),
