@@ -55,8 +55,10 @@ internal data class PluginMessageActionEntry(
 private const val DSH_ID_PREFIX = "dsh:"
 
 internal data class AgentPluginsUiState(
-    val plugins: List<InstalledPluginRecord> = emptyList(),
-    /** DSH（Maple 协议）已安装插件，以 Eta 的 InstalledPluginRecord 形态展示；id 前缀 "dsh:"。 */
+    val plugins: List<InstalledPluginRecord> get() = etaPlugins + dshPlugins
+    /** Eta 原生（manifest.json）已安装插件。 */
+    val etaPlugins: List<InstalledPluginRecord> = emptyList(),
+    /** DSH（Maple 协议）已安装插件，id 前缀 "dsh:"；与 etaPlugins 合并后由 [plugins] 对外暴露。 */
     val dshPlugins: List<InstalledPluginRecord> = emptyList(),
     val pendingInstalls: List<PendingPluginInstall> = emptyList(),
     val builtinConnectors: List<BuiltinConnectorTemplate> = BuiltinConnectors.all,
@@ -97,7 +99,7 @@ internal class AgentPluginsStore(
 
     var uiState by mutableStateOf(
         AgentPluginsUiState(
-            plugins = manager.listPlugins(),
+            etaPlugins = manager.listPlugins(),
             pendingInstalls = PluginPendingInstallStore.pending.value,
             marketEnabled = marketRepository.isEnabled(),
             marketSources = marketRepository.sources(),
@@ -115,7 +117,7 @@ internal class AgentPluginsStore(
             .launchIn(scope)
         manager.plugins
             .onEach { list ->
-                uiState = uiState.copy(plugins = list)
+                uiState = uiState.copy(etaPlugins = list)
                 refreshAuthStates(list)
             }
             .launchIn(scope)
@@ -129,7 +131,7 @@ internal class AgentPluginsStore(
             val list = withContext(Dispatchers.IO) { manager.refresh() }
             val authMap = withContext(Dispatchers.IO) { computeAuthMap(list) }
             uiState = uiState.copy(
-                plugins = list,
+                etaPlugins = list,
                 pendingInstalls = PluginPendingInstallStore.pending.value,
                 authConnectedMap = authMap,
             )
