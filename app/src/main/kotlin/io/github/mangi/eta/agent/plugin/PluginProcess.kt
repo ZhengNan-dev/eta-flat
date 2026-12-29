@@ -428,7 +428,9 @@ internal class PluginProcess(
                     throw IOException(context.getString(R.string.maple_plugin_process_environment_changed))
                 else -> Unit
             }
-(rootfs.absolutePath) || !linuxPackageProfileReady(rootfs, LinuxPackageProfiles.NODE)) {
+            if (!LinuxEnvironmentPaths.rootfsReady(rootfs.absolutePath) ||
+                !linuxPackageProfileReady(rootfs, LinuxPackageProfiles.NODE)
+            ) {
                 throw IOException(context.getString(R.string.maple_plugin_process_environment_changed))
             }
         }
