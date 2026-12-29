@@ -16,6 +16,10 @@ import io.github.mangi.eta.agent.plugin.model.PluginSurface
 import io.github.mangi.eta.agent.plugin.market.PluginMarketCategory
 import io.github.mangi.eta.agent.plugin.market.PluginMarketEntry
 import io.github.mangi.eta.agent.plugin.market.PluginMarketRepository
+import io.github.mangi.eta.agent.plugin.PluginOffer
+import io.github.mangi.eta.agent.plugin.PluginSemver
+import io.github.mangi.eta.agent.plugin.PluginStore
+import io.github.mangi.eta.agent.plugin.market.resolveDownloadUrl
 import io.github.mangi.eta.agent.plugin.market.PluginMarketSource
 import io.github.mangi.eta.agent.plugin.model.PluginViewDocument
 import io.github.mangi.eta.agent.plugin.runtime.PluginManager
@@ -523,6 +527,37 @@ internal class AgentPluginsStore(
      */
     fun installMarketEntry(entry: PluginMarketEntry) {
         if (uiState.marketInstallingKey != null || uiState.isImporting) return
+        // DSH（npm .tgz）插件包走 Maple 协议的安装链路：registry 元数据 sha512 校验 → 解包 → 起宿主进程。
+        // 只有无法表达为 npm 包的条目才回退到 Eta 原生 manifest.json 链路。
+        dshOfferFor(entry)?.let { offer ->
+            uiState = uiState.copy(marketInstallingKey = entry.key)
+            scope.launch {
+                PluginStore.initialize(appContext)
+                val outcome = runCatching { PluginStore.install(offer) }
+                uiState = outcome.fold(
+                    onSuccess = {
+                        uiState.copy(
+                            marketInstallingKey = null,
+                            notice = PluginNoticeUi(
+                                title = "已开始安装",
+                                message = "「${offer.title}」正在下载、校验并启动 DSH 宿主，进度见插件页。",
+                            ),
+                        )
+                    },
+                    onFailure = { err ->
+                        uiState.copy(
+                            marketInstallingKey = null,
+                            notice = PluginNoticeUi(
+                                title = "安装失败",
+                                message = err.message ?: "下载或校验未通过",
+                                isError = true,
+                            ),
+                        )
+                    },
+                )
+            }
+            return
+        }
         uiState = uiState.copy(marketInstallingKey = entry.key)
         scope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -550,6 +585,30 @@ internal class AgentPluginsStore(
                 },
             )
         }
+    }
+
+    /** 把 Eta 市场条目映射为 Maple 协议的 DSH 安装报价；非 npm 来源或缺版本时返回 null。 */
+    private fun dshOfferFor(entry: PluginMarketEntry): PluginOffer? {
+        val url = resolveDownloadUrl(entry) ?: return null
+        if (!PluginSemver.valid(entry.version)) return null
+        val source = when {
+            entry.marketSourceId == "dshfind" -> "https://api.dshfind.com/market/"
+            entry.marketSourceId == "dsh-market-pro" -> "https://dsh-market-pro.com/"
+            else -> ""
+        }
+        return PluginOffer(
+            name = entry.name,
+            version = entry.version,
+            title = entry.title.ifBlank { entry.name },
+            description = entry.description,
+            category = entry.category,
+            integrity = "",
+            url = url,
+            homepage = entry.homepage,
+            compatible = true,
+            marketSource = source,
+            icon = entry.icon.takeIf { it.isNotBlank() },
+        )
     }
 
     /** 从直链导入插件包：下载 → 校验 → 权限确认卡，与市场安装同一链路。 */

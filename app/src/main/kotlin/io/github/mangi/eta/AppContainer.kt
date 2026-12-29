@@ -3,6 +3,8 @@ package io.github.mangi.eta
 import android.content.Context
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.mind.MindPulseCoordinator
+import io.github.mangi.eta.agent.plugin.PluginHooks
+import io.github.mangi.eta.agent.plugin.PluginStore
 import io.github.mangi.eta.agent.skill.SkillRuntime
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.agent.voice.asr.SpeechOssUpload
@@ -59,6 +61,9 @@ internal class AppContainer(
         providerRepository.init(appContext)
         mcpServerRepository.init(appContext)
         scheduledTaskRepository.init(appContext)
+        // DSH 插件宿主：登记上下文并恢复已安装插件（幂等；不在此启动任何进程之外的资源）。
+        PluginStore.initialize(appContext)
+        PluginHooks.initialize(appContext)
 
         scheduleBackgroundWarmup()
     }

@@ -46,6 +46,10 @@ import io.github.mangi.eta.agent.subagent.SubagentExecutor
 import io.github.mangi.eta.agent.mcp.McpRunSnapshot
 import io.github.mangi.eta.agent.mcp.McpToolExecutor
 import io.github.mangi.eta.agent.mcp.RoutingToolExecutor
+import io.github.mangi.eta.agent.plugin.PluginStore
+import io.github.mangi.eta.agent.plugin.PluginToolExecutor as DshPluginToolExecutor
+import io.github.mangi.eta.agent.plugin.PluginToolRunSnapshot
+import io.github.mangi.eta.agent.plugin.isPluginToolName
 import io.github.mangi.eta.agent.plugin.tool.PluginRunSnapshot
 import io.github.mangi.eta.agent.plugin.tool.PluginToolExecutor
 import io.github.mangi.eta.agent.overlay.AgentOverlayVisibilityPolicy
@@ -125,6 +129,7 @@ internal class AgentRuntimeRunExecutor(
         val archivedEvents = AgentRunArchiveStore.createEventBuffer(request.handoff)
         var entrySurfaceGuard: EntrySurfaceGuard? = null
         var pluginExecutor: PluginToolExecutor? = null
+        var dshPluginExecutor: DshPluginToolExecutor? = null
         var toolExecutor: AutoCloseable? = null
         var toolsBinding: AgentRunController.ResourceBinding? = null
         var guiRun: GuiControlCoordinator.RunControl? = null
@@ -263,6 +268,14 @@ internal class AgentRuntimeRunExecutor(
             val pluginTools = JSONArray().also(pluginSnapshot::appendModelTools)
             val activePluginExecutor = PluginToolExecutor(appContext, pluginSnapshot)
             pluginExecutor = activePluginExecutor
+            // DSH（Maple 协议）插件工具：目录按 PluginStore 已安装条目冻结，执行时经进程 JSONL 转发。
+            PluginStore.initialize(appContext)
+            val dshSnapshot = if (request.operation == AgentRuntimeWire.OP_CHAT && conversationId != null) {
+                PluginToolRunSnapshot.capture(PluginStore.installed.value)
+            } else PluginToolRunSnapshot.EMPTY
+            val dshTools = JSONArray().also(dshSnapshot::appendModelTools)
+            val activeDshExecutor = DshPluginToolExecutor(snapshot = dshSnapshot, sessionId = conversationId.orEmpty())
+            dshPluginExecutor = activeDshExecutor
             val browserKey = AgentConversationIdentity.fromHandoff(request.handoff, request.runId)
             val targetBrowserSession = if (isMindPulseRun) {
                 lateinit var proactiveSession: AgentBrowserSession
@@ -500,6 +513,7 @@ internal class AgentRuntimeRunExecutor(
             val combinedMcpAndPluginTools = JSONArray().apply {
                 for (i in 0 until mcpTools.length()) put(mcpTools.get(i))
                 for (i in 0 until pluginTools.length()) put(pluginTools.get(i))
+                for (i in 0 until dshTools.length()) put(dshTools.get(i))
             }
             val runTools = buildRunTools(
                 mcpTools = combinedMcpAndPluginTools,
@@ -596,6 +610,8 @@ internal class AgentRuntimeRunExecutor(
                     } else {
                         characterMemoryTools.execute(call)
                     }
+                } else if (isPluginToolName(call.name)) {
+                    activeDshExecutor.execute(call)
                 } else if (activePluginExecutor.contains(call.name)) {
                     activePluginExecutor.execute(call)
                 } else routingExecutor.execute(call).also { result ->
@@ -763,6 +779,7 @@ internal class AgentRuntimeRunExecutor(
                 // 收尾标记失败不影响后续资源释放。
             }
             runCatching { pluginExecutor?.close() }
+            runCatching { dshPluginExecutor?.close() }
             runCatching { toolsBinding?.close() }
             runCatching { toolExecutor?.close() }
             runCatching { guiRun?.close() }
