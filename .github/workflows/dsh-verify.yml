@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        plugin: ["dsh-go", "dsh-context"]
+        plugin: ["fixture", "dsh-context"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,4 +28,5 @@ jobs:
       - name: Install DSH plugin and exercise host protocol (init → tools → tool)
         env:
           PLUGIN_NAME: ${{ matrix.plugin }}
+          REQUIRE_TOOLS: ${{ matrix.plugin == 'fixture' && '1' || '0' }}
         run: bash .github/scripts/dsh_verify.sh

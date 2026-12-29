@@ -16,14 +16,33 @@ mkdir -p "$PLUGIN_DIR" "$WS_DIR"
 
 echo "== node: $(node --version)"
 
-# ---- 1) 安装插件包（npm pack + 解包，等价于 PluginPackages.stage 的 tgz 解包）----
-cd "$WORK"
-if [ -n "$VERSION" ]; then npm pack "$PLUGIN@$VERSION" --silent; else npm pack "$PLUGIN" --silent; fi
-TGZ="$(ls *.tgz | head -1)"
-tar -xzf "$TGZ" -C "$PLUGIN_DIR" --strip-components=1
-test -f "$PLUGIN_DIR/package.json" || { echo "FAIL: no package.json after unpack"; exit 1; }
-echo "== installed $(node -p "require('$PLUGIN_DIR/package.json').name")@$(node -p "require('$PLUGIN_DIR/package.json').version")"
-
+# ---- 1) 安装插件包 ----
+# PLUGIN_NAME=fixture 时不走 npm：生成一个最小 DSH 插件（注册一个工具），验证“注册→列表→调用”闭环；
+# 否则 npm pack + 解包（等价于 PluginPackages.stage 的 tgz 解包），验证真实包的安装与加载。
+if [ "$PLUGIN" = "fixture" ]; then
+  cat > "$PLUGIN_DIR/package.json" <<'PKG'
+{ "name": "dsh-ci-fixture", "version": "0.0.1", "type": "module", "main": "./index.js" }
+PKG
+  cat > "$PLUGIN_DIR/index.js" <<'JS'
+// 与 Maple 宿主契约一致：default export 为 apply(ctx, config)，inject 声明依赖的宿主服务。
+export const inject = ['tools'];
+export default function apply(ctx) {
+  ctx.tools.register('echo_ci', {
+    description: 'Echo back the given text (CI fixture).',
+    parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+    async execute(args) { return { text: 'echo:' + (args?.text ?? '') }; },
+  });
+}
+JS
+  echo "== installed dsh-ci-fixture@0.0.1 (fixture)"
+else
+  cd "$WORK"
+  if [ -n "$VERSION" ]; then npm pack "$PLUGIN@$VERSION" --silent; else npm pack "$PLUGIN" --silent; fi
+  TGZ="$(ls *.tgz | head -1)"
+  tar -xzf "$TGZ" -C "$PLUGIN_DIR" --strip-components=1
+  test -f "$PLUGIN_DIR/package.json" || { echo "FAIL: no package.json after unpack"; exit 1; }
+  echo "== installed $(node -p "require('$PLUGIN_DIR/package.json').name")@$(node -p "require('$PLUGIN_DIR/package.json').version")"
+fi
 # Maple 在手机上按 plugin_dependencies.json 预打包依赖树；CI 用 npm 装出等价的 node_modules（仅验证宿主协议链路）
 cd "$PLUGIN_DIR"
 if node -e "const p=require('./package.json');process.exit(Object.keys({...p.dependencies,...p.peerDependencies}).length?0:1)"; then
@@ -75,7 +94,12 @@ const init = await request('init', { config: {}, locale: 'zh-CN', app: '2.3.3' }
 if (init.error) die(init);
 const tools = init.result?.tools ?? [];
 console.log(`== init ok, tools: ${tools.length}`);
-if (!tools.length) die({ msg: 'no tools registered', result: init.result });
+// 真实包可能只贡献 prompts/hooks 而不提供工具（如 dsh-context）；此时仅要求 init 成功。
+if (!tools.length) {
+  if (process.env.REQUIRE_TOOLS === '1') die({ msg: 'no tools registered', result: init.result });
+  console.log('== init ok (no tools contributed by this package)');
+  child.stdin.end(); process.exit(0);
+}
 for (const t of tools) console.log('   -', t.name ?? t.function?.name);
 
 // ---- 3) 调用一个工具：优先选无必填参数的 ----
@@ -84,11 +108,15 @@ const pick = tools.find(t => {
   return !(p.required ?? []).length;
 }) ?? tools[0];
 const name = pick.name ?? pick.function?.name;
-const call = await request('tool', { name, arguments: {}, callId: 'c1', sessionId: 'probe' });
+const schema = pick.parameters ?? pick.function?.parameters ?? {};
+// 必填参数一律给占位值，避免因缺参而误判为宿主故障
+const args = Object.fromEntries((schema.required ?? []).map(k => [k, 'ci']));
+const call = await request('tool', { name, arguments: args, callId: 'c1', sessionId: 'probe' });
 if (call.error) die(call);
 const text = call.result?.text;
 if (typeof text !== 'string') die({ msg: 'tool returned no text', result: call.result });
 console.log(`== tool "${name}" -> isError=${call.result.isError === true}, text: ${JSON.stringify(text.slice(0, 200))}`);
+if (call.result.isError === true) die({ msg: 'tool reported isError', result: call.result });
 child.stdin.end();
 EOF
 
