@@ -35,7 +35,14 @@ const [host, dir, ws] = process.argv.slice(2);
 const { execSync } = await import('node:child_process');
 let extra = [];
 try { execSync('node --allow-net --version', { stdio: 'ignore' }); extra = ['--allow-net']; } catch {}
-const child = spawn('node', ['--permission', ...extra, resolve(host), resolve(dir), resolve(ws)], {
+// 与 Maple hostCommand 完全一致的权限白名单：host/插件目录/临时目录/workspaces 可读，后三者可写
+const tmp = await (await import('node:fs/promises')).mkdtemp('/tmp/dsh-probe-');
+const H = resolve(host), D = resolve(dir), W = resolve(ws);
+const perm = [
+  `--allow-fs-read=${H}`, `--allow-fs-read=${D}`, `--allow-fs-read=${tmp}`, `--allow-fs-read=${W}`,
+  `--allow-fs-write=${D}`, `--allow-fs-write=${tmp}`, `--allow-fs-write=${W}`,
+];
+const child = spawn('node', ['--permission', ...extra, ...perm, H, D, W], {
   stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, NODE_NO_WARNINGS: '1' },
 });
 const pending = new Map();
