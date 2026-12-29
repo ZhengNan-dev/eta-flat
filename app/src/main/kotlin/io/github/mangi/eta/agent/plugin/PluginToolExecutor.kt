@@ -118,13 +118,11 @@ internal class PluginToolExecutor(
                 result.has("meta") && result.opt("meta") !is JSONObject
             ) return failure("PLUGIN_RESULT_INVALID", text(R.string.maple_plugin_tools_result_invalid, "The plugin tool returned an invalid result."))
             val isError = result.opt("isError") == true
+            // Eta 的 ToolResult 没有 isError/presentationJson 字段：
+            // 插件的失败状态用前缀标记写进 content，让模型能区分工具报错与正常输出。
             AgentModelClient.ToolResult(
-                content = output,
+                content = if (isError) "[plugin error] $output" else output,
                 sensitive = true,
-                isError = isError,
-                presentationJson = PluginToolPresentation.create(
-                    tool.entry, tool.originalName, toolCall.id, output, isError, result.optJSONObject("meta"),
-                ),
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -144,7 +142,7 @@ internal class PluginToolExecutor(
         "The plugin instance changed. Start a new request to use its current tools."))
 
     private fun failure(code: String, message: String) = AgentModelClient.ToolResult(
-        JSONObject().put("ok", false).put("code", code).put("message", message).toString(), sensitive = true, isError = true,
+        JSONObject().put("ok", false).put("code", code).put("message", message).toString(), sensitive = true
     )
 
     private fun text(id: Int, fallback: String, vararg args: Any): String = AppStrings.get(id, fallback, *args)

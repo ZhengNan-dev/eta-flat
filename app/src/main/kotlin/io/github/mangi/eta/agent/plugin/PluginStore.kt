@@ -609,7 +609,7 @@ internal object PluginStore {
                 val folder = selection.current
                 val granted = installed.value.firstOrNull { it.name == entry.name }?.projectPath == folder.path
                 if (granted && selection.unavailable != null) throw IOException(context.getString(R.string.maple_plugin_project_unavailable))
-                val displayName = if (selection.isDefault) context.getString(R.string.maple_home_workspace_default) else folder.displayName
+                val displayName = if (selection.isDefault) "默认工作区" else folder.displayName
                 val label = project.prepare(if (granted) File(folder.path) else null, displayName, op, SystemClock.elapsedRealtime())
                 currentCoroutineContext().ensureActive()
                 fun ensureSelection() {

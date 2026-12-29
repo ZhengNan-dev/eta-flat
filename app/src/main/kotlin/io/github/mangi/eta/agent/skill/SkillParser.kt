@@ -13,6 +13,26 @@ internal object SkillParser {
     const val DEFAULT_MAX_SKILL_FILE_BYTES: Long = 512L * 1024L
 
     /**
+     * 解析插件等来源直接给出的 SKILL.md 文本，规则与 [parseSkillFile] 一致。
+     * 供 DSH 插件运行时读取插件自带的技能内容，不落盘。
+     */
+    fun parseSkillText(raw: String): ParsedSkillFile {
+        if (!raw.startsWith("---")) {
+            return ParsedSkillFile(frontmatter = emptyMap(), body = raw.trim())
+        }
+        val markerIndex = raw.indexOf("\n---", startIndex = 3)
+        if (markerIndex <= 0) {
+            return ParsedSkillFile(frontmatter = emptyMap(), body = raw.trim())
+        }
+        val frontmatterText = raw.substring(3, markerIndex).trim('
+', '')
+        return ParsedSkillFile(
+            frontmatter = parseSimpleFrontmatter(frontmatterText),
+            body = raw.substring(markerIndex + 4).trim(),
+        )
+    }
+
+    /**
      * 有界读取并解析 [skillFile]，返回 frontmatter map + body string。
      * 文件不存在、符号链接、无读取权限、超出大小上限或非有效 UTF-8 文本时返回 null。
      */

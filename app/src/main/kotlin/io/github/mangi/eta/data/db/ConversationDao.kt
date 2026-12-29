@@ -231,6 +231,16 @@ internal interface ConversationDao : ChunkedTextDao {
     @Query("SELECT COUNT(*) FROM conversation_messages WHERE conversation_id = :conversationId")
     suspend fun messageCount(conversationId: String): Int
 
+    @Query("SELECT COUNT(*) FROM conversations")
+    suspend fun storedConversationCount(): Int
+
+    @Query("SELECT id FROM conversations ORDER BY updated_at DESC LIMIT :limit")
+    suspend fun newestConversationIds(limit: Int): List<String>
+
+    @Transaction
+    suspend fun storedConversationIds(limit: Int): StoredConversationIds =
+        StoredConversationIds(storedConversationCount(), newestConversationIds(limit))
+
     @Query("SELECT EXISTS(SELECT 1 FROM conversation_messages WHERE conversation_id = :conversationId AND id = :messageId AND type = 'assistant')")
     suspend fun hasAssistantMessage(conversationId: String, messageId: String): Boolean
 

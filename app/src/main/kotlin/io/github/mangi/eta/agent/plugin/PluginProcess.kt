@@ -9,7 +9,6 @@ import io.github.mangi.eta.agent.terminal.ShellProcessSupervisor
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.agent.terminal.linux.DebianEnvironmentInstaller
 import io.github.mangi.eta.agent.terminal.linux.DebianInstallResult
-import io.github.mangi.eta.agent.terminal.linux.InstallOutputText
 import io.github.mangi.eta.agent.terminal.linux.LinuxPackageProfileInstaller
 import io.github.mangi.eta.agent.terminal.linux.PackageProfileInstallResult
 import io.github.mangi.eta.agent.terminal.linux.LinuxEnvironmentPaths
@@ -284,6 +283,13 @@ internal class PluginProcess(
         }
     }
 
+    /** 安装日志里常混入进度条控制符；去掉控制字符并限制长度，避免撑爆 UI。 */
+    private fun sanitizeLogLine(raw: String): String =
+        raw.replace(Regex("\u001b\[[0-9;]*[A-Za-z]"), "")
+            .replace(Regex("[\u0000-\u0008\u000b\u000c\u000e-\u001f]"), "")
+            .trim()
+            .take(2_000)
+
     private fun readLogs(input: java.io.InputStream, consume: (String) -> Unit) {
         runCatching {
             input.bufferedReader(Charsets.UTF_8).use { reader ->
@@ -292,11 +298,11 @@ internal class PluginProcess(
                     val char = reader.read()
                     if (char < 0) break
                     if (char == '\n'.code) {
-                        if (line.isNotEmpty()) consume(InstallOutputText.sanitize(line.toString()))
+                        if (line.isNotEmpty()) consume(sanitizeLogLine(line.toString()))
                         line.setLength(0)
                     } else if (line.length < 2_000) line.append(char.toChar())
                 }
-                if (line.isNotEmpty()) consume(InstallOutputText.sanitize(line.toString()))
+                if (line.isNotEmpty()) consume(sanitizeLogLine(line.toString()))
             }
         }
     }
@@ -424,7 +430,7 @@ internal class PluginProcess(
             }
             when (val node = LinuxPackageProfileInstaller(context, LinuxDistribution.DEBIAN, LinuxPackageProfiles.NODE)
                 .install { progress -> stage(progress.stage.name, null) }) {
-                PackageProfileInstallResult.Failed ->
+                is PackageProfileInstallResult.Failed ->
                     throw IOException(context.getString(R.string.maple_plugin_process_environment_changed))
                 else -> Unit
             }
