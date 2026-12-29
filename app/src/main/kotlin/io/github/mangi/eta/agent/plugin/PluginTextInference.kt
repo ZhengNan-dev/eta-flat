@@ -1,5 +1,8 @@
 package io.github.mangi.eta.agent.plugin
 
+import io.github.mangi.eta.agent.model.AgentAssistantBlock
+import io.github.mangi.eta.agent.model.AgentMessage
+import io.github.mangi.eta.agent.model.AgentUserContentPart
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentProviderClient
 import io.github.mangi.eta.agent.model.provider.AssistantBlockKind
@@ -18,7 +21,6 @@ import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
-import org.json.JSONArray
 import org.json.JSONObject
 
 internal suspend fun runPluginTextInference(route: PluginModelRoute, request: JSONObject): JSONObject =
@@ -28,7 +30,7 @@ internal suspend fun runPluginTextInference(route: PluginModelRoute, request: JS
 internal class PluginTextInference(
     private val loadProvider: suspend (String) -> ProviderSetting? = ProviderRepository::providerById,
     private val buildConfig: (ProviderSetting, Model) -> AgentModelClient.ModelConfig = { provider, model ->
-        RuntimeConfigRepository.buildRuntimeConfig(provider, model, globalSystemPrompt = "")
+        RuntimeConfigRepository.buildRuntimeConfig(provider, model)
     },
     private val providerFor: (AgentModelClient.ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
 ) {
@@ -58,7 +60,6 @@ internal class PluginTextInference(
             ?: error("plugin_text_model_unavailable")
         val loaded = buildConfig(provider, model)
         require(loaded.providerId == route.provider && loaded.model == route.model) { "plugin_text_config_mismatch" }
-        require(!loaded.isImageGeneration) { "plugin_text_model_not_text" }
         val effort = reasoningEffort(route, loaded)
         val config = loaded.copy(
             systemPrompt = "",
@@ -75,16 +76,19 @@ internal class PluginTextInference(
             ultraMode = false,
             reasoningEffort = effort,
             thinkingEnabled = effort.enablesReasoning,
+            maxOutputTokens = maxTokens,
         )
-        val messages = JSONArray()
-        if (system != null) messages.put(JSONObject().put("role", "system").put("content", system))
-        messages.put(JSONObject().put("role", "user").put("content", input))
+        // Eta 的模型层使用强类型消息；插件文本推理只需要一轮 user 输入，
+        // system 提示并入 user 文本首段，避免依赖 Maple 的 JSON 消息通道。
+        val prompt = if (system.isNullOrBlank()) input else "$system\n\n$input"
+        val messages = listOf(
+            AgentMessage.User(parts = listOf(AgentUserContentPart.Text(prompt))),
+        )
         val providerRequest = ProviderRequest(
             config = config,
             messages = messages,
-            tools = JSONArray(),
-            purpose = ProviderRequestPurpose.PLUGIN_TEXT,
-            maxOutputTokens = maxTokens,
+            tools = emptyList(),
+            purpose = ProviderRequestPurpose.CHAT,
         )
         // Validate endpoint support before obtaining a client or starting any provider work.
         providerRequest.effectiveConfig
@@ -123,13 +127,9 @@ internal class PluginTextInference(
 
     private fun result(response: ProviderResponse): JSONObject {
         val message = response.assistantMessage
-        require(message.opt("role") == "assistant") { "plugin_text_response_role" }
-        val calls = message.opt("tool_calls")
-        require(calls == null || calls == JSONObject.NULL || calls is JSONArray && calls.length() == 0) {
-            "plugin_text_tool_response"
-        }
-        require(!message.has("function_call") || message.isNull("function_call")) { "plugin_text_tool_response" }
-        val text = message.opt("content") as? String ?: error("plugin_text_response_not_text")
+        require(message.blocks.none { it is AgentAssistantBlock.ToolCall }) { "plugin_text_tool_response" }
+        val text = message.blocks.filterIsInstance<AgentAssistantBlock.Text>().joinToString("") { it.text }
+        require(text.isNotBlank()) { "plugin_text_response_not_text" }
         require(utf8Size(text) <= MAX_TEXT_BYTES) { "plugin_text_output_limit" }
         val reason = when (response.stopReason) {
             AssistantStopReason.END_TURN -> "stop"

@@ -41,6 +41,8 @@ internal object Prefs {
         const val GESTURE_BAR_CIRCLE_TO_SEARCH = "gesture_bar_circle_to_search"
         const val DOUBLE_FINGER_CIRCLE_TO_SEARCH = "double_finger_circle_to_search"
         const val AGENT_TERMINAL_TOOLS = "agent_terminal_tools"
+        /** 插件与工具的文件访问屏蔽规则（JSON 数组），由 BlockedPaths 解析。 */
+        const val AGENT_BLOCKED_PATHS_JSON = "agent_blocked_paths_json"
         const val AGENT_BROWSER_TOOLS = "agent_browser_tools"
         const val AGENT_DEVICE_DIRECT_TOOLS = "agent_device_direct_tools"
         const val AGENT_DEVICE_SENSITIVE_READ_TOOLS = "agent_device_sensitive_read_tools"

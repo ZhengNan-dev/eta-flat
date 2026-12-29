@@ -8,7 +8,6 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
-import io.github.mangi.eta.data.theme.pluginThemeOwner
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -346,9 +345,6 @@ internal object PluginStore {
                 val old = record(name)
                 stage(name, R.string.maple_plugin_store_removing)
                 commit(old.copy(active = false, entry = old.entry.stopped()), null)
-                AppearanceSettingsRepository.update {
-                    if (pluginThemeOwner(it.pluginThemeId) == name) it.copy(pluginThemeId = null) else it
-                }
                 registry.save(records.filterKeys { it != name }.values)
                 records.remove(name)
                 publish()
