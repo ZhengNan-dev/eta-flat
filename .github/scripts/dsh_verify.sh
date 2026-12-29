@@ -24,6 +24,13 @@ tar -xzf "$TGZ" -C "$PLUGIN_DIR" --strip-components=1
 test -f "$PLUGIN_DIR/package.json" || { echo "FAIL: no package.json after unpack"; exit 1; }
 echo "== installed $(node -p "require('$PLUGIN_DIR/package.json').name")@$(node -p "require('$PLUGIN_DIR/package.json').version")"
 
+# Maple 在手机上按 plugin_dependencies.json 预打包依赖树；CI 用 npm 装出等价的 node_modules（仅验证宿主协议链路）
+cd "$PLUGIN_DIR"
+if node -e "const p=require('./package.json');process.exit(Object.keys({...p.dependencies,...p.peerDependencies}).length?0:1)"; then
+  npm install --omit=dev --ignore-scripts --no-audit --no-fund --silent
+  echo "== deps installed: $(ls node_modules 2>/dev/null | wc -l) packages"
+fi
+
 # ---- 2) 起宿主并发 init（与 Kotlin PluginProcess 相同的参数形态）----
 cat > "$WORK/probe.mjs" <<'EOF'
 import { spawn } from 'node:child_process';
