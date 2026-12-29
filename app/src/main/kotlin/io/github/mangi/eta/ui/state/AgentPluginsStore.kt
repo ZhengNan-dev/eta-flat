@@ -55,7 +55,7 @@ private const val DSH_ID_PREFIX = "dsh:"
 
 @Immutable
 internal data class AgentPluginsUiState(
-    val plugins: List<InstalledPluginRecord> get() = etaPlugins + dshPlugins
+    val plugins: List<InstalledPluginRecord> = emptyList(),
     /** Eta 原生（manifest.json）已安装插件。 */
     val etaPlugins: List<InstalledPluginRecord> = emptyList(),
     /** DSH（Maple 协议）已安装插件，id 前缀 "dsh:"；与 etaPlugins 合并后由 [plugins] 对外暴露。 */
@@ -113,11 +113,14 @@ internal class AgentPluginsStore(
     init {
         PluginStore.initialize(appContext)
         PluginStore.installed
-            .onEach { entries -> uiState = uiState.copy(dshPlugins = entries.map(::dshRecordOf)) }
+            .onEach { entries ->
+                val dsh = entries.map(::dshRecordOf)
+                uiState = uiState.copy(dshPlugins = dsh, plugins = uiState.etaPlugins + dsh)
+            }
             .launchIn(scope)
         manager.plugins
             .onEach { list ->
-                uiState = uiState.copy(etaPlugins = list)
+                uiState = uiState.copy(etaPlugins = list, plugins = list + uiState.dshPlugins)
                 refreshAuthStates(list)
             }
             .launchIn(scope)
@@ -132,6 +135,7 @@ internal class AgentPluginsStore(
             val authMap = withContext(Dispatchers.IO) { computeAuthMap(list) }
             uiState = uiState.copy(
                 etaPlugins = list,
+                plugins = list + uiState.dshPlugins,
                 pendingInstalls = PluginPendingInstallStore.pending.value,
                 authConnectedMap = authMap,
             )
