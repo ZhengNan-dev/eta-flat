@@ -15,11 +15,11 @@ import io.github.mangi.eta.agent.plugin.model.PluginAuthType
 import io.github.mangi.eta.agent.plugin.model.PluginSurface
 import io.github.mangi.eta.agent.plugin.market.PluginMarketCategory
 import io.github.mangi.eta.agent.plugin.market.PluginMarketEntry
+import io.github.mangi.eta.agent.plugin.market.PluginMarketIndexParser
 import io.github.mangi.eta.agent.plugin.market.PluginMarketRepository
 import io.github.mangi.eta.agent.plugin.PluginOffer
 import io.github.mangi.eta.agent.plugin.PluginSemver
 import io.github.mangi.eta.agent.plugin.PluginStore
-import io.github.mangi.eta.agent.plugin.market.resolveDownloadUrl
 import io.github.mangi.eta.agent.plugin.market.PluginMarketSource
 import io.github.mangi.eta.agent.plugin.model.PluginViewDocument
 import io.github.mangi.eta.agent.plugin.runtime.PluginManager
@@ -27,6 +27,7 @@ import io.github.mangi.eta.agent.plugin.runtime.PluginPendingInstallStore
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -533,27 +534,21 @@ internal class AgentPluginsStore(
             uiState = uiState.copy(marketInstallingKey = entry.key)
             scope.launch {
                 PluginStore.initialize(appContext)
-                val outcome = runCatching { PluginStore.install(offer) }
-                uiState = outcome.fold(
-                    onSuccess = {
-                        uiState.copy(
-                            marketInstallingKey = null,
-                            notice = PluginNoticeUi(
-                                title = "已开始安装",
-                                message = "「${offer.title}」正在下载、校验并启动 DSH 宿主，进度见插件页。",
-                            ),
-                        )
-                    },
-                    onFailure = { err ->
-                        uiState.copy(
-                            marketInstallingKey = null,
-                            notice = PluginNoticeUi(
-                                title = "安装失败",
-                                message = err.message ?: "下载或校验未通过",
-                                isError = true,
-                            ),
-                        )
-                    },
+                val failure = runCatching {
+                    // install() 只负责入队；等待 Maple 的任务槽结束（running=false）再汇报结果。
+                    PluginStore.install(offer)
+                    PluginStore.jobs.first { job -> job[offer.name]?.running == false }[offer.name]?.error
+                }.getOrElse { err -> err.message ?: err.javaClass.simpleName }
+                uiState = uiState.copy(
+                    marketInstallingKey = null,
+                    notice = if (failure == null) PluginNoticeUi(
+                        title = "安装完成",
+                        message = "「${offer.title}」已安装并启动 DSH 宿主。",
+                    ) else PluginNoticeUi(
+                        title = "安装失败",
+                        message = failure,
+                        isError = true,
+                    ),
                 )
             }
             return
@@ -589,7 +584,7 @@ internal class AgentPluginsStore(
 
     /** 把 Eta 市场条目映射为 Maple 协议的 DSH 安装报价；非 npm 来源或缺版本时返回 null。 */
     private fun dshOfferFor(entry: PluginMarketEntry): PluginOffer? {
-        val url = resolveDownloadUrl(entry) ?: return null
+        val url = PluginMarketIndexParser.resolveDownloadUrl(entry) ?: return null
         if (!PluginSemver.valid(entry.version)) return null
         val source = when {
             entry.marketSourceId == "dshfind" -> "https://api.dshfind.com/market/"
