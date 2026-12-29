@@ -12,11 +12,14 @@ import io.github.mangi.eta.agent.plugin.connector.CustomWebConnectorGenerator
 import io.github.mangi.eta.agent.plugin.model.InstalledPluginRecord
 import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
 import io.github.mangi.eta.agent.plugin.model.PluginAuthType
+import io.github.mangi.eta.agent.plugin.model.PluginManifest
+import io.github.mangi.eta.agent.plugin.model.PluginToolDeclaration
 import io.github.mangi.eta.agent.plugin.model.PluginSurface
 import io.github.mangi.eta.agent.plugin.market.PluginMarketCategory
 import io.github.mangi.eta.agent.plugin.market.PluginMarketEntry
 import io.github.mangi.eta.agent.plugin.market.PluginMarketIndexParser
 import io.github.mangi.eta.agent.plugin.market.PluginMarketRepository
+import io.github.mangi.eta.agent.plugin.PluginEntry
 import io.github.mangi.eta.agent.plugin.PluginOffer
 import io.github.mangi.eta.agent.plugin.PluginSemver
 import io.github.mangi.eta.agent.plugin.PluginStore
@@ -49,8 +52,12 @@ internal data class PluginMessageActionEntry(
 )
 
 @Immutable
+private const val DSH_ID_PREFIX = "dsh:"
+
 internal data class AgentPluginsUiState(
     val plugins: List<InstalledPluginRecord> = emptyList(),
+    /** DSH（Maple 协议）已安装插件，以 Eta 的 InstalledPluginRecord 形态展示；id 前缀 "dsh:"。 */
+    val dshPlugins: List<InstalledPluginRecord> = emptyList(),
     val pendingInstalls: List<PendingPluginInstall> = emptyList(),
     val builtinConnectors: List<BuiltinConnectorTemplate> = BuiltinConnectors.all,
     val authConnectedMap: Map<String, Boolean> = emptyMap(),
@@ -102,6 +109,10 @@ internal class AgentPluginsStore(
         private set
 
     init {
+        PluginStore.initialize(appContext)
+        PluginStore.installed
+            .onEach { entries -> uiState = uiState.copy(dshPlugins = entries.map(::dshRecordOf)) }
+            .launchIn(scope)
         manager.plugins
             .onEach { list ->
                 uiState = uiState.copy(plugins = list)
@@ -421,7 +432,9 @@ internal class AgentPluginsStore(
     fun togglePlugin(pluginId: String, enabled: Boolean) {
         uiState = uiState.copy(busyPluginId = pluginId)
         scope.launch {
-            withContext(Dispatchers.IO) { manager.setEnabled(pluginId, enabled) }
+            if (pluginId.startsWith(DSH_ID_PREFIX)) {
+                PluginStore.setEnabled(pluginId.removePrefix(DSH_ID_PREFIX), enabled)
+            } else withContext(Dispatchers.IO) { manager.setEnabled(pluginId, enabled) }
             uiState = uiState.copy(busyPluginId = null)
         }
     }
@@ -435,7 +448,9 @@ internal class AgentPluginsStore(
     fun uninstallPlugin(pluginId: String) {
         uiState = uiState.copy(busyPluginId = pluginId)
         scope.launch {
-            withContext(Dispatchers.IO) { manager.uninstall(pluginId) }
+            if (pluginId.startsWith(DSH_ID_PREFIX)) {
+                PluginStore.remove(pluginId.removePrefix(DSH_ID_PREFIX))
+            } else withContext(Dispatchers.IO) { manager.uninstall(pluginId) }
             uiState = uiState.copy(
                 busyPluginId = null,
                 notice = PluginNoticeUi(title = "已卸载", message = "插件及其私有数据已移除。"),
@@ -581,6 +596,30 @@ internal class AgentPluginsStore(
             )
         }
     }
+
+    private fun dshRecordOf(entry: PluginEntry): InstalledPluginRecord = InstalledPluginRecord(
+        manifest = PluginManifest(
+            schemaVersion = 1,
+            id = DSH_ID_PREFIX + entry.name,
+            name = entry.title,
+            description = entry.description,
+            version = entry.version,
+            author = "",
+            category = "dsh",
+        ),
+        enabled = entry.enabled,
+        registeredTools = entry.tools.mapNotNull { tool ->
+            val function = tool.optJSONObject("function") ?: return@mapNotNull null
+            PluginToolDeclaration(
+                name = function.optString("name"),
+                description = function.optString("description"),
+                parametersJson = function.optJSONObject("parameters")?.toString()
+                    ?: "{\"type\":\"object\",\"properties\":{}}",
+            )
+        },
+        source = "dsh",
+        lastError = entry.error,
+    )
 
     /** 把 Eta 市场条目映射为 Maple 协议的 DSH 安装报价；非 npm 来源或缺版本时返回 null。 */
     private fun dshOfferFor(entry: PluginMarketEntry): PluginOffer? {
