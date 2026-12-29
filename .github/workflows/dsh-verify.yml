@@ -1,0 +1,31 @@
+name: DSH Plugin Chain
+
+on:
+  push:
+    branches: ["sync/**"]
+    paths:
+      - "app/src/main/assets/plugin_host/**"
+      - ".github/scripts/dsh_verify.sh"
+      - ".github/workflows/dsh-verify.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: ["dsh-go", "dsh-context"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install DSH plugin and exercise host protocol (init → tools → tool)
+        env:
+          PLUGIN_NAME: ${{ matrix.plugin }}
+        run: bash .github/scripts/dsh_verify.sh
