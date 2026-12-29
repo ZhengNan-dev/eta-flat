@@ -28,6 +28,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.app.LocalGlassSceneBackdrop
+
+/**
+ * 页面整体平移期间暂停玻璃按位置重画的闸门。
+ *
+ * Eta Flat 的扁平界面没有侧栏整页平移转场，不存在“玻璃与取样内容一起移动”的场景，
+ * 因此这里恒为未激活：读取 [isActive] 的调用方（如 Maple 横幅扫光）会走逐帧重画的常规路径。
+ */
+internal object GlassRigidMotion {
+    val isActive: Boolean get() = false
+
+    fun begin() = Unit
+
+    fun end() = Unit
+
+    fun observeSettle(): Int = 0
+}
 import top.yukonga.miuix.kmp.basic.TextFieldColors
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop

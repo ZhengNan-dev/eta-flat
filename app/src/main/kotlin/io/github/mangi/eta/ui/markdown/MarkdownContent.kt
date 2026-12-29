@@ -172,7 +172,7 @@ internal fun LazyMarkdownContent(
 }
 
 @Immutable
-private class MarkdownRenderScope(
+internal class MarkdownRenderScope(
     val style: MarkdownStyle,
     val reveal: SmoothTextRevealCoordinator?,
     val inQuote: Boolean = false,
@@ -439,7 +439,7 @@ private fun MarkdownText(
 // ── 代码块 ──────────────────────────────────────────────────────────────
 
 @Composable
-private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
+internal fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
     val style = scope.style
     Column(
         modifier = Modifier
@@ -947,3 +947,14 @@ private val MarkdownColumnAlign.textAlign: TextAlign
 
 private val TableMinColumnWidth = 72.dp
 private val TableMaxColumnWidth = 260.dp
+
+/**
+ * 插件围栏等场景直接渲染的纯代码块。源码来自内嵌视图，不再回到插件围栏分发，
+ * 避免围栏内容被当成插件标记二次解析。
+ */
+@Composable
+internal fun LiteralCodeBlock(code: String, language: String?) {
+    val style = rememberMarkdownStyle(MarkdownTone.Answer)
+    val block = remember(code, language) { MarkdownCode(0, language, AnnotatedString(code)) }
+    MarkdownCodeBlock(block, remember(style) { MarkdownRenderScope(style, reveal = null) })
+}

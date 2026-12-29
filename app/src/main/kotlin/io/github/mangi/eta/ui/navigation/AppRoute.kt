@@ -165,3 +165,7 @@ sealed interface AppRoute : NavKey {
 
 @Serializable
 enum class NewProviderType { Custom, OpenAiCompatible, Anthropic, Gemini }
+
+/** 设置主页的分类入口；每类在分类页里再按小组排列。 */
+@Serializable
+enum class SettingsCategory { Conversation, Roleplay, Extensions, Tools, PhoneSystem, Data }

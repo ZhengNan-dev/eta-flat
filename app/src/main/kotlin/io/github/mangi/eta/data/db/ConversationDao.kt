@@ -8,6 +8,9 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
 
+/** 会话目录快照：总数与最新若干会话 id，供插件会话目录读取使用。 */
+internal data class StoredConversationIds(val total: Int, val ids: List<String>)
+
 @Dao
 internal interface ConversationDao : ChunkedTextDao {
     @Query(
