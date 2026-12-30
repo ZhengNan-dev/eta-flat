@@ -41,6 +41,7 @@
     <string name="trace_arg_wait_for_package">等待應用程式就緒</string>
     <string name="trace_arg_open_system_panel">開啟系統面板</string>
     <string name="trace_arg_read_image">檢視圖片</string>
+    <string name="trace_arg_show_image">顯示圖片</string>
     <string name="trace_arg_edit_image">編輯圖片</string>
     <string name="trace_arg_generate_image">生成圖片</string>
     <string name="trace_arg_generate_widget">產生互動卡片</string>
@@ -224,6 +225,7 @@
     </plurals>
     <string name="trace_res_image_gen_done">圖片生成完成</string>
     <string name="trace_res_widget_generated">互動卡片產生完成</string>
+    <string name="trace_res_image_shown">已顯示圖片</string>
     <string name="trace_res_done">完成</string>
     <string name="trace_res_failed">失敗</string>
     <string name="trace_res_saved">已儲存</string>

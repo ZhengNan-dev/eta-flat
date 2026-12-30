@@ -9,7 +9,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Alarm
 import top.yukonga.miuix.kmp.icon.symbol.Annotation
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.Compress
 import top.yukonga.miuix.kmp.icon.symbol.Computer
 import top.yukonga.miuix.kmp.icon.symbol.Contacts
@@ -35,11 +35,11 @@ import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Pin
 import top.yukonga.miuix.kmp.icon.symbol.Processor
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
-import top.yukonga.miuix.kmp.icon.symbol.Reply
+import top.yukonga.miuix.kmp.icon.symbol.ReplyAll
 import top.yukonga.miuix.kmp.icon.symbol.RotateLeft
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.SearchBoxClear
-import top.yukonga.miuix.kmp.icon.symbol.SecurityStatus
+import top.yukonga.miuix.kmp.icon.symbol.SecurityCheck
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.Sidebar
@@ -64,7 +64,7 @@ internal object GlassIconCompat {
     val ChevronBackward: ImageVector by lazy { MiuixIcons.Symbol.ChevronBackward.toImageVector() }
     val ChevronForward: ImageVector by lazy { MiuixIcons.Symbol.ChevronForward.toImageVector() }
     val ClockOutline: ImageVector by lazy { MiuixIcons.Symbol.Alarm.toImageVector() }
-    val Close: ImageVector by lazy { MiuixIcons.Symbol.Close1.toImageVector() }
+    val Close: ImageVector by lazy { MiuixIcons.Symbol.Close.toImageVector() }
     val Compress: ImageVector by lazy { MiuixIcons.Symbol.Compress.toImageVector() }
     val Computer: ImageVector by lazy { MiuixIcons.Symbol.Computer.toImageVector() }
     val Contacts: ImageVector by lazy { MiuixIcons.Symbol.Contacts.toImageVector() }
@@ -90,10 +90,10 @@ internal object GlassIconCompat {
     val Pin: ImageVector by lazy { MiuixIcons.Symbol.Pin.toImageVector() }
     val Processor: ImageVector by lazy { MiuixIcons.Symbol.Processor.toImageVector() }
     val Refresh: ImageVector by lazy { MiuixIcons.Symbol.Refresh.toImageVector() }
-    val Reply: ImageVector by lazy { MiuixIcons.Symbol.Reply.toImageVector() }
+    val Reply: ImageVector by lazy { MiuixIcons.Symbol.ReplyAll.toImageVector() }
     val RotateLeft: ImageVector by lazy { MiuixIcons.Symbol.RotateLeft.toImageVector() }
     val Search: ImageVector by lazy { MiuixIcons.Symbol.Search.toImageVector() }
-    val SecurityStatus: ImageVector by lazy { MiuixIcons.Symbol.SecurityStatus.toImageVector() }
+    val SecurityStatus: ImageVector by lazy { MiuixIcons.Symbol.SecurityCheck.toImageVector() }
     val SettingsFill: ImageVector by lazy { MiuixIcons.Symbol.Settings.toImageVector() }
     val Share: ImageVector by lazy { MiuixIcons.Symbol.Share.toImageVector() }
     val Sidebar: ImageVector by lazy { MiuixIcons.Symbol.Sidebar.toImageVector() }

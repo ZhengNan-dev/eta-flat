@@ -14,6 +14,7 @@ import android.os.Messenger
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import io.github.mangi.eta.BuildConfig
+import io.github.mangi.eta.agent.media.ToolImageActivityPayload
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
@@ -978,7 +979,10 @@ internal object AgentRuntimeWire {
                 putString("name", event.name)
                 putString("args_preview", event.argsPreview)
                 event.command?.let { raw ->
-                    val safeCommand = when (event.name) {
+                    val safeCommand = when {
+                        ToolImageActivityPayload.isEncoded(raw) ->
+                            ToolImageActivityPayload.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS)
+                        else -> when (event.name) {
                         AgentWidgetToolCatalog.TOOL_NAME ->
                             WidgetActivityPayload.sanitizeForWire(raw)
                         AgentSubagentToolCatalog.TOOL_NAME,
@@ -988,6 +992,7 @@ internal object AgentRuntimeWire {
                         in AgentFileToolCatalog.names ->
                             FileActivityPayload.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS) ?: raw
                         else -> raw
+                        }
                     }
                     if (safeCommand != null) putString("command", safeCommand)
                 }
@@ -1003,7 +1008,10 @@ internal object AgentRuntimeWire {
                 putInt("image_bytes", event.imageBytes)
                 event.success?.let { putBoolean("success", it) }
                 event.command?.let { raw ->
-                    val safeCommand = when (event.name) {
+                    val safeCommand = when {
+                        ToolImageActivityPayload.isEncoded(raw) ->
+                            ToolImageActivityPayload.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS)
+                        else -> when (event.name) {
                         AgentWidgetToolCatalog.TOOL_NAME ->
                             WidgetActivityPayload.sanitizeForWire(raw)
                         AgentSubagentToolCatalog.TOOL_NAME,
@@ -1015,6 +1023,7 @@ internal object AgentRuntimeWire {
                             FileActivityPayload.sanitizeForWire(raw, MAX_DRAIN_CONTENT_CHARS)
                                 ?: raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
                         else -> raw.boundedText(MAX_DRAIN_CONTENT_CHARS)
+                        }
                     }
                     if (safeCommand != null) putString("command", safeCommand)
                 }

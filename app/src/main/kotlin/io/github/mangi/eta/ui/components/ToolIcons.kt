@@ -105,7 +105,7 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "present_to_user" -> Icons.AutoMirrored.Rounded.OpenInNew
     "press_key" -> Icons.Rounded.KeyboardCommandKey
     "open_system_panel" -> Icons.Rounded.WebAsset
-    "read_image" -> Icons.Rounded.Image
+    "read_image", "show_image" -> Icons.Rounded.Image
     "update_task_list" -> Icons.Rounded.Checklist
     "create_goal", "get_goal", "update_goal" -> Icons.Rounded.Flag
     "ask_user_question" -> Icons.AutoMirrored.Rounded.HelpOutline

@@ -248,8 +248,14 @@ internal fun SettingsScreen(
     context: Context,
     onNavigate: (AppRoute) -> Unit,
     onBack: () -> Unit,
+    onRunOnboarding: (() -> Unit)? = null,
 ) {
-    SettingsPageContent(context = context, onNavigate = onNavigate, onBack = onBack)
+    SettingsPageContent(
+        context = context,
+        onNavigate = onNavigate,
+        onBack = onBack,
+        onRunOnboarding = onRunOnboarding,
+    )
 }
 
 @Composable
@@ -257,6 +263,7 @@ private fun SettingsPageContent(
     context: Context,
     onNavigate: (AppRoute) -> Unit,
     onBack: () -> Unit,
+    onRunOnboarding: (() -> Unit)? = null,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val enhancementHistory = remember(context.applicationContext) { EnhancementSettingsHistory(context) }
@@ -1228,6 +1235,15 @@ private fun SettingsPageContent(
                             summary = appVersionSummary,
                             startAction = { SettingsIcon(Icons.Rounded.Info) },
                         )
+                    },
+                    SettingsRowSpec(listOf(stringResource(R.string.settings_run_onboarding_title))) {
+                        if (onRunOnboarding != null) {
+                            ArrowPreference(
+                                title = stringResource(R.string.settings_run_onboarding_title),
+                                startAction = { SettingsIcon(Icons.Rounded.Info) },
+                                onClick = onRunOnboarding,
+                            )
+                        }
                     },
                     SettingsRowSpec(listOf(aboutFeedbackTitle, "GitHub", "日志", "反馈")) {
                         ArrowPreference(

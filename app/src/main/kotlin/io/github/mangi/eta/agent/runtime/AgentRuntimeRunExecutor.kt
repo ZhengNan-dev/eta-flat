@@ -389,7 +389,7 @@ internal class AgentRuntimeRunExecutor(
             )
             val routingExecutor = RoutingToolExecutor(
                 local = executor,
-                mcp = McpToolExecutor(mcpSnapshot),
+                mcp = McpToolExecutor(mcpSnapshot, appContext),
             )
             toolExecutor = routingExecutor
             toolsBinding = runController.register(routingExecutor::close)

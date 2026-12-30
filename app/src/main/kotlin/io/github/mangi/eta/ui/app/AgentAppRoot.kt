@@ -68,6 +68,13 @@ import io.github.mangi.eta.ui.screens.settings.TokenUsageScreen
 import io.github.mangi.eta.ui.screens.settings.AppearanceSettingsScreen
 import io.github.mangi.eta.ui.IncomingShareRequest
 import io.github.mangi.eta.ui.screens.settings.SettingsScreen
+import io.github.mangi.eta.data.datastore.SettingsDataStore
+import io.github.mangi.eta.ui.screens.onboarding.OnboardingScreen
+import io.github.mangi.eta.ui.screens.onboarding.launchOnboardingLinuxInstall
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
@@ -162,6 +169,7 @@ import io.github.mangi.eta.ui.state.buildToolsState
  */
 @Composable
 fun AgentAppRoot(
+    initialShowOnboarding: Boolean = false,
     assistantConversationKey: String? = null,
     requestedConversationId: String? = null,
     onRequestedConversationOpened: () -> Unit = {},
@@ -190,6 +198,7 @@ fun AgentAppRoot(
     }
     val navigator = remember(backStack) { AgentNavigator(backStack) }
     var navigationResetKey by rememberSaveable { mutableIntStateOf(0) }
+    var showOnboarding by rememberSaveable { mutableStateOf(initialShowOnboarding) }
     val appViewModel = viewModel<AgentAppViewModel>()
     val agentState = appViewModel.state
     val skills = appViewModel.skills
@@ -208,6 +217,28 @@ fun AgentAppRoot(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         permissionHealth.refreshPermissionHealth()
+    }
+    val runtimePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        permissionHealth.refreshPermissionHealth()
+    }
+    val dispatchPermissionAction: (String, Boolean, () -> Unit) -> Unit = { permissionId, preferRuntimePrompt, onRoot ->
+        handlePermissionItemAction(
+            itemId = permissionId,
+            context = context,
+            preferRuntimeNotificationPrompt = preferRuntimePrompt,
+            onRequestLocalNetwork = requestLocalNetworkPermission,
+            onRequestRuntimePermissions = { permissions, alreadyGranted ->
+                if (alreadyGranted) {
+                    openAppDetailsSettings(context)
+                } else {
+                    runtimePermissionLauncher.launch(permissions)
+                }
+            },
+            onRefreshPermissions = permissionHealth::refreshPermissionHealth,
+            onRequestRoot = onRoot,
+        )
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -1074,7 +1105,8 @@ fun AgentAppRoot(
                         SettingsScreen(
                             context = context,
                             onNavigate = { route -> pushRoute(route) },
-                            onBack = ::popRoute
+                            onBack = ::popRoute,
+                            onRunOnboarding = { showOnboarding = true },
                         )
                     }
                     entry<AppRoute.SpeechSettings>(swipeDismiss = activeSwipeDismiss) {
@@ -1277,6 +1309,43 @@ fun AgentAppRoot(
             }
         }
         }
+    }
+
+    AnimatedVisibility(
+        visible = showOnboarding,
+        enter = fadeIn(tween(220)),
+        exit = fadeOut(tween(180)),
+    ) {
+        OnboardingScreen(
+            permissionItems = permissionHealth.permissionHealthState.items,
+            onRefreshPermissions = permissionHealth::refreshPermissionHealth,
+            onRequestPermission = { permissionId ->
+                dispatchPermissionAction(permissionId, true) { RootAccess.request(context) }
+            },
+            onOpenAppSettings = { openAppDetailsSettings(context) },
+            onComplete = { installDistribution ->
+                uiScope.launch {
+                    SettingsDataStore.setOnboardingCompleted(true)
+                }
+                if (installDistribution != null) {
+                    launchOnboardingLinuxInstall(context, installDistribution)
+                    val distName = resources.getString(
+                        when (installDistribution) {
+                            io.github.mangi.eta.agent.terminal.LinuxDistribution.ALPINE ->
+                                R.string.linux_distribution_alpine
+                            io.github.mangi.eta.agent.terminal.LinuxDistribution.DEBIAN ->
+                                R.string.linux_distribution_debian
+                        },
+                    )
+                    Toast.makeText(
+                        context,
+                        resources.getString(R.string.onboarding_toast_linux_started, distName),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                showOnboarding = false
+            },
+        )
     }
 
     val sceneBackdrop = currentGlassOverlayBackdrop()
@@ -1688,20 +1757,3 @@ private fun openSettingsWithFallback(
     }
 }
 
-private fun openAppDetailsSettings(context: android.content.Context) {
-    runCatching {
-        context.startActivity(
-            Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:${context.packageName}"),
-            ),
-        )
-    }.onFailure { throwable ->
-        AndroidAgentLogger.warn("Open app details failed: type=${throwable.safeLogType()}")
-        Toast.makeText(
-            context.applicationContext,
-            context.getString(R.string.permission_open_settings_failed),
-            Toast.LENGTH_SHORT,
-        ).show()
-    }
-}

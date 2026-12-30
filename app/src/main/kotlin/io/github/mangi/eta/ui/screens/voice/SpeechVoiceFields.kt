@@ -10,11 +10,14 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.TtsProvider
 import io.github.mangi.eta.data.model.isDoubaoTtsV3
 import io.github.mangi.eta.data.model.resolvedTtsModelId
-import io.github.mangi.eta.ui.components.GlassSpinnerPreference
 import io.github.mangi.eta.ui.components.SettingsTextField
+import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 @Composable
 internal fun SpeechVoiceSection(store: SpeechSettingsStore) {
@@ -55,28 +58,38 @@ internal fun SpeechVoiceSection(store: SpeechSettingsStore) {
             },
         )
     }
-    val onSelectIndex: (Int) -> Unit = { index ->
-        val preset = presets.getOrNull(index)
-        editingCustom = preset == null
-        if (preset != null) change(preset.id) else if (!custom) change("")
-    }
     val customLabel = stringResource(
         if (settings.tts == TtsProvider.MIMO) R.string.speech_voice_manual else R.string.speech_voice_custom,
     )
 
     Column {
         SpeechGroupCard(title = stringResource(R.string.speech_group_voice)) {
-            GlassSpinnerPreference(
-                title = stringResource(R.string.speech_voice),
-                items = presets.map { preset ->
-                    DropdownItem(
-                        text = stringResource(preset.name),
-                        summary = preset.summary?.let { stringResource(it) },
-                    )
-                } + DropdownItem(text = customLabel),
-                selectedIndex = if (custom) presets.size else presetIndex,
-                onSelectedIndexChange = onSelectIndex,
-            )
+            if (presets.isNotEmpty()) {
+                GlassDropdownPreference(
+                    title = stringResource(R.string.speech_voice),
+                    backdrop = currentGlassOverlayBackdrop(),
+                    entry = DropdownEntry(
+                        presets.mapIndexed { index, preset ->
+                            DropdownItem(
+                                text = stringResource(preset.name),
+                                summary = preset.summary?.let { stringResource(it) },
+                                selected = !custom && index == presetIndex,
+                                onClick = {
+                                    editingCustom = false
+                                    change(preset.id)
+                                },
+                            )
+                        } + DropdownItem(
+                            text = customLabel,
+                            selected = custom,
+                            onClick = {
+                                editingCustom = true
+                                if (!custom) change("")
+                            },
+                        ),
+                    ),
+                )
+            }
             AnimatedVisibility(visible = custom) {
                 SpeechFieldColumn {
                     SettingsTextField(

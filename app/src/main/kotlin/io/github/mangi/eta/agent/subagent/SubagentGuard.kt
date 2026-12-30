@@ -154,7 +154,7 @@ internal class SubagentToolGuard(
         )
         private val REPEAT_SENSITIVE_TOOLS = setOf(
             "read_file", "stat_file", "list_directory", "glob_files", "grep_files",
-            "read_image", "web_search", "fetch_url", "get_logcat", "search_files",
+            "read_image", "show_image", "web_search", "fetch_url", "get_logcat", "search_files",
             "search_messages", "search_notes", "search_calendar_events", "search_contacts",
         )
 

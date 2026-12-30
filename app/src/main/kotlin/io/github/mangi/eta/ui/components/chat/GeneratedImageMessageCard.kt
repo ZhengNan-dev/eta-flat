@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -282,6 +283,7 @@ private fun GeneratedImagesGalleryCard(
     val haptic = LocalHapticFeedback.current
     val previewer = LocalChatImagePreviewer.current.takeUnless { assistantOverlay }
     val imageCoordinates = remember(messageId) { HashMap<Int, LayoutCoordinates>() }
+    val imageBitmaps = remember(messageId) { HashMap<Int, ImageBitmap>() }
     val imagePaths = remember(payload.images) { payload.images.map { it.filePath } }
     var promptExpanded by rememberSaveable(messageId) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -300,6 +302,7 @@ private fun GeneratedImagesGalleryCard(
             sourceBoundsProvider = { page ->
                 imageCoordinates[page]?.takeIf { it.isAttached }?.boundsInWindow()
             },
+            placeholderBitmapProvider = { page -> imageBitmaps[page] },
             sourceCornerRadius = 16.dp,
             onEditImage = onEditImage?.let { editCb ->
                 { path -> editCb(toAttachableUri(path)) }
@@ -331,6 +334,7 @@ private fun GeneratedImagesGalleryCard(
                     .fillMaxWidth()
                     .aspectRatio(ratio),
                 onBoundsChanged = { coords -> imageCoordinates[0] = coords },
+                onBitmapReady = { bmp -> imageBitmaps[0] = bmp },
                 onClick = { openPreviewAt(0) },
             )
         } else {
@@ -354,6 +358,7 @@ private fun GeneratedImagesGalleryCard(
                                     .weight(1f)
                                     .aspectRatio(1f),
                                 onBoundsChanged = { coords -> imageCoordinates[globalIdx] = coords },
+                                onBitmapReady = { bmp -> imageBitmaps[globalIdx] = bmp },
                                 onClick = { openPreviewAt(globalIdx) },
                             )
                         }
@@ -518,9 +523,11 @@ private fun GeneratedImageTile(
     borderColor: Color,
     modifier: Modifier = Modifier,
     onBoundsChanged: (LayoutCoordinates) -> Unit,
+    onBitmapReady: (ImageBitmap) -> Unit = {},
     onClick: () -> Unit,
 ) {
     val bitmap = rememberChatImageBitmap(source = filePath, maxDimensionPx = 1600)
+    if (bitmap != null) onBitmapReady(bitmap)
     val fileMissing = remember(filePath, bitmap) { bitmap == null && !File(filePath.removePrefix("file://")).isFile }
 
     Box(
@@ -576,7 +583,7 @@ private fun GeneratedImageTile(
 }
 
 @Composable
-private fun ImageCardChipButton(
+internal fun ImageCardChipButton(
     icon: ImageVector,
     label: String,
     surfaceBg: Color,
@@ -661,7 +668,7 @@ private fun GeneratedImageStatusNotice(
     }
 }
 
-private fun toAttachableUri(path: String): String =
+internal fun toAttachableUri(path: String): String =
     if (path.startsWith("data:", ignoreCase = true) || path.startsWith("file://", ignoreCase = true) || path.startsWith("content://", ignoreCase = true)) {
         path
     } else {

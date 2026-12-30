@@ -8,12 +8,9 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.layout.TopBarBackdropLayout
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.blur.BlendColorEntry
-import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
@@ -34,14 +31,11 @@ internal fun TopBarBackdrop(
 ) {
     val background = if (progressiveBackdrop != null) {
         val scale = scrimAlphaScale.coerceIn(0f, 1f)
-        val tint = remember(backgroundColor, scale) {
-            listOf(BlendColorEntry(backgroundColor.copy(alpha = 0.2f * scale)))
-        }
         val scrimBrush = remember(backgroundColor, scale) {
             Brush.verticalGradient(
-                0f to backgroundColor.copy(alpha = 0.50f * scale),
-                0.25f to backgroundColor.copy(alpha = 0.44f * scale),
-                0.5f to backgroundColor.copy(alpha = 0.32f * scale),
+                0f to backgroundColor.copy(alpha = 0.56f * scale),
+                0.25f to backgroundColor.copy(alpha = 0.48f * scale),
+                0.5f to backgroundColor.copy(alpha = 0.34f * scale),
                 0.75f to backgroundColor.copy(alpha = 0.16f * scale),
                 0.9f to backgroundColor.copy(alpha = 0.05f * scale),
                 1f to Color.Transparent,
@@ -51,9 +45,8 @@ internal fun TopBarBackdrop(
             .progressiveTextureBlur(
                 backdrop = progressiveBackdrop,
                 shape = RectangleShape,
-                gradient = ProgressiveBlur.Top.copy(curve = 0.25f),
+                gradient = ProgressiveBlur.Top,
                 blurRadius = GlassTopAppBarDefaults.ProgressiveBlurRadius.value,
-                colors = BlurDefaults.blurColors(blendColors = tint),
             )
             .drawWithContent {
                 drawContent()
@@ -65,7 +58,7 @@ internal fun TopBarBackdrop(
     TopBarBackdropLayout(
         modifier = modifier,
         backgroundHeight = { height ->
-            if (progressiveBackdrop != null) height + 20.dp.roundToPx()
+            if (progressiveBackdrop != null) height + GlassTopAppBarDefaults.ProgressiveBlurOverhang.roundToPx()
             else height + GlassTopAppBarDefaults.BandOverhang.roundToPx()
         },
         backgroundModifier = background,

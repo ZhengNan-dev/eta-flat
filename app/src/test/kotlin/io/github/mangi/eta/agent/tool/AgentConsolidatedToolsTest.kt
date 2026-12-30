@@ -325,7 +325,8 @@ class AgentConsolidatedToolsTest {
             capabilities = AgentToolCapabilities(rootAvailable = true, lsposedAvailable = true),
         )
         val names = full.toolNames()
-        assertEquals(66, names.size)
+        assertEquals(67, names.size)
+        assertTrue("show_image" in names)
         assertTrue(
             setOf(
                 "app_functions",

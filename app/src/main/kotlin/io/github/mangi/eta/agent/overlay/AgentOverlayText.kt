@@ -87,6 +87,8 @@ internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "fetch_url" -> R.string.tool_fetch_url
     "generate_image" -> R.string.tool_generate_image
     "generate_widget" -> R.string.tool_generate_widget
+    "read_image" -> R.string.tool_ui_read_pictures_ae993b
+    "show_image" -> R.string.tool_ui_show_image
     "terminal" -> R.string.tool_terminal
     "terminal_job" -> R.string.tool_terminal_job
     "terminal_daemon" -> R.string.tool_terminal_daemon

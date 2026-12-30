@@ -108,6 +108,7 @@ import io.github.mangi.eta.ui.components.browser.ChatBrowserDockStage
 import io.github.mangi.eta.ui.layout.DockedConversationPaneMinWidth
 import io.github.mangi.eta.ui.layout.rememberWindowWidthDp
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
+import io.github.mangi.eta.agent.media.ToolImageActivityPayload
 import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.plugin.model.PendingPluginInstall
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
@@ -974,8 +975,7 @@ private fun AgentChatScaffold(
                         0
                     } else {
                         visibleMessages.toTimelineEntries().size +
-                            (if (hasEarlierMessages) 1 else 0) +
-                            (if (proactiveLead != null) 1 else 0)
+                            (if (proactiveLead != null && !hasEarlierMessages) 1 else 0)
                     }
                 }
                 val scrollState = rememberLazyListState(
@@ -1078,7 +1078,11 @@ internal fun AgentConversationMessages(
     }
     SideEffect { timelineCache.entries = timelineEntries }
     val activeWorkProcessKey = if (isStreaming) {
-        (timelineEntries.lastOrNull() as? AgentTimelineEntry.WorkProcess)?.key
+        timelineEntries
+            .dropLastWhile { it is AgentTimelineEntry.ToolMedia }
+            .lastOrNull()
+            .let { it as? AgentTimelineEntry.WorkProcess }
+            ?.key
     } else {
         null
     }
@@ -1111,9 +1115,6 @@ internal fun AgentConversationMessages(
                 if (unused.isNotEmpty()) streamingMarkdownCache.discardUnused(streamingMessageIds)
             }
     }
-    val earlierMessagesItemCount = if (hasEarlierMessages) 1 else 0
-    val proactiveHeaderItemCount = if (!assistantOverlay && proactiveLead != null) 1 else 0
-    val bottomItemIndex = timelineEntries.size + earlierMessagesItemCount + proactiveHeaderItemCount
     val openingProactiveReplyId = remember(visibleMessages, proactiveLead, isStreaming, hasEarlierMessages, assistantOverlay) {
         if (assistantOverlay || proactiveLead == null || hasEarlierMessages) {
             null
@@ -1138,14 +1139,6 @@ internal fun AgentConversationMessages(
     val densityScale = LocalDensity.current.density
     // 键盘弹起/输入框展开使 bottomInset 变大时，若正锚定底部则跟随上抬，
     // 否则最后一行会被输入框和键盘遮住（跟底逻辑此前只在流式输出时生效）。
-    var previousBottomInset by remember { mutableStateOf(bottomInset) }
-    LaunchedEffect(bottomInset, keepBottomAnchored, isUserDragging) {
-        val grew = bottomInset > previousBottomInset
-        previousBottomInset = bottomInset
-        if (grew && keepBottomAnchored && !isUserDragging && isListMeasured) {
-            scrollState.requestScrollToItem(bottomItemIndex)
-        }
-    }
     val coroutineScope = rememberCoroutineScope()
     var expandSuppressVersion by remember { mutableIntStateOf(0) }
     var suppressAutoReanchor by remember { mutableStateOf(false) }
@@ -1236,6 +1229,20 @@ internal fun AgentConversationMessages(
         onLoadEarlier = onLoadEarlierMessages,
         onViewportChanged = onHistoryViewportChanged,
     )
+    val showProactiveOriginMarker = !assistantOverlay &&
+        proactiveLead != null &&
+        !hasEarlierMessages &&
+        !historyPaging.hasPendingPrefix
+    val proactiveHeaderItemCount = if (showProactiveOriginMarker) 1 else 0
+    val bottomItemIndex = historyPaging.visibleEntries.size + proactiveHeaderItemCount
+    var previousBottomInset by remember { mutableStateOf(bottomInset) }
+    LaunchedEffect(bottomInset, keepBottomAnchored, isUserDragging) {
+        val grew = bottomInset > previousBottomInset
+        previousBottomInset = bottomInset
+        if (grew && keepBottomAnchored && !isUserDragging && isListMeasured) {
+            scrollState.requestScrollToItem(bottomItemIndex)
+        }
+    }
 
     val shouldFollowBottom by rememberUpdatedState(
         resolveBottomFollowEnabled(
@@ -1456,16 +1463,7 @@ internal fun AgentConversationMessages(
                 ),
                 overscrollEffect = null,
             ) {
-                if (hasEarlierMessages) {
-                    item(key = ChatHistoryBoundaryKey, contentType = "history-boundary") {
-                        AgentHistoryLoadStatus(
-                            state = historyLoadState,
-                            enabled = editTargetMessageId == null,
-                            onRetry = historyPaging.retry,
-                        )
-                    }
-                }
-                if (!assistantOverlay && proactiveLead != null) {
+                if (showProactiveOriginMarker) {
                     item(key = "proactive_origin_marker") {
                         ProactiveOriginMarker(
                             lead = proactiveLead,
@@ -1478,7 +1476,7 @@ internal fun AgentConversationMessages(
                     }
                 }
                 itemsIndexed(
-                    items = timelineEntries,
+                    items = historyPaging.visibleEntries,
                     key = { _, it -> it.key },
                     contentType = { _, it -> it.contentType() },
                 ) { index, entry ->
@@ -1563,6 +1561,16 @@ internal fun AgentConversationMessages(
                                 modifier = itemModifier,
                             )
                         }
+
+                        is AgentTimelineEntry.ToolMedia -> {
+                            ToolImageMessageCard(
+                                messageId = entry.message.id,
+                                payload = entry.payload,
+                                assistantOverlay = assistantOverlay,
+                                onAttachImage = if (!assistantOverlay) onEditGeneratedImage else null,
+                                modifier = itemModifier,
+                            )
+                        }
                     }
                 }
                 item(key = ChatBottomSentinelKey, contentType = "bottom-sentinel") {
@@ -1572,6 +1580,30 @@ internal fun AgentConversationMessages(
                             .height(1.dp),
                     )
                 }
+            }
+
+            val isNearHistoryTop by remember(scrollState) {
+                derivedStateOf {
+                    scrollState.firstVisibleItemIndex <= 1 || !scrollState.canScrollBackward
+                }
+            }
+            val showHistoryLoadStatus = hasEarlierMessages && (
+                historyLoadState == ConversationHistoryLoadState.Loading ||
+                    (historyLoadState == ConversationHistoryLoadState.Failed && isNearHistoryTop)
+                )
+            AnimatedVisibility(
+                visible = showHistoryLoadStatus,
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(120)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = topInset + 10.dp),
+            ) {
+                AgentHistoryLoadStatus(
+                    state = historyLoadState,
+                    enabled = editTargetMessageId == null,
+                    onRetry = historyPaging.retry,
+                )
             }
 
             var scrollButtonReady by remember { mutableStateOf(true) }
@@ -1785,6 +1817,12 @@ internal sealed interface AgentTimelineEntry {
         override val key: String,
         val messages: List<AgentChatMessageUi>,
     ) : AgentTimelineEntry
+
+    data class ToolMedia(
+        override val key: String,
+        val message: ToolActivityMessageUi,
+        val payload: ToolImageActivityPayload,
+    ) : AgentTimelineEntry
 }
 
 /**
@@ -1800,6 +1838,9 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
         .toMap()
     // 流式增量每帧重建时间线：未变化消息复用上一版条目实例，
     // 避免整表重新分配包装对象并让列表项可直接跳过重组。
+    val previousMediaByMessageId = previous.asSequence()
+        .filterIsInstance<AgentTimelineEntry.ToolMedia>()
+        .associateBy { it.message.id }
     val previousMessageById = previous.asSequence()
         .filterIsInstance<AgentTimelineEntry.Message>()
         .associateBy { it.message.id }
@@ -1823,6 +1864,25 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
                 entry.messages.indices.all { index -> entry.messages[index] === workMessages[index] }
         }
         add(reusable ?: AgentTimelineEntry.WorkProcess(key = key, messages = workMessages.toList()))
+        // 工具返回的图片独立投影在工作过程下方：既不撕裂时间线，也不随工作过程自动收起而隐藏。
+        workMessages.forEach { message ->
+            if (message is ToolActivityMessageUi) {
+                val previousMedia = previousMediaByMessageId[message.id]
+                if (previousMedia != null && previousMedia.message === message) {
+                    add(previousMedia)
+                } else {
+                    ToolImageActivityPayload.decode(message.command)?.let { payload ->
+                        add(
+                            AgentTimelineEntry.ToolMedia(
+                                key = "media-${message.id}",
+                                message = message,
+                                payload = payload,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
         workMessages.clear()
     }
 
@@ -1844,6 +1904,7 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
 
 private fun AgentTimelineEntry.contentType(): Any = when (this) {
     is AgentTimelineEntry.WorkProcess -> AgentTimelineEntry.WorkProcess::class
+    is AgentTimelineEntry.ToolMedia -> AgentTimelineEntry.ToolMedia::class
     is AgentTimelineEntry.Message -> when (val message = message) {
         is ToolActivityMessageUi -> when (message.toolName) {
             ImageGenToolCatalog.TOOL_NAME -> "chat-item:imagegen"
