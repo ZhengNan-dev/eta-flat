@@ -6,6 +6,7 @@ import io.github.mangi.eta.agent.runtime.AgentExecutionService
 import io.github.mangi.eta.agent.terminal.LinuxDistribution
 import io.github.mangi.eta.agent.terminal.LinuxExecutionBackend
 import io.github.mangi.eta.agent.terminal.ShellProcessSupervisor
+import io.github.mangi.eta.agent.terminal.TerminalEnvironment
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.agent.terminal.linux.DebianEnvironmentInstaller
 import io.github.mangi.eta.agent.terminal.linux.DebianInstallResult
@@ -258,11 +259,17 @@ internal class PluginProcess(
 
     private fun spawn(temporary: File, guestTemporary: String, home: String, command: String): Process {
         ensureOpen()
-        val native = TerminalRuntime.nativeLibraryDir ?: throw IOException(context.getString(R.string.maple_plugin_process_native_missing))
+        val proot = LinuxEnvironmentPaths.backendOf(rootfs.absolutePath) == LinuxExecutionBackend.PROOT
+        val native = TerminalRuntime.nativeLibraryDir
+        if (proot && native == null) throw IOException(context.getString(R.string.maple_plugin_process_native_missing))
         return supervisor.startShellProcess(
-            identity = "user",
-            command = PluginProcessLaunch.payload(rootfs, native, temporary, guestTemporary, home, command),
+            // PROOT：沿用 Maple 的 proot 二进制 payload（普通应用身份）。
+            // CHROOT（root 模式）：交给 Eta 的 Linux 执行器，由它负责 chroot 与 /proc、/dev 挂载。
+            identity = if (proot) "user" else "root",
+            command = if (proot) PluginProcessLaunch.payload(rootfs, native!!, temporary, guestTemporary, home, command) else command,
             mergeStderr = false,
+            environment = if (proot) TerminalEnvironment.ANDROID else TerminalEnvironment.DEBIAN,
+            linuxRootfsPath = if (proot) null else rootfs.absolutePath,
         )?.also { process ->
             processes += process
             if (closed.get()) {
@@ -387,8 +394,11 @@ internal class PluginProcess(
         private const val TOOL_TIMEOUT_MS = 120_000L
         private const val DEPENDENCY_TIMEOUT_MS = 10 * 60_000L
 
+        private fun backend(context: Context): LinuxExecutionBackend =
+            LinuxEnvironmentSettingsRepository.backend(context, LinuxDistribution.DEBIAN)
+
         private fun rootfs(context: Context): File =
-            LinuxEnvironmentPaths.rootfsDir(context, LinuxDistribution.DEBIAN, LinuxExecutionBackend.PROOT)
+            LinuxEnvironmentPaths.rootfsDir(context, LinuxDistribution.DEBIAN, backend(context))
 
         fun pluginRoot(context: Context): File = File(rootfs(context), "root/.maple-plugins")
 
@@ -400,9 +410,6 @@ internal class PluginProcess(
             if (!ProotCommandBuilder.available()) throw IOException(context.getString(R.string.maple_plugin_process_native_missing))
             val rootfs = rootfs(context)
             if (LinuxEnvironmentPaths.rootfsReady(rootfs.absolutePath) && linuxPackageProfileReady(rootfs, LinuxPackageProfiles.NODE)) return@withContext
-            if (LinuxEnvironmentSettingsRepository.backend(context, LinuxDistribution.DEBIAN) != LinuxExecutionBackend.PROOT) {
-                throw IOException(context.getString(R.string.maple_plugin_process_select_proot))
-            }
             stage(context.getString(R.string.maple_plugin_store_environment), null)
             log(context.getString(R.string.maple_plugin_process_preparing))
             // Eta 的 Debian 安装器与 Maple 的 DependencyInstallStore 接口不同：
