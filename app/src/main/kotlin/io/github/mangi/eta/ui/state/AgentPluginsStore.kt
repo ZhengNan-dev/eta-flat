@@ -17,10 +17,10 @@ import io.github.mangi.eta.agent.plugin.model.PluginToolDeclaration
 import io.github.mangi.eta.agent.plugin.model.PluginSurface
 import io.github.mangi.eta.agent.plugin.market.PluginMarketCategory
 import io.github.mangi.eta.agent.plugin.market.PluginMarketEntry
-import io.github.mangi.eta.agent.plugin.market.PluginMarketIndexParser
 import io.github.mangi.eta.agent.plugin.market.PluginMarketRepository
 import io.github.mangi.eta.agent.plugin.PluginEntry
 import io.github.mangi.eta.agent.plugin.PluginOffer
+import io.github.mangi.eta.agent.plugin.PluginPackageRules
 import io.github.mangi.eta.agent.plugin.PluginSemver
 import io.github.mangi.eta.agent.plugin.PluginStore
 import io.github.mangi.eta.agent.plugin.market.PluginMarketSource
@@ -629,8 +629,10 @@ internal class AgentPluginsStore(
 
     /** 把 Eta 市场条目映射为 Maple 协议的 DSH 安装报价；非 npm 来源或缺版本时返回 null。 */
     private fun dshOfferFor(entry: PluginMarketEntry): PluginOffer? {
-        val url = PluginMarketIndexParser.resolveDownloadUrl(entry) ?: return null
-        if (!PluginSemver.valid(entry.version)) return null
+        // Maple 安装链路要求 npm 标准形态（registry 元数据 sha512 校验）：包名与版本必须合法，
+        // 下载地址一律由 registry 规则推导，不信任索引里的任意直链。其余条目回退 Eta 原生链路。
+        if (!PluginPackageRules.validName(entry.name) || !PluginSemver.valid(entry.version)) return null
+        val url = "https://registry.npmjs.org/" + entry.name + "/-/" + entry.name.substringAfterLast('/') + "-" + entry.version + ".tgz"
         val source = when {
             entry.marketSourceId == "dshfind" -> "https://api.dshfind.com/market/"
             entry.marketSourceId == "dsh-market-pro" -> "https://dsh-market-pro.com/"
@@ -648,6 +650,7 @@ internal class AgentPluginsStore(
             compatible = true,
             marketSource = source,
             icon = entry.icon.takeIf { it.isNotBlank() },
+            external = true,
         )
     }
 

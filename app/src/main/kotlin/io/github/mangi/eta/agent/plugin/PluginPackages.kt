@@ -39,6 +39,8 @@ internal data class PluginOffer(
     val marketSource: String = "",
     val icon: String? = null,
     val git: PluginGitSource? = null,
+    /** 来自宿主应用自己的市场（非 PluginMarketState 清单）；安装时跳过清单比对，仍做 registry 源冲突检查。 */
+    val external: Boolean = false,
 )
 
 internal object PluginPackages {

@@ -123,7 +123,7 @@ internal class PluginMarketState(
 
     @Synchronized
     fun <T> withCurrentOffer(offer: PluginOffer?, block: () -> T): T {
-        if (offer != null && (offer.marketSource != selected.value || offer !in offers.value)) {
+        if (offer != null && !offer.external && (offer.marketSource != selected.value || offer !in offers.value)) {
             packageFailure(R.string.maple_plugin_packages_market_source_changed, "The market source or package listing has changed. Select the package from the current market and retry.")
         }
         return block()

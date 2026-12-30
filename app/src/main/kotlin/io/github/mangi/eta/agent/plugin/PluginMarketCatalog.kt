@@ -131,7 +131,7 @@ internal object PluginMarketCatalog {
 
     fun validateInstallOffer(offer: PluginOffer) {
         if (!offer.compatible) throw IOException(offer.reason ?: packageText(R.string.maple_plugin_packages_unavailable, "This package version is unavailable for installation."))
-        val registryDigest = isCommunitySource(offer.marketSource) && offer.integrity.isEmpty()
+        val registryDigest = offer.external || isCommunitySource(offer.marketSource) && offer.integrity.isEmpty()
         if (!PluginPackageRules.validName(offer.name) || !PluginSemver.valid(offer.version) ||
             (!registryDigest && !PluginPackageArchive.validIntegrity(offer.integrity))) invalid(offer.name)
         https(offer.url)
