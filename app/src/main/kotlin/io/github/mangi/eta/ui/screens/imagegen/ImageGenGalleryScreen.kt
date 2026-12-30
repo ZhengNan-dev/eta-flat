@@ -69,11 +69,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import io.github.mangi.eta.ui.components.Glass
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Delete
-import top.yukonga.miuix.kmp.icon.glass.Download
-import top.yukonga.miuix.kmp.icon.glass.ImageOutline
-import top.yukonga.miuix.kmp.icon.glass.Share
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val GalleryGridMinColumnWidth = 172.dp

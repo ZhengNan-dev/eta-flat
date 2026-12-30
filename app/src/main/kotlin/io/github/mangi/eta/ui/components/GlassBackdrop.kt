@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
@@ -107,30 +108,38 @@ internal class BackdropRecordingGuard {
     var isRecording: Boolean = false
 }
 
+// rc07 的 rememberLayerBackdrop 移除了 onDraw/drawContent，内容由库自动录制、
+// 底色走 backgroundColor。录制守卫改在 capture 侧用 drawWithContent 包裹整段录制，
+// 语义与旧版一致：录制期间 DemandSceneBackdrop 不自采样。
+private val backdropGuards = java.util.Collections.synchronizedMap(
+    java.util.WeakHashMap<LayerBackdrop, BackdropRecordingGuard>(),
+)
+
 @Composable
 internal fun rememberGlassBackdrop(
     containerColor: Color = MiuixTheme.colorScheme.surface,
     recordingGuard: BackdropRecordingGuard? = null,
 ): LayerBackdrop? {
     if (!runtimeShaderSupported) return null
-    return rememberLayerBackdrop {
-        if (recordingGuard != null) {
-            recordingGuard.isRecording = true
-            try {
-                drawRect(containerColor)
-                drawContent()
-            } finally {
-                recordingGuard.isRecording = false
-            }
-        } else {
-            drawRect(containerColor)
-            drawContent()
-        }
+    val backdrop = rememberLayerBackdrop(backgroundColor = containerColor)
+    if (recordingGuard != null) {
+        backdropGuards[backdrop] = recordingGuard
     }
+    return backdrop
 }
 
-internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =
-    if (backdrop == null) this else layerBackdrop(backdrop)
+internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier {
+    if (backdrop == null) return this
+    val guard = backdropGuards[backdrop] ?: return layerBackdrop(backdrop)
+    return drawWithContent {
+        guard.isRecording = true
+        try {
+            drawContent()
+        } finally {
+            guard.isRecording = false
+        }
+    }.layerBackdrop(backdrop)
+}
 
 /**
  * 聊天气泡毛玻璃：只采样壁纸层（与消息列表是兄弟层，不会自采样反馈），
