@@ -54,9 +54,12 @@ import io.github.mangi.eta.agent.tasklist.TaskListItemStatus
 import io.github.mangi.eta.agent.tasklist.TaskListSnapshot
 import io.github.mangi.eta.data.model.ChatBackgroundType
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.app.LocalChatWallpaperBackdrop
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
+import io.github.mangi.eta.ui.components.chatBubbleGlass
 import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
+import io.github.mangi.eta.ui.components.chat.shell.resolveChatMessageCardSurface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -97,13 +100,31 @@ internal fun LiveTaskProgressBar(
     )
 
     val shellShape = RoundedCornerShape(18.dp)
-    val isCustomImage = LocalAppearanceSettings.current.chatBackground.type == ChatBackgroundType.CUSTOM_IMAGE
-    val bgColor = if (isCustomImage) palette.surfaceElevated.copy(alpha = 0.92f) else palette.surfaceElevated
+    // 与聊天气泡一致的毛玻璃：只采样壁纸层（18dp 模糊、深浅色材质），
+    // 背景在卡内模糊透出、框外保持清晰。无壁纸 backdrop 时回退原实色底板。
+    val wallpaperBackdrop = LocalChatWallpaperBackdrop.current
+    val chatBackground = LocalAppearanceSettings.current.chatBackground
+    val isCustomImage = chatBackground.type == ChatBackgroundType.CUSTOM_IMAGE
+    // 底色与同屏消息卡完全统一：走同一 resolveChatMessageCardSurface
+    // （含用户卡片透明度设置），不再用更黑的 surfaceElevated 纯色。
+    val cardSurface = resolveChatMessageCardSurface(chatBackground, isDark)
+    val bgColor = when {
+        cardSurface != null -> cardSurface
+        wallpaperBackdrop != null -> palette.surfaceElevated.copy(alpha = 0.58f)
+        isCustomImage -> palette.surfaceElevated.copy(alpha = 0.92f)
+        else -> palette.surfaceElevated
+    }
     Column(
         modifier = modifier
             .clip(shellShape)
             .shadow(elevation = 4.dp, shape = shellShape, clip = false)
-            .background(bgColor, shellShape)
+            .chatBubbleGlass(
+                backdrop = wallpaperBackdrop,
+                cornerRadius = 18.dp,
+                isDark = isDark,
+                tintColor = bgColor,
+                shape = shellShape,
+            )
             .border(0.5.dp, palette.borderSubtle, shellShape),
     ) {
         Row(
