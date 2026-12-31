@@ -23,7 +23,7 @@ internal object GeminiInteractionsProvider : AgentProviderClient {
     override val id: String = "gemini_interactions"
     override val capabilities = ProviderCapabilities(
         endpoint = EndpointKind.GEMINI_INTERACTIONS,
-        toolResultImages = false,
+        toolResultImages = true,
     )
 
     override fun complete(
@@ -41,8 +41,15 @@ internal object GeminiInteractionsProvider : AgentProviderClient {
             }.build()
         val httpRequest = Request.Builder().url(ProviderUrls.geminiInteractionsUrl(config.baseUrl))
             .headers(headers)
-            .post(GeminiInteractionsRequest.build(config, request.messages, request.effectiveTools, request.purpose)
-                .toString().toRequestBody(jsonMediaType))
+            .post(
+                GeminiInteractionsRequest.build(
+                    config = config,
+                    messages = request.messages,
+                    tools = request.effectiveTools,
+                    purpose = request.purpose,
+                    toolResultImages = request.toolResultImages,
+                ).toString().toRequestBody(jsonMediaType),
+            )
             .build()
         val call = AgentHttpClient.modelClient(request.purpose).newCall(httpRequest)
         val binding = runController.register { call.cancel() }

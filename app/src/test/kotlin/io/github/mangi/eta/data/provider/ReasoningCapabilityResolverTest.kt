@@ -189,6 +189,64 @@ class ReasoningCapabilityResolverTest {
             listOf(ReasoningEffort.DEFAULT),
             resolve(ProviderSourceTypes.MINIMAX, "MiniMax-M3").selectableEfforts,
         )
+        assertEquals(
+            listOf(
+                ReasoningEffort.DEFAULT,
+                ReasoningEffort.LOW,
+                ReasoningEffort.MEDIUM,
+                ReasoningEffort.HIGH,
+                ReasoningEffort.XHIGH,
+                ReasoningEffort.MAX,
+            ),
+            resolve(ProviderSourceTypes.MINIMAX, "MiniMax-M4").selectableEfforts,
+        )
+        assertEquals(
+            resolve(ProviderSourceTypes.MINIMAX, "MiniMax-M4").selectableEfforts,
+            resolve(ProviderSourceTypes.MINIMAX, "MiniMax-M3.1-Flash").selectableEfforts,
+        )
+        assertEquals(
+            resolve(ProviderSourceTypes.MINIMAX, "MiniMax-M4").selectableEfforts,
+            resolve(ProviderSourceTypes.MOONSHOT, "kimi-k3.2-flash").selectableEfforts,
+        )
+        assertEquals(
+            listOf(
+                ReasoningEffort.OFF,
+                ReasoningEffort.DEFAULT,
+                ReasoningEffort.LOW,
+                ReasoningEffort.HIGH,
+                ReasoningEffort.XHIGH,
+            ),
+            resolve(ProviderSourceTypes.BAILIAN, "qwen4-max").selectableEfforts,
+        )
+        assertEquals(
+            listOf(
+                ReasoningEffort.OFF,
+                ReasoningEffort.DEFAULT,
+                ReasoningEffort.LOW,
+                ReasoningEffort.HIGH,
+                ReasoningEffort.MAX,
+            ),
+            resolve(ProviderSourceTypes.BAILIAN, "deepseek-v4.1-flash-1214").selectableEfforts,
+        )
+        assertEquals(
+            listOf(
+                ReasoningEffort.OFF,
+                ReasoningEffort.DEFAULT,
+                ReasoningEffort.MINIMAL,
+                ReasoningEffort.LOW,
+                ReasoningEffort.MEDIUM,
+                ReasoningEffort.HIGH,
+            ),
+            resolve(ProviderSourceTypes.VOLCENGINE, "deepseek-v4-1-flash-261214").selectableEfforts,
+        )
+        assertEquals(
+            listOf(ReasoningEffort.OFF, ReasoningEffort.DEFAULT),
+            resolve(ProviderSourceTypes.MINIMAX, "DeepSeek-Flash").selectableEfforts,
+        )
+        assertEquals(
+            listOf(ReasoningEffort.OFF, ReasoningEffort.DEFAULT),
+            resolve(ProviderSourceTypes.HUNYUAN, "deepseek/deepseek-v4.1-flash-1214").selectableEfforts,
+        )
         // 自定义网关的未知模型只给思考开关，不臆造一整套档位。
         assertEquals(
             listOf(ReasoningEffort.OFF, ReasoningEffort.DEFAULT),
