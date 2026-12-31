@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.plugin
 
 import android.content.Context
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.runtime.AgentExecutionService
 import io.github.mangi.eta.agent.terminal.LinuxDistribution
 import io.github.mangi.eta.agent.terminal.LinuxExecutionBackend
@@ -409,7 +410,7 @@ internal class PluginProcess(
             LinuxEnvironmentSettingsRepository.initialize(context)
             if (!ProotCommandBuilder.available()) throw IOException(context.getString(R.string.maple_plugin_process_native_missing))
             val rootfs = rootfs(context)
-            if (LinuxEnvironmentPaths.rootfsReady(rootfs.absolutePath) && linuxPackageProfileReady(rootfs, LinuxPackageProfiles.NODE)) return@withContext
+            if (LinuxEnvironmentPaths.rootfsReady(rootfs.absolutePath) && linuxPackageProfileReady(rootfs, LinuxPackageProfiles.NODE)) { ensurePluginRootWritable(context); return@withContext }
             stage(context.getString(R.string.maple_plugin_store_environment), null)
             log(context.getString(R.string.maple_plugin_process_preparing))
             // Eta 的 Debian 安装器与 Maple 的 DependencyInstallStore 接口不同：
@@ -446,6 +447,41 @@ internal class PluginProcess(
             ) {
                 throw IOException(context.getString(R.string.maple_plugin_process_environment_changed))
             }
+            ensurePluginRootWritable(context)
+        }
+
+        /**
+         * CHROOT 后端下 rootfs/root 由 root 创建（755），应用身份无法在其中新建
+         * .maple-plugins，Files.createDirectories 只抛一条裸路径。安装落盘前先建好
+         * packages/runtime 并实测可写；不可写时借已授权的 root 修复目录权限。
+         */
+        private fun ensurePluginRootWritable(context: Context) {
+            val root = pluginRoot(context)
+            fun writable(): Boolean {
+                val packages = File(root, "packages")
+                val runtime = File(root, "runtime")
+                if (!packages.isDirectory && !packages.mkdirs()) return false
+                if (!runtime.isDirectory && !runtime.mkdirs()) return false
+                val probe = File(packages, ".write-probe")
+                return runCatching { probe.writeText("ok"); probe.delete() }.isSuccess
+            }
+            if (writable()) return
+            RootAccess.awaitOrRetryIfPreviouslyGranted(context)
+            if (RootAccess.isGranted) {
+                val script = "mkdir -p ${shellQuote(root.absolutePath + "/packages")} " +
+                    "${shellQuote(root.absolutePath + "/runtime")} && " +
+                    "chmod 755 ${shellQuote(File(rootfs(context), "root").absolutePath)} && " +
+                    "chmod -R a+rwX ${shellQuote(root.absolutePath)}"
+                runCatching {
+                    val process = RootAccess.processBuilder(script).redirectErrorStream(true).start()
+                    process.inputStream.readBytes()
+                    process.waitFor(30, TimeUnit.SECONDS)
+                }
+            }
+            if (!writable()) throw IOException(
+                "插件目录无法写入（${root.absolutePath}）：Linux 环境以 root 身份创建，应用没有写入权限。" +
+                    "请确认已授予 Root 权限后重试，或在终端设置里重置 Debian 环境。",
+            )
         }
     }
 }

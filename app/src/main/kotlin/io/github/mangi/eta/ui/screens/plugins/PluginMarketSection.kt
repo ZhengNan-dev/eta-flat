@@ -389,6 +389,8 @@ internal fun PluginMarketTab(
                         entry = entry,
                         installedVersion = installed?.manifest?.version,
                         installing = state.marketInstallingKey == entry.key,
+                        installStage = if (state.marketInstallingKey == entry.key) state.marketInstallStage else null,
+                        installProgress = if (state.marketInstallingKey == entry.key) state.marketInstallProgress else null,
                         installEnabled = state.marketInstallingKey == null && !state.isImporting,
                         onInstall = { onInstallEntry(entry) },
                     )
@@ -502,6 +504,8 @@ private fun MarketEntryCard(
     entry: PluginMarketEntry,
     installedVersion: String?,
     installing: Boolean,
+    installStage: String? = null,
+    installProgress: Float? = null,
     installEnabled: Boolean,
     onInstall: () -> Unit,
 ) {
@@ -589,6 +593,34 @@ private fun MarketEntryCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (installing) {
+                // 下载/安装进度：阶段文案含已下载大小，进度条显示百分比（未知总量时不定长）。
+                val fraction = installProgress?.coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(palette.surfaceMuted, RoundedCornerShape(3.dp)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction ?: 0.35f)
+                            .background(palette.accentBackground, RoundedCornerShape(3.dp))
+                            .padding(vertical = 3.dp),
+                    )
+                }
+                Text(
+                    text = listOfNotNull(
+                        installStage?.takeIf { it.isNotBlank() },
+                        fraction?.let { "${(it * 100).toInt()}%" },
+                    ).joinToString(" · ").ifBlank { "下载中…" },
+                    style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.5.sp),
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Spacer(modifier = Modifier.width(10.dp))
         val pillShape = RoundedCornerShape(16.dp)
@@ -621,7 +653,7 @@ private fun MarketEntryCard(
             }
             Text(
                 text = when {
-                    installing -> "下载中"
+                    installing -> installProgress?.let { "${(it.coerceIn(0f, 1f) * 100).toInt()}%" } ?: "下载中"
                     alreadyInstalled -> "已安装"
                     installedVersion != null -> "更新"
                     else -> "安装"

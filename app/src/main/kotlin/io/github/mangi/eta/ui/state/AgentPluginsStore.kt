@@ -77,6 +77,9 @@ internal data class AgentPluginsUiState(
     val marketLoaded: Boolean = false,
     val marketSourceErrors: List<String> = emptyList(),
     val marketInstallingKey: String? = null,
+    /** 正在安装条目的阶段文案（含已下载大小）与进度 0..1；未知总量时进度为 null。 */
+    val marketInstallStage: String? = null,
+    val marketInstallProgress: Float? = null,
 )
 
 @Immutable
@@ -552,22 +555,37 @@ internal class AgentPluginsStore(
         // DSH（npm .tgz）插件包走 Maple 协议的安装链路：registry 元数据 sha512 校验 → 解包 → 起宿主进程。
         // 只有无法表达为 npm 包的条目才回退到 Eta 原生 manifest.json 链路。
         dshOfferFor(entry)?.let { offer ->
-            uiState = uiState.copy(marketInstallingKey = entry.key)
+            uiState = uiState.copy(marketInstallingKey = entry.key, marketInstallStage = "准备下载…", marketInstallProgress = null)
             scope.launch {
                 PluginStore.initialize(appContext)
+                // 把任务槽的阶段/进度同步到市场卡片（下载百分比与大小来自 PluginPackages 上报）。
+                val progressJob = scope.launch {
+                    PluginStore.jobs.collect { jobs ->
+                        val job = jobs[offer.name] ?: return@collect
+                        if (uiState.marketInstallingKey == entry.key) {
+                            uiState = uiState.copy(
+                                marketInstallStage = job.stage,
+                                marketInstallProgress = job.progress,
+                            )
+                        }
+                    }
+                }
                 val failure = runCatching {
                     // install() 只负责入队；等待 Maple 的任务槽结束（running=false）再汇报结果。
                     PluginStore.install(offer)
                     PluginStore.jobs.first { job -> job[offer.name]?.running == false }[offer.name]?.error
                 }.getOrElse { err -> err.message ?: err.javaClass.simpleName }
+                progressJob.cancel()
                 uiState = uiState.copy(
                     marketInstallingKey = null,
+                    marketInstallStage = null,
+                    marketInstallProgress = null,
                     notice = if (failure == null) PluginNoticeUi(
                         title = "安装完成",
                         message = "「${offer.title}」已安装并启动 DSH 宿主。",
                     ) else PluginNoticeUi(
                         title = "安装失败",
-                        message = failure,
+                        message = humanizeInstallFailure(failure),
                         isError = true,
                     ),
                 )
@@ -602,6 +620,13 @@ internal class AgentPluginsStore(
             )
         }
     }
+
+    /** 裸路径多半是目录权限异常（createDirectories 只抛路径），翻成人话。 */
+    private fun humanizeInstallFailure(raw: String): String =
+        if (raw.startsWith("/") && !raw.contains(' ')) {
+            "插件目录无法写入（$raw）。多半是 Linux 环境以 root 身份创建、应用没有写入权限；" +
+                "请确认已授予 Root 权限后重试，或在终端设置里重置 Debian 环境。"
+        } else raw
 
     private fun dshRecordOf(entry: PluginEntry): InstalledPluginRecord = InstalledPluginRecord(
         manifest = PluginManifest(
