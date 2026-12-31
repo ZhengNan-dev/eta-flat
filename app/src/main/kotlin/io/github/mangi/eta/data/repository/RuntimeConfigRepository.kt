@@ -12,6 +12,7 @@ import io.github.mangi.eta.data.model.AnthropicProviderSetting
 import io.github.mangi.eta.data.model.AssistantOverlaySettings
 import io.github.mangi.eta.data.model.CardGenerationSettings
 import io.github.mangi.eta.data.model.ConversationTitleSettings
+import io.github.mangi.eta.data.model.InputPredictionSettings
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ProviderSetting
@@ -62,6 +63,66 @@ internal object RuntimeConfigRepository {
 
     suspend fun setCardGenerationSettings(settings: CardGenerationSettings) {
         SettingsDataStore.setCardGenerationSettings(settings)
+    }
+
+    fun inputPredictionSettingsFlow() = SettingsDataStore.inputPredictionSettingsFlow()
+
+    suspend fun setInputPredictionSettings(settings: InputPredictionSettings) {
+        SettingsDataStore.setInputPredictionSettings(settings)
+    }
+
+    /**
+     * 解析输入预测所用的模型与思考配置。
+     *
+     * 关闭时返回 `null`；指定独立预测模型且仍启用时优先使用，否则跟随会话当前模型。
+     * 思考强度：跟随当前会话时沿用会话模型配置的档位，模型默认/固定档位经能力表归一化。
+     */
+    suspend fun inputPredictionConfig(
+        conversationModelId: String? = null,
+    ): AgentModelClient.ModelConfig? {
+        val settings = SettingsDataStore.inputPredictionSettings()
+        if (!settings.enabled) return null
+        val customModelId = settings.modelId?.takeIf { it.isNotBlank() }
+        val base = if (customModelId != null) {
+            ProviderRepository.ensureBuiltInsMerged()
+            ProviderRepository.allProviders().enabledModel(customModelId)?.let { (provider, model) ->
+                buildRuntimeConfig(provider, model)
+            }
+        } else {
+            null
+        } ?: runtimeConfigFor(conversationModelId) ?: return null
+        return applyInputPredictionSettings(base, settings)
+    }
+
+    internal fun applyInputPredictionSettings(
+        base: AgentModelClient.ModelConfig,
+        settings: InputPredictionSettings,
+    ): AgentModelClient.ModelConfig {
+        val effort = if (settings.followsSessionEffort) {
+            base.effectiveReasoningEffort
+        } else {
+            val requested = settings.resolvedReasoningEffort ?: ReasoningEffort.LOW
+            val capabilities = base.reasoningCapabilities
+            when {
+                capabilities != null -> capabilities.normalize(requested)
+                requested == ReasoningEffort.OFF -> ReasoningEffort.OFF
+                else -> base.effectiveReasoningEffort
+            }
+        }
+        return base.copy(
+            terminalTools = false,
+            browserTools = false,
+            deviceDirectTools = false,
+            deviceSensitiveReadTools = false,
+            deviceSensitiveActionTools = false,
+            appInspectTools = false,
+            appInspectAdvanced = false,
+            subagentTools = false,
+            hostedWebSearchEnabled = false,
+            autoCompactionEnabled = false,
+            thinkingEnabled = effort.enablesReasoning,
+            reasoningEffort = effort,
+        )
     }
 
     fun assistantOverlaySettingsFlow() = SettingsDataStore.assistantOverlaySettingsFlow()

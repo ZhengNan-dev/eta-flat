@@ -27,6 +27,7 @@ import io.github.mangi.eta.data.model.StartupConversationMode
 import io.github.mangi.eta.data.model.AssistantOverlaySettings
 import io.github.mangi.eta.data.model.CardGenerationSettings
 import io.github.mangi.eta.data.model.ConversationTitleSettings
+import io.github.mangi.eta.data.model.InputPredictionSettings
 import io.github.mangi.eta.data.model.ImageGenSettings
 import io.github.mangi.eta.data.model.SpeechSettings
 import io.github.mangi.eta.data.model.SubagentSettings
@@ -48,6 +49,7 @@ internal object SettingsDataStore {
     private val SUBAGENT_SETTINGS = stringPreferencesKey("subagent_settings_v1")
     private val CONVERSATION_TITLE_SETTINGS = stringPreferencesKey("conversation_title_settings_v1")
     private val CARD_GENERATION_SETTINGS = stringPreferencesKey("card_generation_settings_v1")
+    private val INPUT_PREDICTION_SETTINGS = stringPreferencesKey("input_prediction_settings_v1")
     private val ASSISTANT_OVERLAY_SETTINGS = stringPreferencesKey("assistant_overlay_settings_v1")
     private val MIND_SETTINGS = stringPreferencesKey("mind_settings_v1")
     private val speechJson = Json {
@@ -169,6 +171,26 @@ internal object SettingsDataStore {
     suspend fun setCardGenerationSettings(settings: CardGenerationSettings) {
         ensureInitialized()
         dataStore.edit { it[CARD_GENERATION_SETTINGS] = speechJson.encodeToString(settings) }
+    }
+
+    fun inputPredictionSettingsFlow(): Flow<InputPredictionSettings> {
+        ensureInitialized()
+        return dataStore.data
+            .catch { cause ->
+                if (cause is IOException) emit(emptyPreferences()) else throw cause
+            }
+            .map { prefs ->
+                prefs[INPUT_PREDICTION_SETTINGS]?.let { raw ->
+                    runCatching { speechJson.decodeFromString<InputPredictionSettings>(raw) }.getOrNull()
+                } ?: InputPredictionSettings()
+            }
+    }
+
+    suspend fun inputPredictionSettings(): InputPredictionSettings = inputPredictionSettingsFlow().first()
+
+    suspend fun setInputPredictionSettings(settings: InputPredictionSettings) {
+        ensureInitialized()
+        dataStore.edit { it[INPUT_PREDICTION_SETTINGS] = speechJson.encodeToString(settings) }
     }
 
     fun assistantOverlaySettingsFlow(): Flow<AssistantOverlaySettings> {

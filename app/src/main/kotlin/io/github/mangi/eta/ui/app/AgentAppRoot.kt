@@ -119,8 +119,7 @@ import io.github.mangi.eta.ui.screens.plugins.AgentPluginsScreen
 import io.github.mangi.eta.ui.screens.plugins.PluginDetailScreen
 import io.github.mangi.eta.ui.screens.plugins.PluginPanelScreen
 import io.github.mangi.eta.ui.screens.settings.AssistantOverlaySettingsScreen
-import io.github.mangi.eta.ui.screens.settings.CardGenerationSettingsScreen
-import io.github.mangi.eta.ui.screens.settings.ConversationTitleSettingsScreen
+import io.github.mangi.eta.ui.screens.settings.IndependentModelsSettingsScreen
 import io.github.mangi.eta.ui.screens.skills.AgentSkillsScreen
 import io.github.mangi.eta.ui.screens.subagent.SubagentSettingsScreen
 import io.github.mangi.eta.ui.screens.terminal.LinuxEnvironmentScreen
@@ -804,11 +803,8 @@ fun AgentAppRoot(
                     entry<AppRoute.Subagents>(swipeDismiss = activeSwipeDismiss) {
                         SubagentSettingsScreen(onBack = ::popRoute)
                     }
-                    entry<AppRoute.ConversationTitleSettings>(swipeDismiss = activeSwipeDismiss) {
-                        ConversationTitleSettingsScreen(onBack = ::popRoute)
-                    }
-                    entry<AppRoute.CardGenerationSettings>(swipeDismiss = activeSwipeDismiss) {
-                        CardGenerationSettingsScreen(onBack = ::popRoute)
+                    entry<AppRoute.IndependentModelsSettings>(swipeDismiss = activeSwipeDismiss) {
+                        IndependentModelsSettingsScreen(onBack = ::popRoute)
                     }
                     entry<AppRoute.AssistantOverlaySettings>(swipeDismiss = activeSwipeDismiss) {
                         AssistantOverlaySettingsScreen(onBack = ::popRoute)

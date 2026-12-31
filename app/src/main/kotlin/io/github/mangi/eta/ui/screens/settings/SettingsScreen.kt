@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -674,9 +673,7 @@ private fun SettingsPageContent(
     val autoCompactionTitle = stringResource(R.string.settings_auto_compaction)
     val goalModeTitle = stringResource(R.string.settings_goal_mode)
     val goalModeSummary = stringResource(R.string.settings_goal_mode_summary)
-    val conversationTitleSettingsTitle = stringResource(R.string.conversation_title_settings_title)
-    val cardGenerationSettingsTitle = stringResource(R.string.card_generation_settings_title)
-    val memoryTitle = stringResource(R.string.ui_memory_b55ff5)
+    val independentModelsSettingsTitle = stringResource(R.string.independent_models_settings_title)
     val skillsTitle = stringResource(R.string.route_skills)
     val pluginsTitle = stringResource(R.string.route_plugins)
     val mcpTitle = stringResource(R.string.route_mcp_servers)
@@ -824,21 +821,20 @@ private fun SettingsPageContent(
                             history = enhancementHistory,
                         )
                     },
-                    SettingsRowSpec(listOf(conversationTitleSettingsTitle)) {
+                    SettingsRowSpec(
+                        listOf(
+                            independentModelsSettingsTitle,
+                            "卡片", "widget", "HTML", "标题", "输入预测", "预测",
+                        ),
+                    ) {
                         ArrowPreference(
-                            title = conversationTitleSettingsTitle,
-                            startAction = { SettingsIcon(Icons.Rounded.AutoAwesome) },
-                            onClick = { onNavigate(AppRoute.ConversationTitleSettings) },
-                        )
-                    },
-                    SettingsRowSpec(listOf(cardGenerationSettingsTitle, "卡片", "widget", "HTML")) {
-                        ArrowPreference(
-                            title = cardGenerationSettingsTitle,
+                            title = independentModelsSettingsTitle,
+                            summary = stringResource(R.string.independent_models_settings_summary),
                             startAction = { SettingsIcon(Icons.Rounded.Dashboard) },
-                            onClick = { onNavigate(AppRoute.CardGenerationSettings) },
+                            onClick = { onNavigate(AppRoute.IndependentModelsSettings) },
                         )
                     },
-                    SettingsRowSpec(listOf(stringResource(R.string.mind_studio_title), "mind", "主动智能", "心智")) {
+                    SettingsRowSpec(listOf(stringResource(R.string.mind_studio_title), "mind", "主动智能", "心智", "记忆", "memory")) {
                         ArrowPreference(
                             title = stringResource(R.string.mind_studio_title),
                             summary = stringResource(R.string.mind_settings_entry_summary),
@@ -852,13 +848,6 @@ private fun SettingsPageContent(
                                     )
                                 }
                             },
-                            onClick = { onNavigate(AppRoute.Memory) },
-                        )
-                    },
-                    SettingsRowSpec(listOf(memoryTitle)) {
-                        ArrowPreference(
-                            title = memoryTitle,
-                            startAction = { SettingsIcon(Icons.AutoMirrored.Rounded.MenuBook) },
                             onClick = { onNavigate(AppRoute.Memory) },
                         )
                     },

@@ -81,6 +81,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -148,6 +149,7 @@ import io.github.mangi.eta.ui.components.chat.shell.LocalChatShellMode
 import io.github.mangi.eta.ui.components.chat.shell.flatInputContainer
 import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
+import io.github.mangi.eta.ui.state.InputPredictionStore
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
@@ -842,6 +844,30 @@ internal fun AgentChatInputBar(
         pendingImages.isNotEmpty() ||
         pendingFileReferences.isNotEmpty()
 
+    // 输入预测：回复结束后生成的下一句占位。空输入时灰色显示，
+    // 按空格（软键盘输入单个空格）或长按输入框填充，填充后可编辑、不会自动发送。
+    val inputPredictions by InputPredictionStore.predictions.collectAsStateWithLifecycle()
+    val predictionInteractionSource = remember { MutableInteractionSource() }
+    val inputPrediction = conversationKey
+        ?.takeIf { !isStreaming && !isEditingMessage }
+        ?.let { inputPredictions[it] }
+        ?.takeIf { it.isNotBlank() }
+    val fillInputPrediction: () -> Unit = {
+        val prediction = inputPrediction
+        if (prediction != null && textFieldState.text.isBlank()) {
+            textFieldState.setTextAndPlaceCursorAtEnd(prediction)
+            InputPredictionStore.clear(conversationKey)
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
+    LaunchedEffect(inputPrediction) {
+        if (inputPrediction == null) return@LaunchedEffect
+        snapshotFlow { textFieldState.text.toString() }.collect { text ->
+            if (text == " ") fillInputPrediction()
+        }
+    }
+
     LaunchedEffect(isEditingMessage, inputSyncVersion) {
         // 编辑态与排队消息撤回由外部业务状态驱动；普通输入只保留在本地，避免每个字符把聊天舞台
         // 的消息流、滚动和 Markdown 一起带入重组。
@@ -1150,24 +1176,47 @@ internal fun AgentChatInputBar(
                         animationSpec = tween(durationMillis = 150),
                         label = "input_hint_color",
                     )
-                    Text(
-                        text = when {
-                            isHoldingSpeech && holdCancelling ->
-                                stringResource(R.string.speech_hold_release_to_cancel)
-                            isHoldingSpeech -> stringResource(R.string.voice_release_to_send)
-                            // 角色对话的占位文字跟随角色，避免“交给 Eta”打断沉浸感。
-                            character != null && isStreaming ->
-                                stringResource(R.string.chat_character_typing, character.characterName)
-                            character != null ->
-                                stringResource(R.string.chat_character_input_hint, character.characterName)
-                            isStreaming -> stringResource(R.string.chat_eta_working)
-                            !placeholderOverride.isNullOrBlank() -> placeholderOverride
-                            hasMessages -> stringResource(R.string.chat_input_reply_hint)
-                            else -> stringResource(R.string.chat_input_hint)
-                        },
-                        style = inputTextStyle,
-                        color = hintColor,
-                    )
+                    if (inputPrediction != null && !isHoldingSpeech && character == null) {
+                        Column {
+                            Text(
+                                text = inputPrediction,
+                                style = inputTextStyle,
+                                color = hintColor,
+                                maxLines = 2,
+                            )
+                            Text(
+                                text = stringResource(R.string.input_prediction_fill_hint),
+                                style = MiuixTheme.textStyles.body2,
+                                color = hintColor,
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .background(
+                                        MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                                        RoundedCornerShape(6.dp),
+                                    )
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = when {
+                                isHoldingSpeech && holdCancelling ->
+                                    stringResource(R.string.speech_hold_release_to_cancel)
+                                isHoldingSpeech -> stringResource(R.string.voice_release_to_send)
+                                // 角色对话的占位文字跟随角色，避免“交给 Eta”打断沉浸感。
+                                character != null && isStreaming ->
+                                    stringResource(R.string.chat_character_typing, character.characterName)
+                                character != null ->
+                                    stringResource(R.string.chat_character_input_hint, character.characterName)
+                                isStreaming -> stringResource(R.string.chat_eta_working)
+                                !placeholderOverride.isNullOrBlank() -> placeholderOverride
+                                hasMessages -> stringResource(R.string.chat_input_reply_hint)
+                                else -> stringResource(R.string.chat_input_hint)
+                            },
+                            style = inputTextStyle,
+                            color = hintColor,
+                        )
+                    }
                 }
                 val textScrollState = rememberScrollState()
                 var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -1185,6 +1234,21 @@ internal fun AgentChatInputBar(
                     state = textFieldState,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(
+                            if (inputPrediction != null && textFieldState.text.isBlank()) {
+                                Modifier.combinedClickable(
+                                    interactionSource = predictionInteractionSource,
+                                    indication = null,
+                                    onClick = {
+                                        focusRequester.requestFocus()
+                                        keyboard?.show()
+                                    },
+                                    onLongClick = { fillInputPrediction() },
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
                         .focusRequester(focusRequester)
                         .onFocusChanged { isInputFocused = it.isFocused }
                         .composerHardwareKeyHandler(
@@ -1201,7 +1265,14 @@ internal fun AgentChatInputBar(
                             isDark = isDark,
                         )
                         .onPreviewKeyEvent { keyEvent ->
-                            if (enterToSend && !composerState.isPopupVisible &&
+                            if (inputPrediction != null &&
+                                textFieldState.text.isBlank() &&
+                                keyEvent.type == KeyEventType.KeyDown &&
+                                keyEvent.key == Key.Spacebar
+                            ) {
+                                fillInputPrediction()
+                                true
+                            } else if (enterToSend && !composerState.isPopupVisible &&
                                 keyEvent.type == KeyEventType.KeyDown &&
                                 (keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) &&
                                 !keyEvent.isShiftPressed &&

@@ -61,10 +61,7 @@ sealed interface AppRoute : NavKey {
     data object Subagents : AppRoute
 
     @Serializable
-    data object ConversationTitleSettings : AppRoute
-
-    @Serializable
-    data object CardGenerationSettings : AppRoute
+    data object IndependentModelsSettings : AppRoute
 
     @Serializable
     data object AssistantOverlaySettings : AppRoute
