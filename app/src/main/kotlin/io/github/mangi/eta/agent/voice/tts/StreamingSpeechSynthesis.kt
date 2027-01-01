@@ -20,6 +20,7 @@ import io.github.mangi.eta.agent.voice.audio.SpeechFailure
 import io.github.mangi.eta.agent.voice.audio.SpeechSocket
 import io.github.mangi.eta.agent.voice.audio.doubaoHeaders
 import io.github.mangi.eta.agent.voice.audio.speechBaseUrl
+import io.github.mangi.eta.agent.voice.audio.speechWebSocketUrl
 
 internal fun supportsSpeechSession(provider: TtsProvider): Boolean = when (provider) {
     TtsProvider.QWEN, TtsProvider.DOUBAO, TtsProvider.DEEPSEEK -> true
@@ -59,8 +60,7 @@ private suspend fun streamQwen(
     chunks: List<String>,
     onAudio: (ByteArray) -> Unit,
 ) = coroutineScope {
-    val request = Request.Builder().url(speechBaseUrl(settings.qwenTts.endpoint())
-        .replaceFirst("https://", "wss://") + "/api-ws/v1/realtime?model=qwen3-tts-flash-realtime")
+    val request = Request.Builder().url(speechWebSocketUrl(speechBaseUrl(settings.qwenTts.endpoint())) + "/api-ws/v1/realtime?model=qwen3-tts-flash-realtime")
         .header("Authorization", "Bearer ${credentials.qwenTts.trim()}").build()
     SpeechSocket(request).use { socket ->
         socket.awaitReady()
@@ -112,8 +112,9 @@ internal fun doubaoTtsStreamRequest(settings: SpeechSettings, key: String): Requ
     }
     return Request.Builder()
         .url(
-            speechBaseUrl(settings.doubaoTts.resolvedTtsBaseUrl(isV3 = false))
-                .replaceFirst("https://", "wss://") + "/api/v3/tts/bidirection",
+            speechWebSocketUrl(
+                speechBaseUrl(settings.doubaoTts.resolvedTtsBaseUrl(isV3 = false)) + "/api/v3/tts/bidirection",
+            ),
         )
         .doubaoHeaders(settings.doubaoTts, key, settings.doubaoTts.resolvedTtsModelId())
         .build()

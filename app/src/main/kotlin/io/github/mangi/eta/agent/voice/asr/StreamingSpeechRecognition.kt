@@ -19,6 +19,7 @@ import io.github.mangi.eta.agent.voice.audio.SpeechRecorder
 import io.github.mangi.eta.agent.voice.audio.SpeechSocket
 import io.github.mangi.eta.agent.voice.audio.doubaoHeaders
 import io.github.mangi.eta.agent.voice.audio.speechBaseUrl
+import io.github.mangi.eta.agent.voice.audio.speechWebSocketUrl
 
 internal suspend fun recognizeSpeechStream(
     settings: SpeechSettings,
@@ -45,8 +46,7 @@ private suspend fun recognizeQwen(
     onReady: () -> Unit, onPreview: (String) -> Unit, onEndpoint: () -> Unit, automaticEndpoint: Boolean,
     sentenceSilenceMs: Int,
 ): String = coroutineScope {
-    val request = Request.Builder().url(speechBaseUrl(settings.qwenAsr.endpoint())
-        .replaceFirst("https://", "wss://") + "/api-ws/v1/realtime?model=qwen3-asr-flash-realtime")
+    val request = Request.Builder().url(speechWebSocketUrl(speechBaseUrl(settings.qwenAsr.endpoint())) + "/api-ws/v1/realtime?model=qwen3-asr-flash-realtime")
         .header("Authorization", "Bearer ${credentials.qwenAsr.trim()}").build()
     SpeechSocket(request).use { socket ->
         socket.awaitReady()
@@ -103,8 +103,7 @@ private suspend fun recognizeDoubao(
     onReady: () -> Unit, onPreview: (String) -> Unit, onEndpoint: () -> Unit, automaticEndpoint: Boolean,
     sentenceSilenceMs: Int,
 ): String = coroutineScope {
-    val request = Request.Builder().url(speechBaseUrl(settings.doubaoAsr.baseUrl)
-        .replaceFirst("https://", "wss://") + "/api/v3/sauc/bigmodel_async")
+    val request = Request.Builder().url(speechWebSocketUrl(speechBaseUrl(settings.doubaoAsr.baseUrl)) + "/api/v3/sauc/bigmodel_async")
         .doubaoHeaders(settings.doubaoAsr, credentials.doubaoAsr, "volc.seedasr.sauc.duration").build()
     SpeechSocket(request).use { socket ->
         socket.awaitReady()
