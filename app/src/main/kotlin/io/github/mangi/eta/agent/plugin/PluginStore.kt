@@ -181,6 +181,7 @@ internal object PluginStore {
                             registeredPrompts = result.optInt("registeredPrompts"),
                             registeredSkills = result.optInt("registeredSkills"),
                             registeredToolGuards = result.optInt("registeredToolGuards").coerceAtLeast(0),
+                            registeredPresets = result.optInt("registeredPresets").coerceAtLeast(0),
                         ))
                         publish()
                     }
@@ -395,6 +396,7 @@ internal object PluginStore {
                 registeredPrompts = result.optInt("registeredPrompts"),
                 registeredSkills = result.optInt("registeredSkills"),
                 registeredToolGuards = result.optInt("registeredToolGuards").coerceAtLeast(0),
+                registeredPresets = result.optInt("registeredPresets").coerceAtLeast(0),
                 config = result.optJSONObject("config") ?: JSONObject(),
                 schema = result.optJSONObject("schema") ?: JSONObject(),
                 issues = issues.distinct(),
@@ -433,7 +435,7 @@ internal object PluginStore {
     private fun PluginEntry.stopped(reason: String? = null) =
         copy(enabled = false, generation = 0, native = JSONObject(), tools = emptyList(), commands = emptyList(), error = reason,
             modelRoutes = emptyList(), registeredBeforeSend = false, registeredHooks = emptySet(), registeredSessionEvents = false,
-            registeredLlmStream = false, registeredPrompts = 0, registeredSkills = 0, registeredToolGuards = 0, features = emptySet())
+            registeredLlmStream = false, registeredPrompts = 0, registeredSkills = 0, registeredToolGuards = 0, registeredPresets = 0, features = emptySet())
 
     /** The old host stays live until init and the atomic index write both succeeded. */
     private fun commit(saved: PluginRecord, instance: Instance?) {

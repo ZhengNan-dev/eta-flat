@@ -34,6 +34,7 @@ internal data class PluginEntry(
     val installedFrom: String? = null,
     val projectPath: String? = null,
     val registeredToolGuards: Int = 0,
+    val registeredPresets: Int = 0,
     val fileGuardEnabled: Boolean = false,
     val modelTextEnabled: Boolean = false,
     val sessionDirectoryEnabled: Boolean = false,
@@ -175,7 +176,7 @@ internal data class PluginEntry(
     }
 
     fun hasRegistrations(): Boolean {
-        if (registeredPrompts > 0 || registeredSkills > 0 || registeredToolGuards > 0) return true
+        if (registeredPrompts > 0 || registeredSkills > 0 || registeredToolGuards > 0 || registeredPresets > 0) return true
         if (tools.isNotEmpty() || commands.isNotEmpty() || modelRoutes.isNotEmpty()) return true
         if (registeredHooks.isNotEmpty() || registeredBeforeSend || registeredSessionEvents || registeredLlmStream) return true
         return native.optJSONObject("contributes")?.keys()?.asSequence()?.any { registeredContributions(it).isNotEmpty() } == true

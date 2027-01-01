@@ -71,7 +71,11 @@ export function registerSessionViews(loader, context, usage, peers) {
     ? loader.agent(id) : undefined;
   loader.services.set('sessions', Object.freeze({ get: id => get(id)?.session }));
   const dial = loader.manifest.name === 'dsh-model-dial' && loader.manifest.version === '0.2.0';
-  loader.readViews.set('agents', Object.freeze({
+  // `agents` is a real (read-only) service: plugins legitimately inject it
+// just to resolve the current/initiating agent, so it must satisfy inject.
+  loader.services.set('agents', Object.freeze({
+    has: id => get(id) !== undefined,
+    list: () => [...new Set([...context.contexts.keys(), ...histories.keys()])].map(id => get(id)).filter(Boolean),
     currentInitiator() {
       const frame = loader.initiators.getStore();
       return frame?.signal?.aborted ? undefined : frame?.agent;

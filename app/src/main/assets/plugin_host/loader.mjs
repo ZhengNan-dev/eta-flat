@@ -187,6 +187,32 @@ export class PluginLoader {
     this.closed = false;
     this.serial = 0;
     this.services.set('loader', { entries: () => this.entries });
+    // Agent presets are declarations (id/name/description/order/plugins).
+    // Eta has no preset picker, so registrations are stored and listed for
+    // plugins that probe or extend them; the embedded plugin rows are kept
+    // as data, never executed as a second composition.
+    this.presets = new Map();
+    this.presetDefault = null;
+    const presets = this.presets;
+    this.services.set('agentPresets', Object.freeze({
+      register: preset => this.registerPreset(preset),
+      add: preset => this.registerPreset(preset),
+      unregister: id => presets.delete(id),
+      remove: id => presets.delete(id),
+      get: id => presets.get(id),
+      has: id => presets.has(id),
+      list: () => [...presets.values()].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+      get default() { return presets.defaultId ?? null; },
+    }));
+  }
+
+  registerPreset(preset) {
+    if (!isPlainObject(preset) || typeof preset.id !== 'string' || !preset.id.trim()) {
+      throw Error('Agent preset requires an id');
+    }
+    const stored = structuredClone(preset);
+    this.presets.set(stored.id, stored);
+    return this.own(() => { if (this.presets.get(stored.id) === stored) this.presets.delete(stored.id); });
   }
 
   own(dispose) {
@@ -615,7 +641,11 @@ export class PluginLoader {
   async apply(module, entry, config, scope, overrides) {
     const plugin = module.default ?? module;
     const required = plugin.inject ?? module.inject ?? [];
-    const keys = Array.isArray(required) ? required : required.required ?? [];
+    // The loader also reads `inject` from the entry row (cordis.patch.yml),
+    // not only from the module exports.
+    const rowInject = entry.options?.inject ?? [];
+    const rowKeys = Array.isArray(rowInject) ? rowInject : rowInject.required ?? [];
+    const keys = [...new Set([...(Array.isArray(required) ? required : required.required ?? []), ...rowKeys])];
     const missing = keys.filter(key => !this.services.has(key));
     // Hybrid packages may explicitly guard their web half after registering native callbacks.
     // No HTTP server is synthesized. Only actual registrations can make this entry usable.
@@ -729,6 +759,7 @@ export class PluginLoader {
     let webConfig = {};
     let mounts = bundle?.mounts ?? [];
     const disabled = [];
+    const overrides = [];
     let patches = bundle ? [] : this.manifest.dsh?.bundle?.patch;
     if (typeof patches === 'string') patches = [patches];
     if (patches !== undefined && !Array.isArray(patches)) throw Error('Invalid bundle patch declaration');
@@ -756,12 +787,23 @@ export class PluginLoader {
           Object.assign(webConfig, operation.config);
           continue;
         }
-        for (const name of Object.keys(operation)) if (name !== 'insert') this.report(`Unsupported engine patch operation: ${name}`);
         const insert = operation.insert;
-        if (insert === undefined) continue;
-        const entries = Array.isArray(insert) ? insert : insert.entries ?? (insert.name ? [insert] : undefined);
-        if (!Array.isArray(entries)) throw Error('Unsupported patch insert form');
-        mounts.push(...entries);
+        if (insert !== undefined) {
+          // `- id: <host entry>` + `insert:` mounts rows into that host
+          // group; here the rows simply mount alongside the plugin.
+          const entries = Array.isArray(insert) ? insert : insert.entries ?? (insert.name ? [insert] : undefined);
+          if (!Array.isArray(entries)) throw Error('Unsupported patch insert form');
+          mounts.push(...entries);
+          continue;
+        }
+        if (typeof operation.id === 'string' && operation.id.trim()) {
+          // A row with id+name mounts that entry; id alone overrides the
+          // config/inject/disabled of the entry with that id.
+          if (typeof operation.name === 'string') mounts.push(operation);
+          else overrides.push(operation);
+          continue;
+        }
+        for (const name of Object.keys(operation)) this.report(`Unsupported engine patch operation: ${name}`);
       }
     }
     if (!bundle && !patches?.length) mounts = [{ name: this.manifest.name }];
@@ -781,6 +823,32 @@ export class PluginLoader {
           await mountSearchFallback(web, key);
         }
       }
+    }
+    for (const override of overrides) {
+      const mergeInto = mount => {
+        if (isPlainObject(override.config)) mount.config = { ...mount.config, ...override.config };
+        if (override.inject !== undefined) {
+          const before = Array.isArray(mount.inject) ? mount.inject : mount.inject?.required ?? [];
+          const extra = Array.isArray(override.inject) ? override.inject : override.inject?.required ?? [];
+          mount.inject = [...new Set([...before, ...extra])];
+        }
+        if (override.disabled !== undefined) mount.disabled = override.disabled;
+      };
+      const target = mounts.find(mount => (mount.id ?? mount.name) === override.id);
+      if (target) { mergeInto(target); continue; }
+      if (override.id === 'agent-presets') {
+        if (typeof override.config?.default === 'string') {
+          this.presetDefault = override.config.default;
+          this.presets.defaultId = override.config.default;
+        }
+        continue;
+      }
+      if (override.id === 'web') continue;
+      // An override for the plugin's own entry id: apply it to the self
+      // mount, or mount the plugin itself with the overridden row.
+      const self = mounts.find(mount => mount.name === this.manifest.name);
+      if (self) mergeInto(self);
+      else mounts.push({ id: override.id, name: this.manifest.name, config: override.config, inject: override.inject, disabled: override.disabled });
     }
     const seen = new Set();
     for (let index = 0; index < mounts.length; index++) {
@@ -804,10 +872,17 @@ export class PluginLoader {
         mounts.splice(index + 1, 0, ...mount.config);
         continue;
       }
+      if (mount.name === '@deepseek-ai/dsh-agent-preset') {
+        // Preset declaration row: config is the preset definition, stored
+        // in the agentPresets registry instead of importing a host package.
+        this.entries.push({ options: { name: mount.name, id: mount.id ?? mount.name }, fiber: { uid: ++this.serial } });
+        this.registerPreset(mount.config ?? {});
+        continue;
+      }
       if (!bundle && mount.name !== this.manifest.name && !mount.name.startsWith(this.manifest.name + '/')) { this.report(`Unsupported external patch mount: ${mount.name}`); continue; }
       const member = bundle && await this.bundleMember(bundle.root, mount, bundle.members.get(mount.name).version, bundle.main, home);
       const path = member?.path ?? await this.entryPath(mount.name);
-      const entry = { options: { name: mount.name, id: mount.id ?? mount.name }, ...(member ? { packageUrl: member.packageUrl } : {}), parent: { tree: { ctx: { baseUrl: pathToFileURL(join(this.dir, 'package.json')).href } } }, fiber: { uid: ++this.serial } };
+      const entry = { options: { name: mount.name, id: mount.id ?? mount.name, inject: mount.inject }, ...(member ? { packageUrl: member.packageUrl } : {}), parent: { tree: { ctx: { baseUrl: pathToFileURL(join(this.dir, 'package.json')).href } } }, fiber: { uid: ++this.serial } };
       this.entries.push(entry);
       if (path !== join(this.dir, 'package.json')) await this.apply(await import(pathToFileURL(path).href), entry, { ...mount.config, ...config }, undefined, config);
     }

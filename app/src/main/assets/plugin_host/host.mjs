@@ -209,6 +209,7 @@ function registeredHooks(native) {
     registeredLlmStream: Boolean(loader.events.get('llm/stream')?.size),
     registeredPreStep: Boolean(loader.events.get('agent/pre-step')?.size),
     registeredToolGuards: loader.toolGuards.size,
+    registeredPresets: loader.presets?.size ?? 0,
     registeredPrompts: prompts.count,
     registeredSkills: skills.count,
   };
