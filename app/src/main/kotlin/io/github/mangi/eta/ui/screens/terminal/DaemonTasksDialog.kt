@@ -38,10 +38,9 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import io.github.mangi.eta.ui.components.Glass
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close
-import top.yukonga.miuix.kmp.icon.symbol.Document
-import top.yukonga.miuix.kmp.icon.symbol.Prohibit
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -189,7 +188,7 @@ private fun DaemonTaskRow(
                 )
             } else {
                 RowIconAction(
-                    icon = MiuixIcons.Symbol.Close,
+                    icon = MiuixIcons.Glass.Close,
                     contentDescription = stringResource(R.string.terminal_daemon_remove),
                     onClick = { onStop(task.id) },
                 )

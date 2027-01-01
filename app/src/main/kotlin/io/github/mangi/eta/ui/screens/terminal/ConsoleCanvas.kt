@@ -60,6 +60,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -111,7 +112,7 @@ import io.github.mangi.eta.ui.components.EtaMonospace
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
-import io.github.mangi.eta.ui.components.pane.rememberGlassShadowOutsets
+import io.github.mangi.eta.ui.components.Glass
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import io.github.mangi.eta.ui.state.ConsoleFrame
 import io.github.mangi.eta.ui.state.ConsoleUiState
@@ -1374,7 +1375,7 @@ internal fun ConsoleCanvas(
 
         if (disconnected) {
             TerminalPlaceholder(
-                icon = MiuixIcons.Symbol.Computer,
+                icon = MiuixIcons.Glass.Computer,
                 message = state.failMessage ?: stringResource(R.string.terminal_session_closed),
                 actionText = stringResource(R.string.terminal_reconnect),
                 onAction = onReconnect,
@@ -1953,7 +1954,17 @@ private fun ConsoleSelectionActionOverlay(
     val isDark = colors.surface.luminance() < 0.5f
     val backdrop = currentGlassOverlayBackdrop()
     val shadow = GlassShadows.Regular
-    val shadowOutsets = rememberGlassShadowOutsets(shadow)
+    val shadowOutsets = remember(shadow) {
+        val reach = (shadow.radius / GlassDefaults.SourceDensity).dp
+        val offsetX = (shadow.offsetX / GlassDefaults.SourceDensity).dp
+        val offsetY = (shadow.offsetY / GlassDefaults.SourceDensity).dp
+        LayerOutsets(
+            left = (reach - offsetX).coerceAtLeast(0.dp),
+            top = (reach - offsetY).coerceAtLeast(0.dp),
+            right = (reach + offsetX).coerceAtLeast(0.dp),
+            bottom = (reach + offsetY).coerceAtLeast(0.dp),
+        )
+    }
     val pillShape = remember { GlassShape(ACTION_BAR_CORNER) }
     val entryProgress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
