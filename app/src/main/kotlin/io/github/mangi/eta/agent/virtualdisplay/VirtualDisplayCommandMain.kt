@@ -412,7 +412,7 @@ internal object VirtualDisplayCommandMain {
                 it.parameterTypes[0] == android.content.Context::class.java &&
                 it.parameterTypes[2] == android.hardware.display.VirtualDisplayConfig::class.java
         }
-        return if (createMethod != null) {
+        if (createMethod != null) {
             val args = arrayOfNulls<Any?>(createMethod.parameterCount)
             args[0] = ctx
             args[1] = null // MediaProjection
@@ -422,7 +422,7 @@ internal object VirtualDisplayCommandMain {
             val dm = ctx.getSystemService(android.hardware.display.DisplayManager::class.java)
             dm?.createVirtualDisplay(config)
         }
-    }
+    }.getOrNull()
 
     private fun moveTaskToMainDisplay(request: JSONObject): JSONObject {
         val displayId = request.optInt("display_id", Display.INVALID_DISPLAY)
