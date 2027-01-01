@@ -1,8 +1,8 @@
 {
-  "version": "4.8.1",
-  "versionCode": 2026122802,
-  "publishedAt": "2026-12-28",
-  "changelog": "【同步上游】参考同步上游 Mangi-11/Eta 修复长按用户消息气泡同时弹出两套菜单的问题，并在消息操作抽屉新增「选择文本」独立选词面板\n【优化】聊天消息区与「选择文本」面板改用自绘极简选字胶囊，屏蔽第三方应用注入的系统杂项菜单，单行直达「复制 / 引用追问 / 全选 / 更多」（保留原位蓝柄划选，EtaDatabase 维持 v35 无损覆盖升级）",
+  "version": "4.8.2",
+  "versionCode": 2027010101,
+  "publishedAt": "2027-01-01",
+  "changelog": "【同步上游】同步 Mangi-11/Eta v4.0.4–v4.0.6 及最新特性：终端升级为单 Canvas 渲染器（3000 行历史、双指缩放、VT 重排、鼠标/滚屏、长按划选浮条、中文输入法加固）并完善后台任务弹窗；聊天附件菜单新增「拍照」入口；GUI Agent 提速与跨轮视觉上下文缓存；长会话上翻防跳顶；MCP 工具返回图片卡片与 show_image 工具；官方模型目录精简更新至 v9；本机 Magpie 网关按需自动拉起；Debian Android 构建环境与 Apktool ARM64 回编译；修复附图 Base64 误压 max_tokens、后台虚拟屏锁屏独立电源保活、TopLayer 重建弹层卡死、语音本机/局域网 HTTP 与 ws:// 放行、默认助理误清空及 Debian chroot 误报完成\n【新增】接入 BreezeBlue（Breeze TTS 2）流式语音合成（支持一键拉取全部官方/克隆音色与语速/风格调节）；新增 AgentExtensionHooks 运行时扩展插口与契约保护\n【优化】新增拍照入口同步接入扁平附件菜单，新同步界面与图标全部对齐 Material 图标体系与极简扁平外观（EtaDatabase 维持 v35 无损覆盖升级）",
   "quarkUrl": "https://pan.quark.cn/s/402523643d68",
   "quarkPasscode": "",
   "baiduUrl": "https://pan.baidu.com/s/1zrte_j3EfO3IE7GxD2kMuQ?pwd=af50",
