@@ -573,11 +573,11 @@ internal fun ChatMessageItem(
 
 // ── 用户消息：轻盈美观气泡 ──────────────────────────────────────────────
 
-private object EtaQuoteSelectionMenuKey
-private object EtaMoreSelectionMenuKey
+internal object EtaQuoteSelectionMenuKey
+internal object EtaMoreSelectionMenuKey
 
 @Composable
-private fun MessageSelectableText(
+internal fun MessageSelectableText(
     fallbackContent: String,
     onQuoteText: ((String) -> Unit)?,
     onOpenMenu: (() -> Unit)?,
@@ -695,11 +695,7 @@ private fun UserMessageBubble(
             )
         }
         if (visiblePrompt.request.isNotBlank()) {
-            MessageSelectableText(
-                fallbackContent = visiblePrompt.request,
-                onQuoteText = if (assistantOverlay) null else onQuoteText,
-                onOpenMenu = if (assistantOverlay) null else onOpenMenu,
-            ) {
+            val requestTextContent: @Composable () -> Unit = {
                 Text(
                     text = formattedRequest,
                     style = MiuixTheme.textStyles.body1.copy(
@@ -708,6 +704,11 @@ private fun UserMessageBubble(
                     ),
                     color = MiuixTheme.colorScheme.onSurface,
                 )
+            }
+            if (assistantOverlay) {
+                SelectionContainer { requestTextContent() }
+            } else {
+                requestTextContent()
             }
         }
         if (bubbleFooterText.isNotEmpty()) {

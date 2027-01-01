@@ -13,14 +13,14 @@ internal object AgentUserQuestionToolCatalog {
 
     fun appendTo(target: JSONArray) {
         val optionProps = JSONObject()
-            .put("label", JSONObject().put("type", "string").put("description", "选项简短标题（无需手写 A/B/C 前缀）"))
-            .put("description", JSONObject().put("type", "string").put("description", "可选的简短说明或适用场景"))
-            .put("recommended", JSONObject().put("type", "boolean").put("description", "是否为首推方案"))
+            .put("label", JSONObject().put("type", "string").put("description", "Short option label (no A/B/C prefix needed)"))
+            .put("description", JSONObject().put("type", "string").put("description", "Optional short explanation or when it fits"))
+            .put("recommended", JSONObject().put("type", "boolean").put("description", "Whether this is the recommended option"))
 
         val questionProps = JSONObject()
-            .put("id", JSONObject().put("type", "string").put("description", "题目唯一标识，如 q_1"))
-            .put("question", JSONObject().put("type", "string").put("description", "需要用户拍板的问题"))
-            .put("multi_select", JSONObject().put("type", "boolean").put("description", "是否允许用户多选，默认 false"))
+            .put("id", JSONObject().put("type", "string").put("description", "Unique question ID, e.g. q_1"))
+            .put("question", JSONObject().put("type", "string").put("description", "The question the user must decide"))
+            .put("multi_select", JSONObject().put("type", "boolean").put("description", "Allow multiple selections (default false)"))
             .put(
                 "options",
                 JSONObject()
@@ -32,11 +32,11 @@ internal object AgentUserQuestionToolCatalog {
                             .put("properties", optionProps)
                             .put("required", JSONArray(listOf("label"))),
                     )
-                    .put("description", "2 到 6 个明确预设选项；客户端会自动在末尾追加「其他（自定义填写）」，不要自己写「其他」项。"),
+                    .put("description", "2-6 concrete preset options; the client auto-appends an \"other (custom)\" option — do not add one yourself."),
             )
 
         val properties = JSONObject()
-            .put("title", JSONObject().put("type", "string").put("description", "弹窗标题（可选）"))
+            .put("title", JSONObject().put("type", "string").put("description", "Dialog title (optional)"))
             .put(
                 "questions",
                 JSONObject()
@@ -48,13 +48,13 @@ internal object AgentUserQuestionToolCatalog {
                             .put("properties", questionProps)
                             .put("required", JSONArray(listOf("question", "options"))),
                     )
-                    .put("description", "1 到 4 个问题。"),
+                    .put("description", "1-4 questions."),
             )
 
         target.put(
             AgentToolSchema.function(
                 name = TOOL_NAME,
-                description = "当遇到多个可选实现方案、风格或配置偏好且需要用户明确拍板时调用，向用户弹出带 A/B/C 选项及「其他（自定义填写）」的原生决策弹窗。调用后本轮将暂停并等待用户提交选择。",
+                description = "When implementation options, styles, or config preferences diverge and the user must decide, show a native decision dialog with A/B/C options plus auto-appended \"other (custom)\". This round pauses until the user submits.",
                 parameters = JSONObject()
                     .put("type", "object")
                     .put("properties", properties)

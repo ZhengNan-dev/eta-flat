@@ -24,9 +24,12 @@ class SkillInstallModelToolGateTest {
         ).forEach { prompt ->
             val provider = CapturingProvider()
             complete(prompt, provider, skillGitHubTools = true)
-            assertTrue(prompt, "skills_list_curated" in provider.toolNames)
-            assertTrue(prompt, "skills_inspect_github" in provider.toolNames)
-            assertTrue(prompt, "skills_install_from_github" in provider.toolNames)
+            // GitHub Skill 工具经 use_tool 延迟加载：顶层只有网关，工具名在 <extended_tools> 索引中。
+            assertTrue(prompt, AgentToolLoadout.GATEWAY_TOOL_NAME in provider.toolNames)
+            assertFalse(prompt, "skills_list_curated" in provider.toolNames)
+            assertTrue(prompt, provider.systemText.contains("skills_list_curated"))
+            assertTrue(prompt, provider.systemText.contains("skills_inspect_github"))
+            assertTrue(prompt, provider.systemText.contains("skills_install_from_github"))
         }
     }
 
@@ -37,6 +40,9 @@ class SkillInstallModelToolGateTest {
         assertFalse("skills_list_curated" in provider.toolNames)
         assertFalse("skills_inspect_github" in provider.toolNames)
         assertFalse("skills_install_from_github" in provider.toolNames)
+        assertFalse(provider.systemText.contains("skills_list_curated"))
+        assertFalse(provider.systemText.contains("skills_inspect_github"))
+        assertFalse(provider.systemText.contains("skills_install_from_github"))
     }
 
     private fun complete(
@@ -69,6 +75,7 @@ class SkillInstallModelToolGateTest {
             toolResultImages = false,
         )
         var toolNames: Set<String> = emptySet()
+        var systemText: String = ""
 
         override fun complete(
             request: ProviderRequest,
@@ -76,6 +83,8 @@ class SkillInstallModelToolGateTest {
             onEvent: (ProviderEvent) -> Unit,
         ): ProviderResponse {
             toolNames = request.tools.mapTo(mutableSetOf()) { it.name }
+            systemText = request.messages.filterIsInstance<AgentMessage.System>()
+                .joinToString("\n") { it.content }
             return ProviderResponse(AgentMessage.assistant(content = "完成", rawStopReason = "stop"))
         }
     }

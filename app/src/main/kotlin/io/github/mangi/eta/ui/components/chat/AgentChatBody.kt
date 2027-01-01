@@ -1445,8 +1445,8 @@ internal fun AgentConversationMessages(
                 }
             }
         }
-    CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem) {
-        Box(modifier = modifier.clipToBounds()) {
+    val messagesContent: @Composable () -> Unit = {
+        Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = scrollState,
                 verticalArrangement = Arrangement.Top,
@@ -1720,6 +1720,20 @@ internal fun AgentConversationMessages(
                     exportBrief = proactiveCallbacks.onExportBriefToWorkspace,
                     onDismiss = { showProactiveSheet = false },
                 )
+            }
+        }
+    }
+    CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem) {
+        if (!assistantOverlay) {
+            ChatTextContextMenuHost(
+                modifier = modifier.clipToBounds(),
+                topSafePadding = topInset,
+                bottomSafePadding = bottomInset,
+                content = messagesContent,
+            )
+        } else {
+            Box(modifier = modifier.clipToBounds()) {
+                messagesContent()
             }
         }
     }

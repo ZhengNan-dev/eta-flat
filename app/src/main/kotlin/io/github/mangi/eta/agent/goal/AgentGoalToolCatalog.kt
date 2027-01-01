@@ -20,20 +20,17 @@ internal object AgentGoalToolCatalog {
     /** 目标模式开启且工具可见时注入系统提示的指引（AgentPromptBuilder 按可见工具名决定）。 */
     const val GUIDANCE: String =
         "<goal_mode>\n" +
-            "- 目标模式已开启：用户给出需要多轮持续推进才能完成的目标（或明确要求持续做到完成）时，先调用 create_goal 登记目标，再用 update_task_list 建立不超过 20 步的任务清单，然后开始执行。简单问答或一步能完成的事不要建目标。\n" +
-            "- 目标处于 active 时，你的每一轮回复结束后系统会自动续跑下一轮，直到你调用 update_goal 把状态改为 complete（目标已达成并复核）或 blocked（确实被外部条件卡住、需要用户介入）。不要在未达成时就停下等用户催促，也不要为了结束而谎报 complete。\n" +
-            "- 每一轮都要有实质进展：调用工具推进，并用 update_task_list 更新步骤状态。连续 3 轮无工具调用或任务状态无变化、或单次自动续跑达到 40 轮，系统会自动暂停目标。\n" +
-            "- 不确定当前目标状态时先调用 get_goal；用户暂停或清除了目标时以 get_goal 的结果为准，不要自行恢复已暂停的目标，除非用户明确要求继续。\n" +
+            "- Goal mode is on: when the user gives a goal needing multi-round sustained work (or explicitly asks to keep going until done), first call create_goal, then build a ≤20-step checklist with update_task_list, then execute. Do not create goals for simple Q&A or one-step tasks.\n" +
+            "- While a goal is active the system auto-continues after each reply until you call update_goal with complete (achieved and verified) or blocked (truly stuck on external conditions needing the user). Do not stop early waiting to be nudged, and never falsely report complete to end.\n" +
+            "- Make substantive progress every round: advance with tools and update step states via update_task_list. 3 rounds with no tool calls or no task-state change, or 40 auto-continue rounds, auto-pauses the goal.\n" +
+            "- If unsure of goal state, call get_goal first; if the user paused/cleared it, trust get_goal and do not resume a paused goal unless explicitly asked.\n" +
             "</goal_mode>"
 
     fun appendTo(target: JSONArray) {
         target.put(
             AgentToolSchema.function(
                 name = CREATE_TOOL_NAME,
-                description = "为当前会话创建一个持续推进的目标（目标模式）。" +
-                    "创建后目标处于 active：每轮回复结束系统会自动续跑，直到你用 update_goal 标记 complete/blocked、" +
-                    "用户暂停，或连续 3 轮无实质进展/续跑满 40 轮自动暂停。" +
-                    "创建后应立即用 update_task_list 建立不超过 20 步的任务清单。已有目标时将替换为新目标。",
+                description = "Create a sustained goal for this conversation (goal mode). It starts active: the system auto-continues after each reply until you mark complete/blocked via update_goal, the user pauses, or 3 rounds without progress / 40 rounds auto-pauses it. Immediately build a ≤20-step checklist with update_task_list. Replaces any existing goal.",
                 parameters = JSONObject()
                     .put("type", "object")
                     .put(
@@ -43,13 +40,13 @@ internal object AgentGoalToolCatalog {
                                 "objective",
                                 JSONObject()
                                     .put("type", "string")
-                                    .put("description", "目标本身：一句话写清要达成什么、验收标准是什么"),
+                                    .put("description", "The goal itself: one sentence stating what to achieve and the acceptance criteria"),
                             )
                             .put(
                                 "detail",
                                 JSONObject()
                                     .put("type", "string")
-                                    .put("description", "可选补充：背景、约束、已知信息"),
+                                    .put("description", "Optional background, constraints, and known information"),
                             ),
                     )
                     .put("required", JSONArray(listOf("objective"))),
@@ -58,8 +55,7 @@ internal object AgentGoalToolCatalog {
         target.put(
             AgentToolSchema.function(
                 name = GET_TOOL_NAME,
-                description = "读取当前会话的目标状态（objective/status/detail 与已续跑轮数）。" +
-                    "不确定目标是否存在、是否被用户暂停时先调用本工具，不要凭记忆假设。",
+                description = "Read the current goal state (objective/status/detail and rounds run). Call this first when unsure whether a goal exists or was paused; do not assume from memory.",
                 parameters = JSONObject()
                     .put("type", "object")
                     .put("properties", JSONObject()),
@@ -68,10 +64,7 @@ internal object AgentGoalToolCatalog {
         target.put(
             AgentToolSchema.function(
                 name = UPDATE_TOOL_NAME,
-                description = "更新当前目标的状态：complete=已达成并复核（停止续跑）；" +
-                    "blocked=被外部条件卡住需要用户介入（停止续跑，detail 写清卡在哪）；" +
-                    "paused=主动暂停（停止续跑）；active=恢复推进（仅在用户明确要求继续时使用）。" +
-                    "可选同时修订 objective 或补充 detail 进展说明。",
+                description = "Update goal status: complete=achieved and verified (stops auto-continue); blocked=stuck on external conditions needing the user (stops; state where in detail); paused=pause voluntarily (stops); active=resume (only when the user explicitly asks to continue). Optionally revise objective or add detail progress notes.",
                 parameters = JSONObject()
                     .put("type", "object")
                     .put(
@@ -85,19 +78,19 @@ internal object AgentGoalToolCatalog {
                                         "enum",
                                         JSONArray(listOf("active", "complete", "blocked", "paused")),
                                     )
-                                    .put("description", "新的目标状态"),
+                                    .put("description", "New goal status"),
                             )
                             .put(
                                 "detail",
                                 JSONObject()
                                     .put("type", "string")
-                                    .put("description", "可选：进展说明、完成证据或阻塞原因"),
+                                    .put("description", "Optional progress notes, completion evidence, or blocker reason"),
                             )
                             .put(
                                 "objective",
                                 JSONObject()
                                     .put("type", "string")
-                                    .put("description", "可选：修订后的目标表述（不传则保持不变）"),
+                                    .put("description", "Optional revised objective wording (omit to keep unchanged)"),
                             ),
                     )
                     .put("required", JSONArray(listOf("status"))),

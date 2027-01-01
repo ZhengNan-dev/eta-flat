@@ -27,18 +27,18 @@ internal object AgentWidgetToolCatalog {
                     .put("type", "string")
                     .put(
                         "description",
-                        "自包含的卡片生成需求：卡片生成模型看不到聊天历史，必须写清需要展示的数据、标签、单位、交互目标与视觉意图。",
+                        "Self-contained card requirement: the card model cannot see chat history, so include the data, labels, units, interaction goal, and visual intent.",
                     ),
             )
             .put(
                 "title",
                 JSONObject()
                     .put("type", "string")
-                    .put("description", "可选卡片标题（简短中文或用户语言，最多约 40 字）。"),
+                    .put("description", "Optional card title (short, in the user's language, ~40 chars max)."),
             )
         return AgentToolSchema.function(
             name = TOOL_NAME,
-            description = "调用用户配置的独立卡片模型生成交互式 eta-widget 卡片并直接展示在聊天中。需要可拖动/可点按的小组件、计算器、图表或参数探索时使用；调用成功后不要再输出 eta-widget 代码块或 HTML。",
+            description = "Generate an interactive eta-widget card with the user-configured separate card model and show it directly in chat. Use for draggable/tappable widgets, calculators, charts, or parameter exploration; on success do not also output an eta-widget block or HTML.",
             parameters = JSONObject()
                 .put("type", "object")
                 .put("properties", properties)

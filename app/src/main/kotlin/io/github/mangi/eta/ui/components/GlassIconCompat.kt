@@ -7,6 +7,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Ai
 import top.yukonga.miuix.kmp.icon.symbol.AiScan
 import top.yukonga.miuix.kmp.icon.symbol.Alarm
 import top.yukonga.miuix.kmp.icon.symbol.Annotation
+import top.yukonga.miuix.kmp.icon.symbol.Camera
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Close
@@ -61,6 +62,7 @@ internal object GlassIconCompat {
     val Ai: ImageVector by lazy { MiuixIcons.Symbol.Ai.toImageVector() }
     val AiScan: ImageVector by lazy { MiuixIcons.Symbol.AiScan.toImageVector() }
     val Annotation: ImageVector by lazy { MiuixIcons.Symbol.Annotation.toImageVector() }
+    val Camera: ImageVector by lazy { MiuixIcons.Symbol.Camera.toImageVector() }
     val ChevronBackward: ImageVector by lazy { MiuixIcons.Symbol.ChevronBackward.toImageVector() }
     val ChevronForward: ImageVector by lazy { MiuixIcons.Symbol.ChevronForward.toImageVector() }
     val ClockOutline: ImageVector by lazy { MiuixIcons.Symbol.Alarm.toImageVector() }

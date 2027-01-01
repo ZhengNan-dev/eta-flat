@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -57,6 +58,7 @@ import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.chat.shell.FlatChatPalette
 import io.github.mangi.eta.ui.components.chat.shell.rememberFlatChatPalette
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
@@ -77,6 +79,13 @@ internal data class MessageActionSheetTarget(
     val actionsEnabled: Boolean,
 )
 
+@Immutable
+private data class SelectTextSheetTarget(
+    val messageId: String,
+    val role: String,
+    val text: String,
+)
+
 @Composable
 internal fun ChatMessageActionSheet(
     target: MessageActionSheetTarget?,
@@ -91,11 +100,16 @@ internal fun ChatMessageActionSheet(
 ) {
     val activeTarget = target
     val show = activeTarget != null
-    var selectText by remember { mutableStateOf<String?>(null) }
+    var selectTextTarget by remember { mutableStateOf<SelectTextSheetTarget?>(null) }
+    var retainedSelectTarget by remember { mutableStateOf<SelectTextSheetTarget?>(null) }
+    if (selectTextTarget != null) retainedSelectTarget = selectTextTarget
+    val overlayBackdrop = currentGlassOverlayBackdrop()
+    val progressiveBlur = LocalAppearanceSettings.current.progressiveBlurEnabled
+
     GlassBottomSheet(
         show = show,
-        backdrop = currentGlassOverlayBackdrop(),
-        progressiveBlur = LocalAppearanceSettings.current.progressiveBlurEnabled,
+        backdrop = overlayBackdrop,
+        progressiveBlur = progressiveBlur,
         title = null,
         onDismissRequest = onDismiss,
     ) { innerPadding ->
@@ -105,57 +119,61 @@ internal fun ChatMessageActionSheet(
                 pluginActions = pluginActions,
                 contentPadding = innerPadding,
                 onDismiss = onDismiss,
+                onSelectText = { selectTextTarget = it },
                 onQuoteMessage = onQuoteMessage,
                 onEditMessage = onEditMessage,
                 onRegenerateMessage = onRegenerateMessage,
                 onBranchMessage = onBranchMessage,
                 onDeleteMessage = onDeleteMessage,
                 onRunPluginAction = onRunPluginAction,
-                onSelectText = { text ->
-                    onDismiss()
-                    selectText = text
-                },
             )
         }
     }
-    SelectMessageTextSheet(
-        text = selectText,
-        onDismiss = { selectText = null },
-    )
-}
 
-@Composable
-private fun SelectMessageTextSheet(
-    text: String?,
-    onDismiss: () -> Unit,
-) {
+    val activeSelectTarget = selectTextTarget ?: retainedSelectTarget
     val density = LocalDensity.current
-    val maxSheetHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.72f
+    val maxSelectHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.72f
     GlassBottomSheet(
-        show = text != null,
-        backdrop = currentGlassOverlayBackdrop(),
-        progressiveBlur = LocalAppearanceSettings.current.progressiveBlurEnabled,
+        show = selectTextTarget != null,
+        backdrop = overlayBackdrop,
+        progressiveBlur = progressiveBlur,
         title = stringResource(R.string.chat_select_text),
-        onDismissRequest = onDismiss,
+        onDismissRequest = { selectTextTarget = null },
+        onDismissFinished = { if (selectTextTarget == null) retainedSelectTarget = null },
     ) { innerPadding ->
-        if (text != null) {
-            Column(
+        if (activeSelectTarget != null) {
+            ChatTextContextMenuHost(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = maxSheetHeight)
-                    .verticalScroll(rememberScrollState())
-                    .padding(innerPadding)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 8.dp)
-                    .padding(top = 4.dp, bottom = 24.dp),
+                    .heightIn(min = 128.dp, max = maxSelectHeight),
             ) {
-                SelectionContainer {
-                    Text(
-                        text = text,
-                        style = MiuixTheme.textStyles.body1.copy(lineHeight = 25.sp),
-                        color = MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(innerPadding)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 4.dp, vertical = 8.dp)
+                        .padding(bottom = 24.dp),
+                ) {
+                    MessageSelectableText(
+                        fallbackContent = activeSelectTarget.text,
+                        onQuoteText = { selected ->
+                            selectTextTarget = null
+                            onQuoteMessage(activeSelectTarget.messageId, activeSelectTarget.role, selected)
+                        },
+                        onOpenMenu = null,
+                    ) {
+                        Text(
+                            text = activeSelectTarget.text,
+                            style = MiuixTheme.textStyles.body1.copy(
+                                lineHeight = 25.sp,
+                                lineHeightStyle = EditorialLineHeightStyle,
+                            ),
+                            color = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
@@ -168,13 +186,13 @@ private fun ChatMessageActionSheetContent(
     pluginActions: List<PluginMessageActionEntry>,
     contentPadding: PaddingValues,
     onDismiss: () -> Unit,
+    onSelectText: (SelectTextSheetTarget) -> Unit,
     onQuoteMessage: (messageId: String, role: String, content: String) -> Unit,
     onEditMessage: (String) -> Unit,
     onRegenerateMessage: (String) -> Unit,
     onBranchMessage: (String) -> Unit,
     onDeleteMessage: (String) -> Unit,
     onRunPluginAction: (entry: PluginMessageActionEntry, messageId: String, role: String, content: String) -> Unit,
-    onSelectText: (String) -> Unit,
 ) {
     val context = LocalContext.current
     @Suppress("DEPRECATION")
@@ -242,10 +260,13 @@ private fun ChatMessageActionSheetContent(
                     needsDivider = true
                     SheetGroupDivider(palette)
                     SheetActionRow(
-                        icon = Icons.Rounded.Description,
+                        icon = Icons.Rounded.SelectAll,
                         label = stringResource(R.string.chat_select_text),
                         palette = palette,
-                        onClick = { onSelectText(rawText) },
+                        onClick = {
+                            onSelectText(SelectTextSheetTarget(message.id, role, rawText))
+                            onDismiss()
+                        },
                     )
                     SheetGroupDivider(palette)
                     SheetActionRow(

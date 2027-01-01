@@ -25,23 +25,22 @@ internal object AgentSubagentToolCatalog {
         profiles: List<SubagentProfile> = SubagentProfileCatalog.listAll(),
     ): JSONObject {
         val profileLines = profiles.joinToString("\n") { profile ->
-            val tag = if (profile.builtin) "" else " [自定义]"
-            "- ${profile.name}$tag：${profile.whenToUse}（工具：${profile.toolHighlights.joinToString(", ")}）"
+            val tag = if (profile.builtin) "" else " [custom]"
+            "- ${profile.name}$tag: ${profile.whenToUse} (tools: ${profile.toolHighlights.joinToString(", ")})"
         }
         val description = buildString {
-            append("在隔离上下文中启动 Subagent（子智能体）完成独立子任务，仅将精炼结论返回主会话。")
-            append("多目录代码检索、大段日志分析或多源并行取证请优先委派 `explore`，以隔离主上下文噪声；")
-            append("多个独立子任务可在同一轮并行调用多个 `subagent`，Runtime 并发执行且同时最多跑 3 个，其余排队。")
-            append("耗时长、且你还有别的事可先做的子任务传 `run_in_background=true`：立即返回，后台继续跑，")
-            append("结果会在下一轮自动注入上下文，不要轮询等待、不要重复派发同一任务。")
-            append("子代理有工具软上限（只读默认 25 次、干活默认 60 次，有新进展自动续一截）；")
-            append("触顶会交【查到/未查完/卡点】阶段小结，收到后决定 resume 续查还是自己接手。\n\n")
-            append("编写 prompt 要点：\n")
-            append("- 新启动的 Subagent 没有主会话历史，请写清目标、已知路径、包名、时间范围和约束。\n")
-            append("- 继续同一子任务时优先传 `resume`（上次返回的 subagent_id）沿用上下文。\n")
-            append("- 临时专职角色可直接传自定义 kebab-case 的 `subagent_type`（可选传 `role` 或 `tools`），无需先落盘保存。\n")
-            append("- 子智能体输出仅返回给你，请汇总后统一回复用户。\n\n")
-            append("内置/已保存预设（或任意自定义 kebab-case `subagent_type`）：\n")
+            append("Delegate a focused subtask to an isolated subagent and return only its refined summary, keeping verbose tool outputs out of the main context. ")
+            append("Prefer `explore` for multi-directory code search, large log analysis, or parallel multi-source evidence gathering. ")
+            append("Call multiple independent subtasks in parallel in one round (max 3 run at once, the rest queue). ")
+            append("For long non-blocking subtasks pass `run_in_background=true`: it returns immediately, runs in the background, and the result is auto-injected next round — do not poll or re-dispatch the same task. ")
+            append("Subagents have a tool soft cap (read-only 25, worker 60 by default, auto-extended on progress); ")
+            append("at the cap they return a stage summary (found / unfinished / blockers) — then decide whether to resume or take over.\n\n")
+            append("Prompt guidance:\n")
+            append("- A fresh subagent has no main-conversation history: state the goal, known paths, package names, time range, and constraints.\n")
+            append("- To continue the same subtask, pass `resume` (the returned subagent_id) to reuse its context.\n")
+            append("- Ad-hoc specialist roles: pass any custom kebab-case `subagent_type` (optionally `role`/`tools`) without saving a profile first.\n")
+            append("- Subagent output returns only to you; synthesize it before replying to the user.\n\n")
+            append("Built-in/saved presets (or any custom kebab-case `subagent_type`):\n")
             append(profileLines)
         }
         val properties = JSONObject()
@@ -51,7 +50,7 @@ internal object AgentSubagentToolCatalog {
                     .put("type", "string")
                     .put("minLength", 1)
                     .put("maxLength", 16_000)
-                    .put("description", "交给子智能体的完整任务说明与必要上下文。"),
+                    .put("description", "Full task instructions and necessary context for the subagent."),
             )
             .put(
                 "description",
@@ -59,7 +58,7 @@ internal object AgentSubagentToolCatalog {
                     .put("type", "string")
                     .put("minLength", 1)
                     .put("maxLength", 120)
-                    .put("description", "简短任务标题（3–10 字），用于工作过程时间线展示。"),
+                    .put("description", "Short task title (3-10 chars) shown on the work timeline."),
             )
             .put(
                 "subagent_type",
@@ -68,7 +67,7 @@ internal object AgentSubagentToolCatalog {
                     .put("maxLength", 48)
                     .put(
                         "description",
-                        "预设类型（\"explore\"、\"coder\"、\"plan\"、\"reviewer\"、\"tester\"、\"researcher\"、\"writer\"、\"debugger\"、\"ui-designer\"、\"perf\"、\"security\" 或已保存自定义模板），或任意临时 kebab-case 角色名；省略默认 \"explore\"。传 `resume` 时不要设置。",
+                        "Preset type (\"explore\", \"coder\", \"plan\", \"reviewer\", \"tester\", \"researcher\", \"writer\", \"debugger\", \"ui-designer\", \"perf\", \"security\", or a saved custom template), or any ad-hoc kebab-case role name; defaults to \"explore\". Do not set when passing `resume`.",
                     ),
             )
             .put(
@@ -78,7 +77,7 @@ internal object AgentSubagentToolCatalog {
                     .put("maxLength", 2_000)
                     .put(
                         "description",
-                        "可选：临时子智能体的角色设定或系统要求（仅本次生效，不落盘）。",
+                        "Optional role/system instructions for an ad-hoc subagent (this run only, not saved).",
                     ),
             )
             .put(
@@ -89,7 +88,7 @@ internal object AgentSubagentToolCatalog {
                     .put("maxItems", 48)
                     .put(
                         "description",
-                        "可选：临时子智能体的工具白名单；用于内置预设时仅可收窄权限。省略则继承预设或全部非 GUI 读取/文件/终端/MCP 工具。",
+                        "Optional tool allowlist for an ad-hoc subagent; with a built-in preset it can only narrow permissions. Omit to inherit the preset, or all non-GUI read/file/terminal/MCP tools.",
                     ),
             )
             .put(
@@ -98,7 +97,7 @@ internal object AgentSubagentToolCatalog {
                     .put("type", "boolean")
                     .put(
                         "description",
-                        "可选，默认 false。true 时子代理转后台运行并立即返回 status=background_running，父代理可继续做别的事；结果完成后自动注入下一轮上下文。仅用于耗时较长且不阻塞当前步骤的子任务；马上要用结果时不要传。",
+                        "Optional, default false. true runs the subagent in the background and returns status=background_running immediately; the result is auto-injected next round. Only for long non-blocking subtasks; omit when you need the result now.",
                     ),
             )
             .put(
@@ -108,7 +107,7 @@ internal object AgentSubagentToolCatalog {
                     .put("maxLength", 64)
                     .put(
                         "description",
-                        "可选：此前 `subagent` 返回的 subagent_id，用于续接已有上下文。",
+                        "Optional subagent_id returned by an earlier `subagent` call, to continue its context.",
                     ),
             )
         val parameters = JSONObject()

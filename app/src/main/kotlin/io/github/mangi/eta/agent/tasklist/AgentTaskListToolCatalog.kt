@@ -12,19 +12,19 @@ internal object AgentTaskListToolCatalog {
 
     fun appendTo(target: JSONArray) {
         val itemProps = JSONObject()
-            .put("id", JSONObject().put("type", "string").put("description", "步骤唯一标识，例如 step_1"))
-            .put("title", JSONObject().put("type", "string").put("description", "简短步骤名称"))
+            .put("id", JSONObject().put("type", "string").put("description", "Unique step ID, e.g. step_1"))
+            .put("title", JSONObject().put("type", "string").put("description", "Short step title"))
             .put(
                 "status",
                 JSONObject()
                     .put("type", "string")
                     .put("enum", JSONArray(listOf("pending", "in_progress", "completed", "failed")))
-                    .put("description", "步骤状态：pending / in_progress / completed / failed"),
+                    .put("description", "Step status: pending / in_progress / completed / failed"),
             )
-            .put("detail", JSONObject().put("type", "string").put("description", "可选的简短结果或进度说明"))
+            .put("detail", JSONObject().put("type", "string").put("description", "Optional short result or progress note"))
 
         val properties = JSONObject()
-            .put("title", JSONObject().put("type", "string").put("description", "任务总标题（可选）"))
+            .put("title", JSONObject().put("type", "string").put("description", "Overall task title (optional)"))
             .put(
                 "items",
                 JSONObject()
@@ -36,15 +36,13 @@ internal object AgentTaskListToolCatalog {
                             .put("properties", itemProps)
                             .put("required", JSONArray(listOf("title", "status"))),
                     )
-                    .put("description", "完整任务步骤列表（每次传入最新完整列表），最多 20 步，超出部分会被截断并在结果中报告。"),
+                    .put("description", "Full step list (pass the latest complete list each time), max 20 steps; excess is truncated and reported."),
             )
 
         target.put(
             AgentToolSchema.function(
                 name = TOOL_NAME,
-                description = "创建或更新当前多步骤任务的实时进度清单。" +
-                    "当需要执行 3 步及以上连续工具操作时，先调用本工具建立待办步骤，" +
-                    "每推进关键阶段或结束时更新各步骤状态，客户端会在底部固定进度条展示并在结束后自动归档。",
+                description = "Create or update the live progress checklist for a multi-step task. For 3+ consecutive tool operations, create the steps first and update states at key stages and at the end; the client shows a bottom progress bar and archives it when done.",
                 parameters = JSONObject()
                     .put("type", "object")
                     .put("properties", properties)

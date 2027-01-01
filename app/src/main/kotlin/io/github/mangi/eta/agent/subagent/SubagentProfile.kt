@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.subagent
 import androidx.annotation.StringRes
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.context.PersonalSearchTools
+import io.github.mangi.eta.agent.model.AgentToolLoadout
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
@@ -66,6 +67,13 @@ internal data class SubagentProfile(
     }
 
     fun isToolAllowed(toolName: String, argumentsJson: String): Boolean {
+        // use_tool 网关透明解包：只读/白名单按内层真实工具判定，包装不能绕过限制；
+        // search 动作不执行工具，允许检索（目录本身已按 profile 过滤）。
+        if (toolName == AgentToolLoadout.GATEWAY_TOOL_NAME) {
+            if (toolName in disallowedTools) return false
+            val unwrapped = AgentToolLoadout.unwrapCall(argumentsJson) ?: return true
+            return isToolAllowed(unwrapped.first, unwrapped.second)
+        }
         if (toolName.isBlank() || toolName in FORBIDDEN_TOOLS || toolName in disallowedTools) {
             return false
         }

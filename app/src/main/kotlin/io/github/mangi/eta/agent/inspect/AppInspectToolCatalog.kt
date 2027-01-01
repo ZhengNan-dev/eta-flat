@@ -14,18 +14,18 @@ internal object AppInspectToolCatalog {
             listOf("view_tree", "extract_list")
         }
         val actionDescription = if (advanced) {
-            "透视动作：view_tree 读取目标应用原生 View 树与列表容器；" +
-                "extract_list 从 RecyclerView/ListView 底层 Adapter 批量提取已加载列表数据与图片/链接 URL；" +
-                "inspect_object 按 target_ref 下钻查看运行时对象字段或集合；" +
-                "find_instances 按类名片段检索活跃内存实例。"
+            "Inspect action: view_tree reads the target app's native View tree and list containers; " +
+                "extract_list batch-extracts loaded list data and image/link URLs from RecyclerView/ListView adapters; " +
+                "inspect_object drills into runtime object fields/collections by target_ref; " +
+                "find_instances searches live heap instances by class-name fragment."
         } else {
-            "透视动作：view_tree 读取目标应用原生 View 树与列表容器（绕过反无障碍）；" +
-                "extract_list 从 RecyclerView/ListView 底层 Adapter 批量提取已加载列表数据与图片/链接 URL。"
+            "Inspect action: view_tree reads the target app's native View tree and list containers (bypasses anti-accessibility); " +
+                "extract_list batch-extracts loaded list data and image/link URLs from RecyclerView/ListView adapters."
         }
         val description = if (advanced) {
-            "需 Root。零注入只读目标应用 ART 内存与原生 View 树，用于反无障碍页面观察、不翻页批量提取列表及运行时对象深度透视。"
+            "Requires Root. Zero-injection read-only inspection of the target app ART heap and native View tree: anti-accessibility page observation, no-paging batch list extraction, and deep runtime object inspection."
         } else {
-            "需 Root。零注入只读目标应用 ART 内存与原生 View 树，用于反无障碍页面观察及不翻页批量提取已加载列表。"
+            "Requires Root. Zero-injection read-only inspection of the target app ART heap and native View tree: anti-accessibility page observation and no-paging batch extraction of loaded lists."
         }
 
         val properties = JSONObject()
@@ -41,7 +41,7 @@ internal object AppInspectToolCatalog {
                 JSONObject()
                     .put("type", "string")
                     .put("maxLength", 255)
-                    .put("description", "可选，目标应用精确包名；省略时自动检测当前活跃显示屏的前台应用"),
+                    .put("description", "Optional exact target package; omit to auto-detect the foreground app on the active display"),
             )
             .put(
                 "display_id",
@@ -49,7 +49,7 @@ internal object AppInspectToolCatalog {
                     .put("type", "integer")
                     .put("minimum", 0)
                     .put("maximum", Int.MAX_VALUE)
-                    .put("description", "可选，Android 显示屏 ID；省略时自动跟随当前活跃画布（主屏或后台虚拟屏）"),
+                    .put("description", "Optional Android display ID; omit to follow the active canvas (main or background virtual display)"),
             )
             .put(
                 "target_ref",
@@ -59,9 +59,9 @@ internal object AppInspectToolCatalog {
                     .put(
                         "description",
                         if (advanced) {
-                            "可选，十六进制对象引用（如 0x12c04800），用于 extract_list 指定列表/Adapter 或 inspect_object 指定对象"
+                            "Optional hex object ref (e.g. 0x12c04800) selecting a list/adapter for extract_list or an object for inspect_object"
                         } else {
-                            "可选，十六进制对象引用（如 0x12c04800），用于 extract_list 指定列表/Adapter"
+                            "Optional hex object ref (e.g. 0x12c04800) selecting a list/adapter for extract_list"
                         },
                     ),
             )
@@ -70,14 +70,14 @@ internal object AppInspectToolCatalog {
                 JSONObject()
                     .put("type", "string")
                     .put("maxLength", 128)
-                    .put("description", "action=view_tree 时的可选文本/类名过滤词"),
+                    .put("description", "Optional text/class filter for action=view_tree"),
             )
             .put(
                 "include_gone",
                 JSONObject()
                     .put("type", "boolean")
                     .put("default", false)
-                    .put("description", "action=view_tree 时是否包含 GONE 不可见节点，默认 false"),
+                    .put("description", "Include GONE invisible nodes for action=view_tree (default false)"),
             )
             .put(
                 "offset",
@@ -89,9 +89,9 @@ internal object AppInspectToolCatalog {
                     .put(
                         "description",
                         if (advanced) {
-                            "extract_list / inspect_object 集合分页起始索引，默认 0"
+                            "Collection pagination start index for extract_list / inspect_object (default 0)"
                         } else {
-                            "action=extract_list 集合分页起始索引，默认 0"
+                            "Collection pagination start index for action=extract_list (default 0)"
                         },
                     ),
             )
@@ -105,9 +105,9 @@ internal object AppInspectToolCatalog {
                     .put(
                         "description",
                         if (advanced) {
-                            "extract_list / inspect_object / find_instances 最多返回条数，默认 20，上限 50"
+                            "Max items for extract_list / inspect_object / find_instances (default 20, max 50)"
                         } else {
-                            "action=extract_list 最多返回条数，默认 20，上限 50"
+                            "Max items for action=extract_list (default 20, max 50)"
                         },
                     ),
             )
@@ -121,9 +121,9 @@ internal object AppInspectToolCatalog {
                     .put(
                         "description",
                         if (advanced) {
-                            "extract_list / inspect_object 嵌套对象展开深度，默认 2，上限 4"
+                            "Nested object expansion depth for extract_list / inspect_object (default 2, max 4)"
                         } else {
-                            "action=extract_list 嵌套对象展开深度，默认 2，上限 4"
+                            "Nested object expansion depth for action=extract_list (default 2, max 4)"
                         },
                     ),
             )
@@ -134,7 +134,7 @@ internal object AppInspectToolCatalog {
                     .put("minimum", 1)
                     .put("maximum", 300)
                     .put("default", 120)
-                    .put("description", "action=view_tree 时最多返回节点数，默认 120，上限 300"),
+                    .put("description", "Max nodes for action=view_tree (default 120, max 300)"),
             )
 
         if (advanced) {
@@ -143,7 +143,7 @@ internal object AppInspectToolCatalog {
                 JSONObject()
                     .put("type", "string")
                     .put("maxLength", 192)
-                    .put("description", "action=find_instances 时必填，要检索的类名片段（不区分大小写）"),
+                    .put("description", "Required for action=find_instances: class-name fragment to search (case-insensitive)"),
             )
         }
 
