@@ -1,4 +1,5 @@
 import java.io.StringReader
+import java.net.URI
 import java.security.MessageDigest
 import java.util.Properties
 
@@ -231,7 +232,7 @@ val fetchPinnedNativeBinaries by tasks.registering {
             if (destination.isFile && sha256(destination.readBytes()) == expectedSha256) {
                 return@forEach
             }
-            val bytes = java.net.URI(url).toURL().openStream().use { it.readBytes() }
+            val bytes = URI(url).toURL().openStream().use { it.readBytes() }
             check(sha256(bytes) == expectedSha256) {
                 "原生二进制校验失败：$relativePath（来源 $url）"
             }
