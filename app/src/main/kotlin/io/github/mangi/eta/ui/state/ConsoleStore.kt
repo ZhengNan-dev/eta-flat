@@ -783,7 +783,7 @@ internal class ConsoleStore(
                 }
                 val engine = engineFactory(cols, rows, SCROLLBACK_LINES)
                 if (cellWidthPx > 0 && cellHeightPx > 0) {
-                    val _ = engine.resize(cols, rows, cellWidthPx, cellHeightPx)
+                    engine.resize(cols, rows, cellWidthPx, cellHeightPx)
                 }
                 val initialTheme = synchronized(engineLock) {
                     val replaced = engines.put(result.sessionId, engine)
@@ -925,7 +925,7 @@ internal class ConsoleStore(
                 }
             }.also { flushJob = it }
         }
-        val _ = jobToStart.start()
+        jobToStart.start()
     }
 
     private fun flushFrame(

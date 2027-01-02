@@ -140,8 +140,8 @@ internal class ConsoleSessionController(
                 startedProcess.set(started)
                 startedLatch.countDown()
                 if (started == null) return@thread
-                val _ = runCatching { started.waitFor() }
-                val _ = runCatching { registeredLatch.await() }
+                runCatching { started.waitFor() }
+                runCatching { registeredLatch.await() }
                 registeredSession.get()?.closed = true
                 processSupervisor.retireExitedProcess(started)
                 onExit(sessionId)
