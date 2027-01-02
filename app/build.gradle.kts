@@ -242,9 +242,10 @@ val fetchPinnedNativeBinaries by tasks.registering {
     }
 }
 
-tasks.named("preBuild") { dependsOn(fetchPinnedNativeBinaries) }
 tasks.configureEach {
-    if (name.startsWith("merge") && (name.endsWith("JniLibFolders") || name.endsWith("Assets"))) {
+    if (name == "preBuild" ||
+        (name.startsWith("merge") && (name.endsWith("JniLibFolders") || name.endsWith("Assets")))
+    ) {
         dependsOn(fetchPinnedNativeBinaries)
     }
 }
