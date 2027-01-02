@@ -2598,7 +2598,17 @@ private fun ConsoleZoomHudPill(
         val colors = MiuixTheme.colorScheme
         val isDark = colors.surface.luminance() < 0.5f
         val shadow = GlassShadows.Regular
-        val shadowOutsets = rememberGlassShadowOutsets(shadow)
+        val shadowOutsets = remember(shadow) {
+            val reach = (shadow.radius / GlassDefaults.SourceDensity).dp
+            val offsetX = (shadow.offsetX / GlassDefaults.SourceDensity).dp
+            val offsetY = (shadow.offsetY / GlassDefaults.SourceDensity).dp
+            LayerOutsets(
+                left = (reach - offsetX).coerceAtLeast(0.dp),
+                top = (reach - offsetY).coerceAtLeast(0.dp),
+                right = (reach + offsetX).coerceAtLeast(0.dp),
+                bottom = (reach + offsetY).coerceAtLeast(0.dp),
+            )
+        }
         val pillShape = remember { GlassShape(16.dp) }
         Box(
             modifier = modifier
