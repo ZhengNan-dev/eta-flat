@@ -156,8 +156,8 @@ internal fun AgentAppShell(
         val useLiquidGlassHome = useFlatHomeShell &&
             appearance.chatChromeStyle == ChatChromeStyle.LIQUID_GLASS &&
             runtimeShaderSupported
-        // 首页顶栏高度固定，不参与折叠；未绑定顶栏的滚动行为会吞掉聊天列表的单向滑动。
-        val scrollBehavior = if (currentRoute is AppRoute.Home) null else MiuixScrollBehavior()
+        // 首页与终端顶栏高度固定，不参与折叠；未绑定顶栏的滚动行为会吞掉聊天列表的单向滑动。
+        val scrollBehavior = if (currentRoute is AppRoute.Home || currentRoute is AppRoute.Terminal) null else MiuixScrollBehavior()
         val flatPalette = if (useFlatHomeShell) rememberFlatChatPalette() else null
         val pageBackdrop = when {
             useLiquidGlassHome -> rememberGlassBackdrop(

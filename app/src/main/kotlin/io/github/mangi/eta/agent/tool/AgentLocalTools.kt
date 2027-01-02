@@ -116,6 +116,7 @@ internal class AgentLocalTools(
     private val imageBudgetProvider: () -> ModelImageBudget = { ModelImageBudget.DEFAULT },
     browserSession: AgentBrowserSession? = null,
     terminalExecutionContextOverride: TerminalExecutionContext? = null,
+    conversationId: String? = null,
 ) : AgentModelClient.ToolExecutor, AutoCloseable {
 
     private val closed = AtomicBoolean(false)
@@ -169,6 +170,7 @@ internal class AgentLocalTools(
             rootAvailable = rootAvailable,
         ),
         linuxSharedMountsProvider = { SharedFolderMounts.current() },
+        conversationId = conversationId,
     )
     private val guiTools = GuiInteractionTools(
         context = context,

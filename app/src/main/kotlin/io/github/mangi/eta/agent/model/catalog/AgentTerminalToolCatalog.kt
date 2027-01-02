@@ -11,22 +11,24 @@ internal object AgentTerminalToolCatalog {
             AgentToolSchema.function(
                 name = "terminal",
                 description = "Execute a shell command. Pass command directly; default environment, identity, and cwd are in <environment>. " +
+                    "For long-running builds, tests, or downloads, set background=true: it returns job_id immediately and notifies this conversation automatically when done, so you can end your turn instead of polling. " +
                     "To keep shell state (cd/env), call action=open, run with session_id, then action=close. " +
-                    "Single commands exit when done (do not background with &); use terminal_job for async commands and terminal_daemon for persistent services. " +
+                    "Single commands exit when done (do not background with &); use terminal_job to inspect, wait for, or stop background jobs, and terminal_daemon for persistent services. " +
                     "Prefer file tools for reading and editing known files. Set a short Chinese `description` stating intent.",
                 parameters = parameters(
                     commandProperties()
                         .put("action", action("exec", "open", "close", "check_root")
                             .put("description", "exec (default); open persistent shell; close session; check_root probes/updates Root grant (no command needed, may prompt user)."))
-                        .put("session_id", text("Session ID from action=open; inherits its cwd, environment, and identity.")),
+                        .put("session_id", text("Session ID from action=open; inherits its cwd, environment, and identity."))
+                        .put("background", bool("Run in a detached background job and return job_id immediately (auto-notifies on completion; default false)."))
                 ),
             ),
         )
         tools.put(
             AgentToolSchema.function(
                 name = "terminal_job",
-                description = "Run a background command that outlives the current reply. start returns job_id immediately and notifies on completion. " +
-                    "Actions: start, list, read (status & log tail; full log at output_path), wait, stop. Uses a fresh shell independent of terminal sessions.",
+                description = "Manage detached background commands that outlive the current reply. start returns job_id immediately and notifies this conversation automatically on completion so you can end your turn instead of polling. " +
+                    "Actions: start, list, read (status & log tail; full log at output_path), wait (blocks up to wait_ms and returns tail output), stop.",
                 parameters = parameters(
                     executionProperties()
                         .put("action", action("start", "list", "read", "wait", "stop"))
@@ -35,8 +37,8 @@ internal object AgentTerminalToolCatalog {
                         .put("timeout_ms", integer("Runtime cap in ms for start (default 600000; 0 for no timeout)."))
                         .put("job_id", text("Job ID from start/list for read, wait, stop."))
                         .put("active_only", bool("For list: return only running jobs (default true)."))
-                        .put("max_bytes", integer("For read: log tail bytes (default 16000, max 65536; full log in output_path)."))
-                        .put("wait_ms", integer("For wait: max wait ms (default 30000, max 60000; timeout does not stop job).")),
+                        .put("max_bytes", integer("For read: log tail bytes (default 32000, max 65536; full log in output_path)."))
+                        .put("wait_ms", integer("For wait: max wait ms (default 30000, max 300000; timeout does not stop job).")),
                     "action",
                 ),
             ),
@@ -67,7 +69,7 @@ internal object AgentTerminalToolCatalog {
     private fun commandProperties(): JSONObject = executionProperties()
         .put("command", text("Shell command to execute."))
         .put("description", text("Optional short Chinese intent label (5-14 chars, e.g. \"检查仓库状态\", \"编译调试安装包\") shown as the chat title; not the raw command line."))
-        .put("timeout_ms", integer("Timeout in ms (default 30000, max 180000)."))
+        .put("timeout_ms", integer("Timeout in ms (default 120000, max 600000; with background=true default 600000, 0 for no timeout)."))
         .put("merge_stderr", bool("Merge stderr into stdout (default false)."))
 
     private fun parameters(properties: JSONObject, vararg required: String): JSONObject = JSONObject()

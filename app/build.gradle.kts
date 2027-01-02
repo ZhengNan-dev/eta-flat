@@ -1,4 +1,5 @@
 import java.io.StringReader
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -141,7 +142,13 @@ android {
         }
         jniLibs {
             useLegacyPackaging = true
-            keepDebugSymbols += setOf("**/libproot_exec.so", "**/libproot_loader.so", "**/libeta_pty.so", "**/libeta_inspect.so")
+            keepDebugSymbols += setOf(
+                "**/libproot_exec.so",
+                "**/libproot_loader.so",
+                "**/libeta_pty.so",
+                "**/libeta_inspect.so",
+                "**/libeta_ghostty_vt.so",
+            )
         }
         resources {
             // 合并 Xposed 模块声明，避免 release 裁剪后模块入口失效
@@ -188,6 +195,57 @@ android {
                 "--enable-native-access=ALL-UNNAMED",
             )
         }
+    }
+}
+
+// v4.0.7 同步的原生二进制（libghostty-vt 引擎、PTY、原生源码包）与原版上游
+// 596ac1f 提交中的文件逐字节一致，但推送通道只支持 UTF-8 文本，无法直接提交二进制。
+// 构建时按固定提交从原版仓库拉取并校验 SHA-256，校验不过直接失败；本地已有
+// 正确文件时跳过下载。更新这三个文件时须同步更新提交号与哈希。
+val pinnedNativeBinaries = listOf(
+    Triple(
+        "https://raw.githubusercontent.com/Mangi-11/Eta/596ac1f29ce6769d47717903fa95215dadd94333/app/src/main/jniLibs/arm64-v8a/libeta_ghostty_vt.so",
+        "src/main/jniLibs/arm64-v8a/libeta_ghostty_vt.so",
+        "10a251dab190e7770fe582567da1ac1a5250f97a17e72b5066317edf0e6b1ae9",
+    ),
+    Triple(
+        "https://raw.githubusercontent.com/Mangi-11/Eta/596ac1f29ce6769d47717903fa95215dadd94333/app/src/main/jniLibs/arm64-v8a/libeta_pty.so",
+        "src/main/jniLibs/arm64-v8a/libeta_pty.so",
+        "3d243060deabfb87a981782a37f8075461803673252cf9628f47c8608a8ffda0",
+    ),
+    Triple(
+        "https://raw.githubusercontent.com/Mangi-11/Eta/596ac1f29ce6769d47717903fa95215dadd94333/app/src/main/assets/native-sources/eta-native-build.tgz",
+        "src/main/assets/native-sources/eta-native-build.tgz",
+        "313bb66f69e120e021d1430671fc2ce572b1c59224bb84a6743d3c575307379b",
+    ),
+)
+
+val fetchPinnedNativeBinaries by tasks.registering {
+    description = "拉取并校验 v4.0.7 同步的原生二进制（固定上游提交 + SHA-256）"
+    doLast {
+        fun sha256(bytes: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+        pinnedNativeBinaries.forEach { (url, relativePath, expectedSha256) ->
+            val destination = layout.projectDirectory.file(relativePath).asFile
+            if (destination.isFile && sha256(destination.readBytes()) == expectedSha256) {
+                return@forEach
+            }
+            val bytes = java.net.URI(url).toURL().openStream().use { it.readBytes() }
+            check(sha256(bytes) == expectedSha256) {
+                "原生二进制校验失败：$relativePath（来源 $url）"
+            }
+            destination.parentFile.mkdirs()
+            destination.writeBytes(bytes)
+            if (destination.name.endsWith(".so")) destination.setExecutable(true)
+        }
+    }
+}
+
+tasks.named("preBuild") { dependsOn(fetchPinnedNativeBinaries) }
+tasks.configureEach {
+    if (name.startsWith("merge") && (name.endsWith("JniLibFolders") || name.endsWith("Assets"))) {
+        dependsOn(fetchPinnedNativeBinaries)
     }
 }
 
